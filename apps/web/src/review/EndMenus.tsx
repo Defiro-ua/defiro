@@ -1,64 +1,111 @@
 import { useState } from 'react'
-import { Button } from '../components/Button'
+import type { Destination } from '../api/engine'
+import { Button, type ButtonVariant } from '../components/Button'
 import { FieldError, Req } from '../components/form'
-import { Icon } from '../components/Icon'
+import { Icon, type IconName } from '../components/Icon'
 import { cx } from '../lib/cx'
 import { focusSoon } from '../lib/focus'
-import { describedBy, textareaClass } from '../lib/formStyles'
-import { DATES_REASON } from './certificateDates'
-import { LONGEST } from './FieldNotes'
+import { describedBy } from '../lib/formStyles'
+import { CountedText } from './CountedText'
+import { goesTo } from './destination'
+import { firstName, withJobTitle } from './people'
 
-export type EndKind = 'devolver' | 'rejeitar'
+export type EndOutcome = 'returned' | 'rejected'
 export type Why = { reasons: string[]; message: string }
+
+type Kind = {
+  outcome: EndOutcome
+  label: string
+  question: string
+  icon: IconName
+  confirm: ButtonVariant
+  border: string
+  /** Whether the reviewer's notes may stand for the message */
+  notesExplain: boolean
+  help: (notes: number) => string
+  missing: (requester: string) => string
+}
+
+/** What each decision asks; where it takes the request is the workflow's */
+const kinds: Kind[] = [
+  {
+    outcome: 'returned',
+    label: 'Devolver para correção',
+    question: 'Porque devolve o pedido?',
+    icon: 'reset',
+    confirm: 'primary',
+    border: 'border-orange',
+    notesExplain: true,
+    help: (notes) =>
+      notes > 0
+        ? 'As notas que deixou nos campos já explicam o que corrigir. Pode acrescentar uma mensagem.'
+        : 'Obrigatória: não deixou notas nos campos, por isso diga aqui o que tem de ser corrigido.',
+    missing: (requester) => `Diga a ${requester} o que tem de corrigir: escreva a mensagem ou deixe uma nota no campo.`,
+  },
+  {
+    outcome: 'rejected',
+    label: 'Rejeitar o pedido',
+    question: 'Porque rejeita o pedido?',
+    icon: 'x',
+    confirm: 'danger',
+    border: 'border-error',
+    // The notes do not go with a rejection (Pedro, 2026-11-23)
+    notesExplain: false,
+    help: () => 'Explique a razão da rejeição.',
+    missing: (requester) => `Diga a ${requester} a razão da rejeição: escreva a mensagem.`,
+  },
+]
 
 type Props = {
   requester: { name: string; jobTitle: string | null }
-  /** The reasons of the step, as the workflow has them */
-  returnReasons: string[]
-  rejectReasons: string[]
-  /** How many notes the reviewer left: they go with a return */
+  /** The reasons of the step for each decision, as the workflow has them */
+  reasons: Record<EndOutcome, string[]>
+  /** Where the workflow takes the request with each decision */
+  outcomes: Record<string, Destination>
+  /** How many notes the reviewer left */
   notes: number
-  /** What «Datas do certificado não coincidem» writes in the message, or nothing */
-  datesMessage: string
+  /** What choosing a reason writes in the message, or nothing */
+  suggest: (reason: string) => string
   busy: boolean
-  onDecide: (kind: EndKind, why: Why) => void
+  onDecide: (outcome: EndOutcome, why: Why) => void
 }
-
-const label = { devolver: 'Devolver para correção', rejeitar: 'Rejeitar o pedido' } as const
 
 /**
  * Returning and rejecting (UC18), as in the prototype: two buttons, each opening its own list of
  * reasons and the message. Both are always there: rejecting is always possible (Pedro, 2026-11-23).
  */
-export function EndMenus({ requester, returnReasons, rejectReasons, notes, datesMessage, busy, onDecide }: Props) {
-  const [menu, setMenu] = useState<EndKind | null>(null)
-  const toggle = (kind: EndKind) => setMenu((open) => (open === kind ? null : kind))
-  const common = { requester, notes, datesMessage, busy, onDecide }
-  return (
-    <>
-      <EndMenu kind="devolver" reasons={returnReasons} open={menu === 'devolver'} onToggle={() => toggle('devolver')} {...common} />
-      <EndMenu kind="rejeitar" reasons={rejectReasons} open={menu === 'rejeitar'} onToggle={() => toggle('rejeitar')} {...common} />
-    </>
-  )
+export function EndMenus({ reasons, outcomes, ...common }: Props) {
+  const [open, setOpen] = useState<EndOutcome | null>(null)
+  return kinds.map((kind) => (
+    <EndMenu
+      key={kind.outcome}
+      kind={kind}
+      reasons={reasons[kind.outcome]}
+      destination={outcomes[kind.outcome]}
+      open={open === kind.outcome}
+      onToggle={() => setOpen((now) => (now === kind.outcome ? null : kind.outcome))}
+      {...common}
+    />
+  ))
 }
 
 type MenuProps = {
-  kind: EndKind
+  kind: Kind
   reasons: string[]
+  destination: Destination | undefined
   open: boolean
   onToggle: () => void
-} & Pick<Props, 'requester' | 'notes' | 'datesMessage' | 'busy' | 'onDecide'>
+} & Omit<Props, 'reasons' | 'outcomes'>
 
 // What is chosen and written stays while the menu is closed
-function EndMenu({ kind, reasons, open, onToggle, requester, notes, datesMessage, busy, onDecide }: MenuProps) {
+function EndMenu({ kind, reasons, destination, open, onToggle, requester, notes, suggest, busy, onDecide }: MenuProps) {
   const [chosen, setChosen] = useState<string[]>([])
   const [message, setMessage] = useState('')
   const [wrong, setWrong] = useState<'reasons' | 'message' | null>(null)
-  const fix = kind === 'devolver'
-  const first = requester.name.split(' ')[0]
-  // A rejection always needs a message: the notes do not go with it
-  const messageRequired = !fix || notes === 0
-  const id = (part: string) => `${part}-${kind}`
+  const first = firstName(requester.name)
+  const messageRequired = !kind.notesExplain || notes === 0
+  const goes = goesTo(destination, first, 'O pedido é encerrado e não pode ser corrigido.')
+  const id = (part: string) => `${part}-${kind.outcome}`
 
   function close() {
     onToggle()
@@ -79,7 +126,7 @@ function EndMenu({ kind, reasons, open, onToggle, requester, notes, datesMessage
       focusSoon(id('msg'))
       return
     }
-    onDecide(kind, { reasons: picked, message: text })
+    onDecide(kind.outcome, { reasons: picked, message: text })
   }
 
   return (
@@ -99,8 +146,8 @@ function EndMenu({ kind, reasons, open, onToggle, requester, notes, datesMessage
           open ? 'border-orange bg-accent-soft' : 'border-field bg-bg hover:bg-soft',
         )}
       >
-        <Icon name={fix ? 'reset' : 'x'} size={18} />
-        <span className="flex-1 text-left">{label[kind]}</span>
+        <Icon name={kind.icon} size={18} />
+        <span className="flex-1 text-left">{kind.label}</span>
         <Icon name={open ? 'chevronUp' : 'chevronDown'} size={18} />
       </button>
       {open && (
@@ -114,7 +161,7 @@ function EndMenu({ kind, reasons, open, onToggle, requester, notes, datesMessage
               close()
             }
           }}
-          className={cx('flex animate-surge flex-col gap-4 rounded-lg border-2 bg-bg p-4.5', fix ? 'border-orange' : 'border-error')}
+          className={cx('flex animate-surge flex-col gap-4 rounded-lg border-2 bg-bg p-4.5', kind.border)}
         >
           <fieldset
             id={id('motivos')}
@@ -123,11 +170,11 @@ function EndMenu({ kind, reasons, open, onToggle, requester, notes, datesMessage
             className="m-0 flex flex-col gap-2 border-0 p-0 outline-none"
           >
             <legend className="mb-1 p-0 text-[15px] leading-[22px] font-semibold">
-              {fix ? 'Porque devolve o pedido?' : 'Porque rejeita o pedido?'} <Req />
+              {kind.question} <Req />
               <span className="sr-only"> (obrigatório)</span>
             </legend>
             <span id={id('ajuda')} className="-mt-0.5 text-label-sm leading-[19px] text-ink-3">
-              {fix ? `O pedido volta para ${first} corrigir.` : 'O pedido é encerrado e não pode ser corrigido.'} Escolha um ou mais motivos.
+              {goes} Escolha um ou mais motivos.
             </span>
             {wrong === 'reasons' && <FieldError id={id('erro')}>Escolha pelo menos um motivo.</FieldError>}
             {reasons.map((reason) => {
@@ -146,7 +193,7 @@ function EndMenu({ kind, reasons, open, onToggle, requester, notes, datesMessage
                     checked={on}
                     onChange={() => {
                       setChosen((all) => (on ? all.filter((x) => x !== reason) : [...all, reason]))
-                      if (!on && reason === DATES_REASON && !message.trim()) setMessage(datesMessage)
+                      if (!on && !message.trim()) setMessage(suggest(reason))
                       setWrong(null)
                     }}
                     className="m-0 size-5.5 shrink-0 accent-orange"
@@ -158,7 +205,7 @@ function EndMenu({ kind, reasons, open, onToggle, requester, notes, datesMessage
           </fieldset>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={id('msg')} className="text-[15px] leading-[22px] font-semibold">
-              Mensagem para {[requester.name, requester.jobTitle].filter(Boolean).join(', ')}{' '}
+              Mensagem para {withJobTitle(requester)}{' '}
               {messageRequired ? (
                 <>
                   <Req />
@@ -169,36 +216,23 @@ function EndMenu({ kind, reasons, open, onToggle, requester, notes, datesMessage
               )}
             </label>
             <span id={id('msg-ajuda')} className="text-label-sm leading-[19px] text-ink-3">
-              {messageHelp(fix, notes)}
+              {kind.help(notes)}
             </span>
-            <textarea
+            <CountedText
               id={id('msg')}
               rows={3}
               required={messageRequired}
-              maxLength={LONGEST}
               value={message}
-              onChange={(e) => {
-                setMessage(e.target.value)
+              onChange={(text) => {
+                setMessage(text)
                 setWrong(null)
               }}
-              aria-invalid={wrong === 'message' || undefined}
-              aria-describedby={describedBy(id('msg-ajuda'), id('msg-contador'), wrong === 'message' && id('msg-erro'))}
-              className={textareaClass(wrong === 'message', 'min-h-24 text-[15px] leading-[22px]')}
+              help={id('msg-ajuda')}
+              error={wrong === 'message' ? kind.missing(first) : ''}
+              className="min-h-24"
             />
-            <span id={id('msg-contador')} className="text-label-sm leading-[19px] text-ink-3 tabular-nums">
-              {message.length} de {LONGEST} caracteres
-            </span>
-            {wrong === 'message' && (
-              <span role="alert">
-                <FieldError id={id('msg-erro')}>
-                  {fix
-                    ? `Diga a ${first} o que tem de corrigir: escreva a mensagem ou deixe uma nota no campo.`
-                    : `Diga a ${first} a razão da rejeição: escreva a mensagem.`}
-                </FieldError>
-              </span>
-            )}
           </div>
-          {fix && (
+          {kind.notesExplain && (
             <p className="m-0 flex items-start gap-2 text-[14px] leading-[21px] text-ink-2">
               <Icon name="message" size={16} className="mt-px text-accent-ink" />
               <span>{notesThatGo(notes)}</span>
@@ -208,21 +242,14 @@ function EndMenu({ kind, reasons, open, onToggle, requester, notes, datesMessage
             <Button variant="secondary" className="w-full" onClick={close}>
               Cancelar
             </Button>
-            <Button id={id('confirmar')} variant={fix ? 'primary' : 'danger'} className="w-full" disabled={busy} onClick={confirm}>
-              {label[kind]}
+            <Button id={id('confirmar')} variant={kind.confirm} className="w-full" disabled={busy} onClick={confirm}>
+              {kind.label}
             </Button>
           </div>
         </div>
       )}
     </div>
   )
-}
-
-function messageHelp(fix: boolean, notes: number) {
-  if (!fix) return 'Explique a razão da rejeição.'
-  return notes > 0
-    ? 'As notas que deixou nos campos já explicam o que corrigir. Pode acrescentar uma mensagem.'
-    : 'Obrigatória: não deixou notas nos campos, por isso diga aqui o que tem de ser corrigido.'
 }
 
 function notesThatGo(notes: number) {

@@ -7,7 +7,8 @@ import {
   openRequest,
   reject,
   release,
-  returnToRequester,
+  sendBack,
+  type Decided,
   type Decision,
   type Note,
   type Outcome,
@@ -23,28 +24,19 @@ import { ProcedureProgress } from '../components/ProcedureProgress'
 import { cx } from '../lib/cx'
 import { useFocusOnArrival } from '../lib/useFocusOnArrival'
 import { useProfile } from '../lib/useProfile'
-import {
-  approvedNotice,
-  approveFailed,
-  dateTime,
-  refusedNotice,
-  rejectedNotice,
-  rejectFailed,
-  releasedNotice,
-  releaseFailed,
-  returnedNotice,
-  returnFailed,
-  type ReviewState,
-} from '../review/notices'
-import { datesMessage } from '../review/certificateDates'
-import { EndMenus, type EndKind, type Why } from '../review/EndMenus'
+import { dateTime, decidedNotice, failedNotice, refusedNotice, releasedNotice, releaseFailed, type ReviewState } from '../review/notices'
+import { goesTo } from '../review/destination'
+import { EndMenus, type EndOutcome, type Why } from '../review/EndMenus'
 import { FieldNotes } from '../review/FieldNotes'
+import { firstName } from '../review/people'
+import { secondarySmall } from '../review/styles'
+import { suggestedMessage } from '../review/suggestions'
 import { useArrival } from '../review/useArrival'
 import { paths } from '../routes'
 
 const card = 'rounded-md border border-line bg-panel'
-const secondarySmall =
-  'box-border inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-pill border-emph border-field bg-bg px-4 text-[14px] font-semibold text-ink no-underline hover:bg-soft'
+
+const send = { returned: sendBack, rejected: reject }
 
 /**
  * E08 · Rever pedido (UC17): the request, its files, its path and its history, and, for a
@@ -122,7 +114,6 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
   const [busy, setBusy] = useState(false)
 
   const current = r.path.findIndex((s) => s.id === r.currentStep)
-  const next = current >= 0 ? r.path[current + 1] : undefined
 
   // «Libertar a tarefa»: back to every candidate, and to the inbox
   async function releaseIt(task: string) {
@@ -138,28 +129,23 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
   }
 
   // Decides, and goes to the inbox with the notice and «Desfazer». If someone acted first, with who.
-  async function decide<T>(task: string, deciding: Promise<Outcome<T>>, notice: (result: T) => Notice, failed: Notice) {
+  async function decide(decision: string, task: string, deciding: Promise<Outcome<Decided>>, reasons?: string[]) {
     setBusy(true)
     try {
       const outcome = await deciding
       const state: ReviewState = outcome.done
-        ? { notice: notice(outcome.result), undo: { task, reference: r.reference } }
+        ? { notice: decidedNotice(decision, r.reference, r.outcomes[decision], r.requester, reasons), undo: { task, reference: r.reference } }
         : { notice: refusedNotice(outcome.reason) }
       navigate(paths.inbox, { state })
     } catch {
       setBusy(false)
-      onRefused(failed)
+      onRefused(failedNotice(decision))
     }
   }
 
-  const approveIt = (task: string) => decide(task, approve(task), (to) => approvedNotice(r.reference, to.nextStep, to.handledBy), approveFailed)
+  const approveIt = (task: string) => decide('approved', task, approve(task))
 
-  function endIt(task: string, kind: EndKind, why: Why) {
-    const requester = [r.requester.name, r.requester.jobTitle].filter(Boolean).join(', ')
-    return kind === 'devolver'
-      ? decide(task, returnToRequester(task, why), () => returnedNotice(r.reference, requester, why.reasons), returnFailed)
-      : decide(task, reject(task, why), () => rejectedNotice(r.reference, why.reasons), rejectFailed)
-  }
+  const endIt = (task: string, outcome: EndOutcome, why: Why) => decide(outcome, task, send[outcome](task, why), why.reasons)
 
   return (
     <>
@@ -250,7 +236,7 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
                       Novo na versão {f.version}
                     </Chip>
                   )}
-                  <a href={fileUrl(r.reference, f.id)} target="_blank" rel="noreferrer" className={secondarySmall}>
+                  <a href={fileUrl(r.reference, f.id)} target="_blank" rel="noreferrer" className={cx(secondarySmall, 'no-underline')}>
                     <Icon name="eye" size={16} />
                     Ver<span className="sr-only"> {f.filename}</span>
                   </a>
@@ -304,24 +290,24 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
               </h2>
               <p className="m-0 flex items-start gap-2 text-[14px] leading-[21px] text-ink-2">
                 <Icon name="message" size={16} className="mt-px text-accent-ink" />
-                <span>{notesSummary(Object.keys(notes).length, r.requester.name)}</span>
+                <span>{notesSummary(Object.keys(notes).length, r)}</span>
               </p>
               <div className="flex flex-col gap-2.5" role="group" aria-label="Decisão">
                 <EndMenus
                   requester={r.requester}
-                  returnReasons={r.path[current]?.returnReasons ?? []}
-                  rejectReasons={r.path[current]?.rejectReasons ?? []}
+                  reasons={{ returned: r.path[current]?.returnReasons ?? [], rejected: r.path[current]?.rejectReasons ?? [] }}
+                  outcomes={r.outcomes}
                   notes={Object.keys(notes).length}
-                  datesMessage={datesMessage(r.answers)}
+                  suggest={(reason) => suggestedMessage(reason, r.answers)}
                   busy={busy}
-                  onDecide={(kind, why) => endIt(r.task as string, kind, why)}
+                  onDecide={(outcome, why) => endIt(r.task as string, outcome, why)}
                 />
                 <Button id="btn-aprovar" size="l" icon="check" iconSize={20} disabled={busy} onClick={() => approveIt(r.task as string)}>
                   Aprovar
                 </Button>
               </div>
               <p className="-mt-1.5 mb-0 text-center text-label-sm leading-[19px] text-ink-2">
-                {next ? `Segue para o passo «${next.name}», com ${next.handledBy}.` : 'Fecha o procedimento.'}
+                {goesTo(r.outcomes.approved, firstName(r.requester.name), 'Fecha o procedimento.')}
               </p>
               <Button variant="secondary" icon="reset" className="w-full" disabled={busy} onClick={() => releaseIt(r.task as string)}>
                 Libertar a tarefa
@@ -354,13 +340,16 @@ function WhyItEnded({ status, decision, notes }: { status: string; decision: Dec
       className={cx('edge flex flex-col gap-2.5 rounded-md px-5.5 py-4.5', rejected ? 'bg-error-soft' : 'bg-warning-soft')}
     >
       <h2 id="titulo-motivo" className="m-0 text-[17px] leading-6 font-semibold">
-        {rejected ? 'Rejeitado por' : 'Devolvido para correção por'} {decision.by} · {decision.reasons.length === 1 ? 'motivo:' : 'motivos:'}
+        {rejected ? 'Rejeitado por' : 'Devolvido para correção por'} {decision.by}
+        {decision.reasons.length > 0 && (decision.reasons.length === 1 ? ' · motivo:' : ' · motivos:')}
       </h2>
-      <ul className="m-0 flex flex-col gap-0.5 pl-5.5 text-[15px] leading-[23px] font-semibold">
-        {decision.reasons.map((reason) => (
-          <li key={reason}>{reason}</li>
-        ))}
-      </ul>
+      {decision.reasons.length > 0 && (
+        <ul className="m-0 flex flex-col gap-0.5 pl-5.5 text-[15px] leading-[23px] font-semibold">
+          {decision.reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      )}
       {told && <p className="m-0 text-[15px] leading-[23px] [overflow-wrap:anywhere]">{told}</p>}
     </section>
   )
@@ -376,8 +365,8 @@ function stateText(r: ReviewRequest, current: number) {
 }
 
 // The prototype's summary of the reviewer's notes, in «A sua decisão»
-function notesSummary(n: number, requester: string) {
-  const first = requester.split(' ')[0]
+function notesSummary(n: number, r: ReviewRequest) {
   if (n === 0) return 'Ainda não deixou notas. Use «Nota» junto de um campo para assinalar um problema.'
-  return `${n === 1 ? 'Deixou 1 nota.' : `Deixou ${n} notas.`} Se devolver, as notas vão para ${first} junto dos campos.`
+  const left = n === 1 ? 'Deixou 1 nota.' : `Deixou ${n} notas.`
+  return r.outcomes.returned?.kind === 'requester' ? `${left} Se devolver, as notas vão para ${firstName(r.requester.name)} junto dos campos.` : left
 }

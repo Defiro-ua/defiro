@@ -18,7 +18,7 @@ vi.mock('../api/engine', async (original) => ({
   saveNote: vi.fn(),
   deleteNote: vi.fn(),
   undoDecision: vi.fn(),
-  returnToRequester: vi.fn(),
+  sendBack: vi.fn(),
   reject: vi.fn(),
 }))
 
@@ -74,6 +74,11 @@ const request: ReviewRequest = {
   notesFrom: [],
   decision: null,
   mine: false,
+  outcomes: {
+    approved: { kind: 'review', step: 'Verificação financeira', handledBy: 'Divisão Financeira' },
+    returned: { kind: 'requester', step: 'Pedido', handledBy: null },
+    rejected: { kind: 'end', step: null, handledBy: null },
+  },
 }
 
 const waiting: api.InboxItem = {
@@ -85,13 +90,15 @@ const waiting: api.InboxItem = {
   mine: false,
 }
 
-const approved: api.Approved = {
+const approved: api.Decided = {
   task: 't1',
   reference: 'AC-2026-0147',
   nextStep: 'Verificação financeira',
   handledBy: 'Divisão Financeira',
   nextTask: 't2',
 }
+
+const ended: api.Decided = { task: 't1', reference: 'AC-2026-0147', nextStep: null, handledBy: null, nextTask: null }
 
 // What a reload or coming back would find in the history
 function HistoryState() {
@@ -548,7 +555,7 @@ describe('returning and rejecting (UC18)', () => {
     await userEvent.click(m.getByRole('button', { name }))
 
     expect(m.getByText('Escolha pelo menos um motivo.')).toBeInTheDocument()
-    expect(api.returnToRequester).not.toHaveBeenCalled()
+    expect(api.sendBack).not.toHaveBeenCalled()
     expect(api.reject).not.toHaveBeenCalled()
   })
 
@@ -560,11 +567,11 @@ describe('returning and rejecting (UC18)', () => {
     await userEvent.click(m.getByRole('button', { name: 'Devolver para correção' }))
 
     expect(m.getByRole('alert')).toHaveTextContent('Diga a Ana o que tem de corrigir: escreva a mensagem ou deixe uma nota no campo.')
-    expect(api.returnToRequester).not.toHaveBeenCalled()
+    expect(api.sendBack).not.toHaveBeenCalled()
   })
 
   it('with a note, the message may be left out, and the note goes too', async () => {
-    vi.mocked(api.returnToRequester).mockResolvedValue({ done: true, result: { task: 't1', reference: 'AC-2026-0147' } })
+    vi.mocked(api.sendBack).mockResolvedValue({ done: true, result: ended })
     vi.mocked(api.listInbox).mockResolvedValue([])
     const m = await open('Devolver para correção', { notes: [note] })
     expect(m.getByText('As notas que deixou nos campos já explicam o que corrigir. Pode acrescentar uma mensagem.')).toBeInTheDocument()
@@ -572,12 +579,12 @@ describe('returning and rejecting (UC18)', () => {
     await userEvent.click(m.getByRole('checkbox', { name: 'Preenchido incorretamente' }))
     await userEvent.click(m.getByRole('button', { name: 'Devolver para correção' }))
 
-    expect(api.returnToRequester).toHaveBeenCalledWith('t1', { reasons: ['Preenchido incorretamente'], message: '' })
+    expect(api.sendBack).toHaveBeenCalledWith('t1', { reasons: ['Preenchido incorretamente'], message: '' })
     expect(await screen.findByText('Pedido devolvido para correção')).toBeInTheDocument()
   })
 
   it('returns for the reasons in the order of the step, and shows them in the notice with «Desfazer»', async () => {
-    vi.mocked(api.returnToRequester).mockResolvedValue({ done: true, result: { task: 't1', reference: 'AC-2026-0147' } })
+    vi.mocked(api.sendBack).mockResolvedValue({ done: true, result: ended })
     vi.mocked(api.listInbox).mockResolvedValue([])
     const m = await open('Devolver para correção')
     await userEvent.click(m.getByRole('checkbox', { name: 'Falta documento comprovativo' }))
@@ -585,7 +592,7 @@ describe('returning and rejecting (UC18)', () => {
     await userEvent.type(m.getByRole('textbox', { name: /^Mensagem para Ana Ferreira, Técnica Superior/ }), message)
     await userEvent.click(m.getByRole('button', { name: 'Devolver para correção' }))
 
-    expect(api.returnToRequester).toHaveBeenCalledWith('t1', { reasons: ['Preenchido incorretamente', 'Falta documento comprovativo'], message })
+    expect(api.sendBack).toHaveBeenCalledWith('t1', { reasons: ['Preenchido incorretamente', 'Falta documento comprovativo'], message })
     expect(await screen.findByText('Pedido devolvido para correção')).toBeInTheDocument()
     expect(screen.getByText('Motivos: Preenchido incorretamente; Falta documento comprovativo.')).not.toHaveClass('sr-only')
     expect(screen.getByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
@@ -615,7 +622,7 @@ describe('returning and rejecting (UC18)', () => {
   })
 
   it('rejects, with one reason in the notice', async () => {
-    vi.mocked(api.reject).mockResolvedValue({ done: true, result: { task: 't1', reference: 'AC-2026-0147' } })
+    vi.mocked(api.reject).mockResolvedValue({ done: true, result: ended })
     vi.mocked(api.listInbox).mockResolvedValue([])
     const m = await open('Rejeitar o pedido')
     await userEvent.click(m.getByRole('checkbox', { name: 'Fora do prazo legal' }))
@@ -690,7 +697,7 @@ describe('returning and rejecting (UC18)', () => {
     await (how === 'Cancelar' ? userEvent.click(m.getByRole('button', { name: how })) : userEvent.type(m.getByRole('textbox'), '{Escape}'))
 
     expect(screen.queryByRole('region', { name: 'Devolver para correção' })).not.toBeInTheDocument()
-    expect(api.returnToRequester).not.toHaveBeenCalled()
+    expect(api.sendBack).not.toHaveBeenCalled()
   })
 
   it('when someone decided first, goes back to the inbox saying who, with no «Desfazer»', async () => {
@@ -710,7 +717,7 @@ describe('returning and rejecting (UC18)', () => {
     ['Devolver para correção', 'Preenchido incorretamente', 'Não foi possível devolver o pedido'],
     ['Rejeitar o pedido', 'Fora do prazo legal', 'Não foi possível rejeitar o pedido'],
   ])('says so when «%s» fails, keeping what was written', async (name, reason, failed) => {
-    vi.mocked(api.returnToRequester).mockRejectedValue(new Error('POST answered 500'))
+    vi.mocked(api.sendBack).mockRejectedValue(new Error('POST answered 500'))
     vi.mocked(api.reject).mockRejectedValue(new Error('POST answered 500'))
     const m = await open(name)
     await userEvent.click(m.getByRole('checkbox', { name: reason }))
@@ -789,5 +796,55 @@ describe('returning and rejecting (UC18)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ver histórico' }))
     expect(screen.getByText(text)).toBeInTheDocument()
     expect(screen.getByText(`«${message}»`)).toBeInTheDocument()
+  })
+})
+
+describe('where each decision takes the request, as the workflow says', () => {
+  const elsewhere = { kind: 'review' as const, step: 'Validação da chefia', handledBy: 'Chefias da unidade do requerente' }
+  const at = 'Segue para o passo «Validação da chefia», com Chefias da unidade do requerente.'
+  const atFinanceira = (outcomes: ReviewRequest['outcomes']) => ({ found: true as const, request: { ...request, currentStep: 's3', outcomes } })
+
+  it('an approval goes where its transition says, not to the next step of the path', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue(atFinanceira({ ...request.outcomes, approved: elsewhere }))
+    openAt('/pedidos/AC-2026-0147')
+
+    expect(await screen.findByText(at)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['Devolver para correção', 'returned'],
+    ['Rejeitar o pedido', 'rejected'],
+  ])('«%s» says the step it goes to, and so does the notice', async (name, outcome) => {
+    vi.mocked(api.openRequest).mockResolvedValue(atFinanceira({ ...request.outcomes, [outcome]: elsewhere }))
+    vi.mocked(api.sendBack).mockResolvedValue({ done: true, result: ended })
+    vi.mocked(api.reject).mockResolvedValue({ done: true, result: ended })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await screen.findByRole('button', { name, expanded: false }))
+    const m = within(screen.getByRole('region', { name }))
+    expect(m.getByText(`${at} Escolha um ou mais motivos.`)).toBeInTheDocument()
+    await userEvent.click(m.getAllByRole('checkbox')[0])
+    await userEvent.type(m.getByRole('textbox'), 'Outra')
+    await userEvent.click(m.getByRole('button', { name }))
+
+    expect(await screen.findByText(/AC-2026-0147 seguiu para o passo «Validação da chefia»/)).toBeInTheDocument()
+  })
+
+  it('does not promise the requester the notes when a return goes to another reviewer', async () => {
+    const notes = [{ field: 'regresso', label: 'Regresso', text: 'Outra' }]
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, notes, outcomes: { ...request.outcomes, returned: elsewhere } } })
+    openAt('/pedidos/AC-2026-0147')
+
+    expect(await screen.findByText('Deixou 1 nota.')).toBeInTheDocument()
+  })
+
+  it('a request sent back with no reasons shows who sent it, alone', async () => {
+    const decision = { by: 'Rui Matos, Chefe de Divisão', reasons: [], message: null }
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, status: 'returned', task: null, mine: true, decision } })
+    openAt('/pedidos/AC-2026-0147')
+
+    const why = within(await screen.findByRole('region', { name: 'Devolvido para correção por Rui Matos, Chefe de Divisão' }))
+    expect(why.queryByRole('list')).not.toBeInTheDocument()
   })
 })

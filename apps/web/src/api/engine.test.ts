@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { approve, deleteNote, fileField, fileUrl, listInbox, openRequest, reject, release, returnToRequester, saveNote, take, undoDecision } from './engine'
+import { approve, deleteNote, fileField, fileUrl, listInbox, openRequest, reject, release, sendBack, saveNote, take, undoDecision } from './engine'
 
 function answer(status: number, body?: unknown) {
   const fetch = vi.fn().mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), { status }))
@@ -77,7 +77,7 @@ describe('the Engine API', () => {
   })
 
   it.each([
-    ['return', returnToRequester],
+    ['return', sendBack],
     ['reject', reject],
   ])('sends the reasons and the message to %s', async (decision, send) => {
     const why = { reasons: ['Preenchido incorretamente'], message: 'Corrija a data de regresso e junte o certificado, por favor.' }

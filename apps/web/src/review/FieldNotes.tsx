@@ -2,16 +2,12 @@ import { useState } from 'react'
 import { deleteNote, saveNote, type Note, type NoteFrom as SentNote } from '../api/engine'
 import { Button } from '../components/Button'
 import type { Notice } from '../components/Flash'
-import { FieldError, NoteFrom, Req } from '../components/form'
+import { NoteFrom, Req } from '../components/form'
 import { Icon } from '../components/Icon'
 import { focusSoon } from '../lib/focus'
-import { describedBy, textareaClass } from '../lib/formStyles'
-
-/** The longest note, as the server takes it */
-export const LONGEST = 1000
-
-const secondarySmall =
-  'box-border inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-pill border-emph border-field bg-bg px-4 text-[14px] font-semibold text-ink hover:bg-soft'
+import { CountedText } from './CountedText'
+import { failed } from './notices'
+import { secondarySmall } from './styles'
 
 const emptyNote = 'Escreva a nota antes de guardar. Se já não precisa dela, carregue em «Cancelar».'
 
@@ -73,7 +69,7 @@ export function FieldNotes({ task, field, label, mine, from, requester, onChange
       setEditing(false)
       focusSoon(id('botao'))
     } catch {
-      onNotice({ tom: 'bad', titulo: 'Não foi possível guardar a nota', texto: 'Tente outra vez daqui a pouco.' })
+      onNotice(failed('Não foi possível guardar a nota'))
     } finally {
       setBusy(false)
     }
@@ -89,7 +85,7 @@ export function FieldNotes({ task, field, label, mine, from, requester, onChange
       setConfirming(false)
       focusSoon(id('botao'))
     } catch {
-      onNotice({ tom: 'bad', titulo: 'Não foi possível apagar a nota', texto: 'Tente outra vez daqui a pouco.' })
+      onNotice(failed('Não foi possível apagar a nota'))
     } finally {
       setBusy(false)
     }
@@ -146,14 +142,13 @@ export function FieldNotes({ task, field, label, mine, from, requester, onChange
           <span id={id('ajuda')} className="text-label-sm leading-[19px] text-ink-3">
             Diga o que está mal e como corrigir. Quem fez o pedido vê a nota junto deste campo.
           </span>
-          <textarea
+          <CountedText
             id={id('editor')}
             rows={4}
             required
-            maxLength={LONGEST}
             value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value)
+            onChange={(text) => {
+              setDraft(text)
               setEmpty(false)
             }}
             onKeyDown={(e) => {
@@ -162,18 +157,10 @@ export function FieldNotes({ task, field, label, mine, from, requester, onChange
                 cancel()
               }
             }}
-            aria-invalid={empty || undefined}
-            aria-describedby={describedBy(id('ajuda'), id('contador'), empty && id('erro'))}
-            className={textareaClass(empty, 'min-h-26 text-[15px] leading-[22px]')}
+            help={id('ajuda')}
+            error={empty ? emptyNote : ''}
+            className="min-h-26"
           />
-          <span id={id('contador')} className="text-label-sm leading-[19px] text-ink-3 tabular-nums">
-            {draft.length} de {LONGEST} caracteres
-          </span>
-          {empty && (
-            <span role="alert">
-              <FieldError id={id('erro')}>{emptyNote}</FieldError>
-            </span>
-          )}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={secondarySmall} onClick={cancel}>
               Cancelar

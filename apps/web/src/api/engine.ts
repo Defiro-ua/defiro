@@ -21,6 +21,9 @@ export type HistoryLine = { at: string; text: string; message: string | null }
 /** Who returned or rejected the request, as «Rui Matos, Chefe de Divisão», why, and what they wrote */
 export type Decision = { by: string; reasons: string[]; message: string | null }
 
+/** Where a decision takes the request, as the workflow says: to a step, back to its requester, or to its end */
+export type Destination = { kind: 'review' | 'requester' | 'end'; step: string | null; handledBy: string | null }
+
 /** A request as the person signed in sees it (GET /api/engine/procedures/{reference}) */
 export type ReviewRequest = {
   reference: string
@@ -45,6 +48,8 @@ export type ReviewRequest = {
   decision: Decision | null
   /** Whether this person made the request */
   mine: boolean
+  /** Where each decision this person may take goes: approved, returned and rejected */
+  outcomes: Record<string, Destination>
 }
 
 export type Taken = { task: string; reference: string }
@@ -55,11 +60,8 @@ export type Note = { field: string; label: string; text: string }
 /** A note sent with a decision, with who wrote it: «Rui Matos, Chefe de Divisão» */
 export type NoteFrom = Note & { author: string }
 
-/** Where the approved request went; no next step when it was the last */
-export type Approved = { task: string; reference: string; nextStep: string | null; handledBy: string | null; nextTask: string | null }
-
-/** The task that was returned or rejected */
-export type Ended = { task: string; reference: string }
+/** Where the decided request went: its next step and task, or none when it went back to the requester or ended */
+export type Decided = { task: string; reference: string; nextStep: string | null; handledBy: string | null; nextTask: string | null }
 
 /** The step open again, and the decision that was undone: approved, returned or rejected */
 export type Undone = { task: string; reference: string; step: string; decision: string }
@@ -107,13 +109,13 @@ export const take = (task: string) => decide<Taken>(task, 'take')
 /** «Libertar a tarefa»: gives the task back to every candidate */
 export const release = (task: string) => decide<Taken>(task, 'release')
 
-export const approve = (task: string) => decide<Approved>(task, 'approve')
+export const approve = (task: string) => decide<Decided>(task, 'approve')
 
 /** «Devolver para correção», for reasons of the step (UC18) */
-export const returnToRequester = (task: string, why: { reasons: string[]; message: string }) => decide<Ended>(task, 'return', why)
+export const sendBack = (task: string, why: { reasons: string[]; message: string }) => decide<Decided>(task, 'return', why)
 
 /** «Rejeitar o pedido», for reasons of the step (UC18) */
-export const reject = (task: string, why: { reasons: string[]; message: string }) => decide<Ended>(task, 'reject', why)
+export const reject = (task: string, why: { reasons: string[]; message: string }) => decide<Decided>(task, 'reject', why)
 
 export const undoDecision = (task: string) => decide<Undone>(task, 'undo')
 
