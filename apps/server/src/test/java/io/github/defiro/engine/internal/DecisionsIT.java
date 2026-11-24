@@ -9,18 +9,12 @@ import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
-import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -152,7 +146,7 @@ class DecisionsIT {
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
 
-        List<Boolean> took = race(() -> {
+        List<Boolean> took = Flows.race(() -> {
             try {
                 return decisions
                         .take(submitted.task(), person(UUID.randomUUID().toString()))
@@ -174,7 +168,7 @@ class DecisionsIT {
         decisions.take(submitted.task(), carla);
 
         // A double click on «Aprovar»
-        List<Boolean> approved = race(() -> {
+        List<Boolean> approved = Flows.race(() -> {
             try {
                 return decisions.approve(submitted.task(), carla).isPresent();
             } catch (AlreadyDecidedException late) {
@@ -227,24 +221,6 @@ class DecisionsIT {
         assertThat(entries("taken", submitted.task())).isEqualTo(1);
     }
 
-    // Runs the same action in two threads at once, and gives what each returned
-    private static List<Boolean> race(Callable<Boolean> action) throws Exception {
-        CountDownLatch start = new CountDownLatch(1);
-        Callable<Boolean> atOnce = () -> {
-            start.await();
-            return action.call();
-        };
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            Future<Boolean> first = pool.submit(atOnce);
-            Future<Boolean> second = pool.submit(atOnce);
-            start.countDown();
-            return List.of(first.get(), second.get());
-        } finally {
-            pool.shutdown();
-        }
-    }
-
     private int entries(String action, UUID task) {
         return jdbc.sql("select count(*) from engine.audit_log where action = :action and entity_id = :task")
                 .param("action", action)
@@ -254,7 +230,7 @@ class DecisionsIT {
     }
 
     // As in the web app: «Rever» takes the task, then «Aprovar»
-    private Optional<Decisions.Approved> takeAndApprove(UUID task, Person person) {
+    private Optional<Decisions.Decided> takeAndApprove(UUID task, Person person) {
         decisions.take(task, person);
         return decisions.approve(task, person);
     }
@@ -262,18 +238,10 @@ class DecisionsIT {
     private ProcedureSeed.Submitted submit(StepSpecification request, StepSpecification... reviews) {
         List<StepSpecification> steps = new ArrayList<>(List.of(request));
         steps.addAll(List.of(reviews));
-        // As the Designer gives them: approved goes on, returned goes back to the request.
-        List<Transition> transitions = new ArrayList<>();
-        transitions.add(new Transition(request.id(), "submitted", reviews[0].id()));
-        for (int k = 1; k < steps.size(); k++) {
-            String next = k + 1 < steps.size() ? steps.get(k + 1).id() : null;
-            transitions.add(new Transition(steps.get(k).id(), "approved", next));
-            transitions.add(new Transition(steps.get(k).id(), "returned", request.id()));
-            transitions.add(new Transition(steps.get(k).id(), "rejected", null));
-        }
         UUID draft = UUID.randomUUID();
         int version = deployment.deploy(
-                new WorkflowSpecification(WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, transitions),
+                new WorkflowSpecification(
+                        WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
                 new Publication("sofia", draft, 1));
         return seed.submit(reference, draft, version, request.id(), reviews[0], ANA, List.of());
     }

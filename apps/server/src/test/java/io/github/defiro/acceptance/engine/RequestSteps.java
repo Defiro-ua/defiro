@@ -8,13 +8,13 @@ import io.github.defiro.FakeEntraId;
 import io.github.defiro.FakeEntraId.Account;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
+import io.github.defiro.engine.internal.Flows;
 import io.github.defiro.engine.internal.ProcedureSeed;
 import io.github.defiro.engine.internal.ProcedureSeed.Submitted;
 import io.github.defiro.engine.internal.RequestData.Answer;
 import io.github.defiro.engine.internal.RequestData.Requester;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
-import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -35,7 +35,6 @@ public class RequestSteps {
 
     // The plugins of the built-in steps (registry), at the version the Designer publishes.
     private static final String PLUGIN_VERSION = "0.1.0";
-    private static final List<String> DECISIONS = List.of("approved", "returned", "rejected");
 
     // Until UC04 lets the Designer define the form, the answers keep the field keys of the
     // prototype's «Ajudas de custo» (requestFields in apps/web/src/domain/requests.ts).
@@ -83,8 +82,8 @@ public class RequestSteps {
                     reasons(rows.get(k).get("reasons to return")),
                     reasons(rows.get(k).get("reasons to reject"))));
         }
-        WorkflowSpecification specification =
-                new WorkflowSpecification(WorkflowSpecification.SCHEMA_VERSION, name, steps, transitions(steps));
+        WorkflowSpecification specification = new WorkflowSpecification(
+                WorkflowSpecification.SCHEMA_VERSION, name, steps, Flows.asTheDesigner(steps));
         UUID draft = UUID.randomUUID();
         // Published by the Workflow Manager of the mockup.
         String publishedBy = FakeEntraId.idOf("Sofia Almeida");
@@ -206,30 +205,6 @@ public class RequestSteps {
             return "submission";
         }
         return step == steps - 1 ? "final-validation" : "review";
-    }
-
-    // As the Designer does (WorkflowDraft.specification): an approved request goes to the next step,
-    // or ends after the last one; a returned one goes back to the request; a rejected one ends.
-    private static List<Transition> transitions(List<StepSpecification> steps) {
-        String requestStep = steps.getFirst().id();
-        List<Transition> transitions = new ArrayList<>();
-        for (int k = 0; k < steps.size(); k++) {
-            String from = steps.get(k).id();
-            String next = k + 1 < steps.size() ? steps.get(k + 1).id() : null;
-            if (k == 0) {
-                transitions.add(new Transition(from, "submitted", next));
-                continue;
-            }
-            for (String outcome : DECISIONS) {
-                String to = switch (outcome) {
-                    case "returned" -> requestStep;
-                    case "rejected" -> null;
-                    default -> next;
-                };
-                transitions.add(new Transition(from, outcome, to));
-            }
-        }
-        return transitions;
     }
 
     /** The key of a field of the request, by its label; «Unidade orgânica» is Entra ID's unit. */

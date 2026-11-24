@@ -1,6 +1,6 @@
 package io.github.defiro.engine.internal;
 
-/** Someone has acted on the step after the approval, so it can no longer be undone. */
+/** Someone has acted after the decision, at this step, so it can no longer be undone. */
 class NoLongerUndoableException extends RuntimeException {
 
     NoLongerUndoableException(String step) {

@@ -21,7 +21,9 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 class Notes {
 
+    /** The longest note, and the longest message of a decision. */
     static final int LONGEST = 1000;
+
     static final String DRAFT = "draft";
     static final String SENT = "sent";
     private static final String FILE = "file:";
@@ -141,8 +143,8 @@ class Notes {
                 .optional()
                 .map(data -> json.readValue(data, Stored.class))
                 .map(stored -> {
-                    String from =
-                            stored.author().name() + ", " + stored.author().jobTitle();
+                    String from = AuditLog.Entry.who(
+                            stored.author().name(), stored.author().jobTitle());
                     List<NoteFrom> notes = new ArrayList<>();
                     stored.notes()
                             .forEach((field, note) ->

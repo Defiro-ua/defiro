@@ -30,7 +30,17 @@ class AuditLog {
     }
 
     /** One entry. The details keep the person's name and job title at the time, and what the action needs. */
-    record Entry(String actor, String action, String entity, Map<String, Object> details, OffsetDateTime at) {}
+    record Entry(String actor, String action, String entity, Map<String, Object> details, OffsetDateTime at) {
+
+        /** Who did it, as they were then: «Rui Matos, Chefe de Divisão». */
+        String who() {
+            return who(details.get("name"), details.get("jobTitle"));
+        }
+
+        static String who(Object name, Object jobTitle) {
+            return name + ", " + jobTitle;
+        }
+    }
 
     /** Adds an entry about something of the procedure, such as a task or a document. */
     void append(

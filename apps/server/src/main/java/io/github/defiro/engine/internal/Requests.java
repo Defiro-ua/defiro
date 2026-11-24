@@ -5,7 +5,9 @@ import io.github.defiro.engine.internal.Procedures.Procedure;
 import io.github.defiro.identity.Person;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 class Requests {
 
     private final Procedures procedures;
-    private final SpecificationVersions versions;
+    private final Workflows workflows;
     private final Tasks tasks;
     private final Candidates candidates;
     private final Files files;
@@ -34,7 +36,7 @@ class Requests {
 
     Requests(
             Procedures procedures,
-            SpecificationVersions versions,
+            Workflows workflows,
             Tasks tasks,
             Candidates candidates,
             Files files,
@@ -43,7 +45,7 @@ class Requests {
             Decisions decisions,
             Notes notes) {
         this.procedures = procedures;
-        this.versions = versions;
+        this.workflows = workflows;
         this.tasks = tasks;
         this.candidates = candidates;
         this.files = files;
@@ -55,6 +57,19 @@ class Requests {
 
     /** A step of the path, with the reasons its reviewer may return or reject the request for. */
     record Step(String id, String name, String handledBy, List<String> returnReasons, List<String> rejectReasons) {}
+
+    /** Where a decision takes the request: to «review» at a step, back to the «requester», or to its «end». */
+    record Destination(String kind, String step, String handledBy) {
+
+        static Destination of(Workflows.Destination destination) {
+            return switch (destination) {
+                case Workflows.Review(StepSpecification step) ->
+                    new Destination("review", step.name(), step.handledBy());
+                case Workflows.Requester(StepSpecification step) -> new Destination("requester", step.name(), null);
+                case Workflows.End end -> new Destination("end", null, null);
+            };
+        }
+    }
 
     /** Who returned or rejected the request, why, and what they wrote to the requester, or null. */
     record Decision(String by, List<String> reasons, String message) {}
@@ -89,13 +104,14 @@ class Requests {
             List<Notes.Note> notes,
             List<Notes.NoteFrom> notesFrom,
             Decision decision,
-            boolean mine) {}
+            boolean mine,
+            Map<String, Destination> outcomes) {}
 
     /** The request, or empty if there is none with this reference. */
     Optional<Request> open(String reference, Person person) {
         return procedures.find(reference).map(procedure -> {
             RequestData request = procedures.request(procedure.id());
-            WorkflowSpecification specification = specification(procedure);
+            WorkflowSpecification specification = workflows.of(procedure);
             List<AuditLog.Entry> entries = auditLog.of(procedure.id());
             Optional<Tasks.OpenTask> candidateOf = mustTakePart(procedure, request, specification, entries, person);
             // The person decides the task only once they took it («Rever» in the inbox)
@@ -139,46 +155,58 @@ class Requests {
                             .map(open -> notesFrom(entries, open.id()))
                             .orElseGet(() -> mine ? notesOfTheReturn(procedure, entries) : List.of()),
                     decision(procedure, entries),
-                    mine);
+                    mine,
+                    task == null ? Map.of() : outcomes(specification, procedure.currentStep()));
         });
     }
 
-    // While the request is returned, the requester has the notes of who returned it, and only those:
-    // a rejection sends none (UC19)
+    // While the request is with its requester to be corrected, they have the notes of who sent it back,
+    // and only those (UC19)
     private List<Notes.NoteFrom> notesOfTheReturn(Procedure procedure, List<AuditLog.Entry> entries) {
-        return ending(procedure, entries)
-                .filter(entry -> Decisions.RETURNED.equals(entry.action()))
-                .map(entry -> notes.sentWith(UUID.fromString(entry.entity())))
-                .orElse(List.of());
-    }
-
-    // What returned or rejected the request: the procedure has the status of that decision
-    private static Optional<AuditLog.Entry> ending(Procedure procedure, List<AuditLog.Entry> entries) {
-        if (!Decisions.RETURNED.equals(procedure.status()) && !Decisions.REJECTED.equals(procedure.status())) {
-            return Optional.empty();
-        }
-        return entries.stream()
-                .filter(entry -> procedure.status().equals(entry.action()))
-                .reduce((first, second) -> second);
+        return Procedures.RETURNED.equals(procedure.status())
+                ? lastDecision(entries).map(this::sentWith).orElse(List.of())
+                : List.of();
     }
 
     private static Decision decision(Procedure procedure, List<AuditLog.Entry> entries) {
-        return ending(procedure, entries)
-                .map(AuditLog.Entry::details)
-                .map(details -> new Decision(
-                        details.get("name") + ", " + details.get("jobTitle"), Decisions.reasonsOf(details), (String)
-                                details.get(Decisions.MESSAGE)))
+        if (!Procedures.RETURNED.equals(procedure.status()) && !Procedures.REJECTED.equals(procedure.status())) {
+            return null;
+        }
+        return lastDecision(entries)
+                .map(entry -> new Decision(entry.who(), Decisions.reasonsOf(entry.details()), (String)
+                        entry.details().get(Decisions.MESSAGE)))
                 .orElse(null);
     }
 
-    // The notes sent with the approval that opened this task: the candidates of its step see them
+    // What left the request as it is, when nobody has it
+    private static Optional<AuditLog.Entry> lastDecision(List<AuditLog.Entry> entries) {
+        return entries.stream()
+                .filter(entry -> Arrays.stream(Outcome.values())
+                        .anyMatch(outcome -> outcome.code().equals(entry.action())))
+                .reduce((first, second) -> second);
+    }
+
+    // The notes sent with the decision that opened this task: the candidates of its step see them
     private List<Notes.NoteFrom> notesFrom(List<AuditLog.Entry> entries, UUID task) {
         return entries.stream()
-                .filter(entry -> Decisions.APPROVED.equals(entry.action()))
                 .filter(entry -> task.toString().equals(entry.details().get(Decisions.NEXT_TASK)))
                 .reduce((first, second) -> second)
-                .map(approval -> notes.sentWith(UUID.fromString(approval.entity())))
+                .map(this::sentWith)
                 .orElse(List.of());
+    }
+
+    private List<Notes.NoteFrom> sentWith(AuditLog.Entry decision) {
+        return notes.sentWith(UUID.fromString(decision.entity()));
+    }
+
+    // By outcome, for whoever may decide; an outcome the workflow has no transition for is not there
+    private static Map<String, Destination> outcomes(WorkflowSpecification specification, String step) {
+        Map<String, Destination> outcomes = new LinkedHashMap<>();
+        for (Outcome outcome : Outcome.values()) {
+            Workflows.destination(specification, step, outcome.code())
+                    .ifPresent(destination -> outcomes.put(outcome.code(), Destination.of(destination)));
+        }
+        return outcomes;
     }
 
     /** A file of the request, or empty if the request has no such file. */
@@ -187,7 +215,7 @@ class Requests {
             mustTakePart(
                     procedure,
                     procedures.request(procedure.id()),
-                    specification(procedure),
+                    workflows.of(procedure),
                     auditLog.of(procedure.id()),
                     person);
             return files.find(id).filter(file -> file.procedure().equals(procedure.id()));
@@ -239,7 +267,7 @@ class Requests {
             Person person) {
         Optional<Tasks.OpenTask> task = tasks.openOf(procedure.id()).stream()
                 .filter(open -> candidates.canHandle(
-                        step(specification, open.step()).handledBy(),
+                        Workflows.step(specification, open.step()).handledBy(),
                         request.requester().unit(),
                         person))
                 .findFirst();
@@ -249,13 +277,5 @@ class Requests {
             throw new NotAllowedException();
         }
         return task;
-    }
-
-    private WorkflowSpecification specification(Procedure procedure) {
-        return versions.find(procedure.draft(), procedure.version()).orElseThrow();
-    }
-
-    private static StepSpecification step(WorkflowSpecification specification, String id) {
-        return Inbox.step(specification, id);
     }
 }

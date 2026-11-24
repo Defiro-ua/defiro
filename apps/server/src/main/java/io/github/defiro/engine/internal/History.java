@@ -25,10 +25,11 @@ final class History {
 
     // An entry from before UC18 has no decision: only approvals could be undone
     private static String undone(Object decision) {
-        if (Decisions.RETURNED.equals(decision)) {
-            return "a devolução";
-        }
-        return Decisions.REJECTED.equals(decision) ? "a rejeição" : "a aprovação";
+        return switch (String.valueOf(decision)) {
+            case "returned" -> "a devolução";
+            case "rejected" -> "a rejeição";
+            default -> "a aprovação";
+        };
     }
 
     // «com 1 nota», «com 2 notas», as in the prototype; nothing with none
@@ -42,13 +43,13 @@ final class History {
 
     private static String text(AuditLog.Entry entry) {
         Map<String, Object> details = entry.details();
-        String who = details.get("name") + ", " + details.get("jobTitle");
+        String who = entry.who();
         return switch (entry.action()) {
             case "submitted" -> who + ", submeteu o pedido";
             case Resubmission.ACTION -> who + ", corrigiu e reenviou o pedido (versão " + details.get("version") + ")";
-            case Decisions.APPROVED -> who + ", aprovou o passo «" + details.get("step") + "»" + withNotes(details);
-            case Decisions.RETURNED -> who + ", devolveu para correção: " + reasons(details) + withNotes(details);
-            case Decisions.REJECTED -> who + ", rejeitou o pedido: " + reasons(details) + withNotes(details);
+            case "approved" -> who + ", aprovou o passo «" + details.get("step") + "»" + withNotes(details);
+            case "returned" -> who + ", devolveu para correção: " + reasons(details) + withNotes(details);
+            case "rejected" -> who + ", rejeitou o pedido: " + reasons(details) + withNotes(details);
             case Decisions.TAKEN -> who + ", aceitou a tarefa «" + details.get("step") + "»";
             case Decisions.RELEASED -> who + ", libertou a tarefa «" + details.get("step") + "»";
             case Decisions.UNDONE ->

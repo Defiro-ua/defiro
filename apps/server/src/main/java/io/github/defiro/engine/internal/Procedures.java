@@ -26,6 +26,11 @@ class Procedures {
             where request_document.procedure_id = %s
               and request_document.step_id = request_version.specification -> 'steps' -> 0 ->> 'id'""";
 
+    static final String IN_PROGRESS = "in_progress";
+    static final String RETURNED = "returned";
+    static final String REJECTED = "rejected";
+    static final String CLOSED = "closed";
+
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
@@ -62,58 +67,57 @@ class Procedures {
                 .flatMap(this::find);
     }
 
-    /** The procedure waits at this step now. */
-    void moveTo(UUID procedure, String step) {
-        jdbc.sql("update engine.procedure set current_step_id = :step where id = :id")
-                .param("step", step)
-                .param("id", procedure)
-                .update();
-    }
-
-    /** The procedure went through its whole path. */
-    void close(UUID procedure) {
-        jdbc.sql("""
-                        update engine.procedure set current_step_id = null, status = 'closed', closed_at = now()
-                        where id = :id""").param("id", procedure).update();
-    }
-
-    /** The procedure goes on again, after the approval of its last step was undone. */
-    void reopen(UUID procedure) {
-        jdbc.sql("update engine.procedure set status = 'in_progress', closed_at = null where id = :id")
-                .param("id", procedure)
-                .update();
+    /** The procedure goes on, and waits at this step now. */
+    void goOnAt(UUID procedure, String step) {
+        waitAt(procedure, step, IN_PROGRESS);
     }
 
     /** The request went back to the requester, at the request's step, to be corrected (UC20). */
-    void returnTo(UUID procedure, String step) {
-        jdbc.sql("update engine.procedure set current_step_id = :step, status = :returned where id = :id")
-                .param("step", step)
-                .param("returned", Decisions.RETURNED)
+    void sendBack(UUID procedure, String step) {
+        waitAt(procedure, step, RETURNED);
+    }
+
+    /** The procedure ended, with this status. A rejected one stays at the step that rejected it. */
+    void end(UUID procedure, String status) {
+        jdbc.sql("""
+                        update engine.procedure set status = :status, closed_at = now(),
+                               current_step_id = case when :status = :rejected then current_step_id end
+                        where id = :id""")
+                .param("status", status)
+                .param("rejected", REJECTED)
                 .param("id", procedure)
                 .update();
     }
 
-    /** The procedure ended at its current step, rejected. */
-    void reject(UUID procedure) {
-        jdbc.sql("update engine.procedure set status = :rejected, closed_at = now() where id = :id")
-                .param("rejected", Decisions.REJECTED)
+    private void waitAt(UUID procedure, String step, String status) {
+        jdbc.sql("""
+                        update engine.procedure set current_step_id = :step, status = :status, closed_at = null
+                        where id = :id""")
+                .param("step", step)
+                .param("status", status)
                 .param("id", procedure)
                 .update();
     }
 
     /**
-     * The procedure goes on again, after the return or rejection of this task was undone. Gives false,
-     * and changes nothing, if it is no longer as that decision left it: the requester resubmitted it,
-     * even if it was decided again since. As in Tasks, one conditional statement.
+     * The procedure goes on again, after the decision on this task that sent it back or ended it was
+     * undone. Gives false, and changes nothing, if it is no longer as that decision left it: the
+     * requester resubmitted it, even if it was decided again since. As in Tasks, one conditional
+     * statement.
      */
-    boolean takeBack(UUID task, String decision) {
+    boolean takeBack(UUID task) {
         return jdbc.sql("""
-                                update engine.procedure p set status = 'in_progress', closed_at = null
+                                update engine.procedure p set status = :inProgress, closed_at = null
                                 from engine.task t
-                                where t.id = :task and t.decision = :decision
-                                  and p.id = t.procedure_id and p.status = :decision
+                                where t.id = :task and t.status = :done
+                                  and p.id = t.procedure_id and p.status <> :inProgress
                                   and not exists (select 1 from engine.task later
-                                                  where later.procedure_id = p.id and later.decided_at > t.decided_at)""").param("task", task).param("decision", decision).update() == 1;
+                                                  where later.procedure_id = p.id and later.decided_at > t.decided_at)""")
+                        .param("inProgress", IN_PROGRESS)
+                        .param("task", task)
+                        .param("done", Tasks.DONE)
+                        .update()
+                == 1;
     }
 
     /** The request: the document of the procedure's first step. */

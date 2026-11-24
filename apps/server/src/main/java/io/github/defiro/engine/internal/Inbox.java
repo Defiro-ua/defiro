@@ -19,13 +19,13 @@ import org.springframework.stereotype.Component;
 class Inbox {
 
     private final Tasks tasks;
-    private final SpecificationVersions versions;
+    private final Workflows workflows;
     private final Candidates candidates;
     private final Decisions decisions;
 
-    Inbox(Tasks tasks, SpecificationVersions versions, Candidates candidates, Decisions decisions) {
+    Inbox(Tasks tasks, Workflows workflows, Candidates candidates, Decisions decisions) {
         this.tasks = tasks;
-        this.versions = versions;
+        this.workflows = workflows;
         this.candidates = candidates;
         this.decisions = decisions;
     }
@@ -41,9 +41,8 @@ class Inbox {
         List<Item> items = new ArrayList<>();
         for (Tasks.OpenTask task : tasks.open()) {
             WorkflowSpecification specification = specifications.computeIfAbsent(
-                    task.draft() + "/" + task.version(),
-                    key -> versions.find(task.draft(), task.version()).orElseThrow());
-            StepSpecification step = step(specification, task.step());
+                    task.draft() + "/" + task.version(), key -> workflows.version(task.draft(), task.version()));
+            StepSpecification step = Workflows.step(specification, task.step());
             if (candidates.canHandle(step.handledBy(), task.requesterUnit(), person)) {
                 String reviewer = task.takenBy() == null
                         ? null
@@ -58,12 +57,5 @@ class Inbox {
             }
         }
         return items;
-    }
-
-    static StepSpecification step(WorkflowSpecification specification, String id) {
-        return specification.steps().stream()
-                .filter(step -> step.id().equals(id))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("No step " + id + " in " + specification.name()));
     }
 }

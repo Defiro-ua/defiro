@@ -42,7 +42,7 @@ class TaskController {
     }
 
     @PostMapping("/approve")
-    ResponseEntity<Decisions.Approved> approve(@PathVariable UUID id, @AuthenticationPrincipal ClaimAccessor user) {
+    ResponseEntity<Decisions.Decided> approve(@PathVariable UUID id, @AuthenticationPrincipal ClaimAccessor user) {
         return ResponseEntity.of(decisions.approve(id, Person.of(user)));
     }
 
@@ -50,13 +50,13 @@ class TaskController {
     record Why(List<String> reasons, String message) {}
 
     @PostMapping("/return")
-    ResponseEntity<Decisions.Ended> returnToRequester(
+    ResponseEntity<Decisions.Decided> sendBack(
             @PathVariable UUID id, @RequestBody Why why, @AuthenticationPrincipal ClaimAccessor user) {
-        return ResponseEntity.of(decisions.returnToRequester(id, why.reasons(), why.message(), Person.of(user)));
+        return ResponseEntity.of(decisions.sendBack(id, why.reasons(), why.message(), Person.of(user)));
     }
 
     @PostMapping("/reject")
-    ResponseEntity<Decisions.Ended> reject(
+    ResponseEntity<Decisions.Decided> reject(
             @PathVariable UUID id, @RequestBody Why why, @AuthenticationPrincipal ClaimAccessor user) {
         return ResponseEntity.of(decisions.reject(id, why.reasons(), why.message(), Person.of(user)));
     }
@@ -66,9 +66,9 @@ class TaskController {
         return ResponseEntity.of(decisions.undo(id, Person.of(user)));
     }
 
-    /** 422: the reasons or the message. The web app shows its own texts. */
-    @ExceptionHandler
-    ProblemDetail invalid(InvalidDecisionException invalid) {
+    /** 422: the reasons, the message, or a workflow with no such transition. The web app shows its own texts. */
+    @ExceptionHandler({InvalidDecisionException.class, NoTransitionException.class})
+    ProblemDetail invalid(RuntimeException invalid) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, invalid.getMessage());
     }
 

@@ -11,7 +11,6 @@ import io.github.defiro.engine.internal.Notes.NoteFrom;
 import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
-import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.List;
 import java.util.Map;
@@ -63,20 +62,11 @@ class NotesIT {
         StepSpecification request = step("Pedido", "submission", "Todos os trabalhadores");
         review = step("Validação da chefia", "review", "Divisão de Obras Municipais");
         StepSpecification finance = step("Verificação financeira", "final-validation", "Divisão Financeira");
-        List<Transition> transitions = List.of(
-                new Transition(request.id(), "submitted", review.id()),
-                new Transition(review.id(), "approved", finance.id()),
-                new Transition(review.id(), "returned", request.id()),
-                new Transition(review.id(), "rejected", null),
-                new Transition(finance.id(), "approved", null),
-                new Transition(finance.id(), "returned", request.id()));
+        List<StepSpecification> steps = List.of(request, review, finance);
         UUID draft = UUID.randomUUID();
         int version = deployment.deploy(
                 new WorkflowSpecification(
-                        WorkflowSpecification.SCHEMA_VERSION,
-                        "Ajudas de custo",
-                        List.of(request, review, finance),
-                        transitions),
+                        WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
                 new Publication("sofia", draft, 1));
         submitted = seed.submit(
                 reference,
@@ -209,7 +199,7 @@ class NotesIT {
         decisions.take(next, CARLA);
         editor.put(next, "regresso", "Outra", CARLA);
 
-        decisions.returnToRequester(next, List.of(INCORRECT), "", CARLA);
+        decisions.sendBack(next, List.of(INCORRECT), "", CARLA);
 
         assertThat(asTheRequester().notesFrom())
                 .containsExactly(
@@ -228,7 +218,7 @@ class NotesIT {
     @Test
     void theRequesterNoLongerHasThemOnceTheRequestIsResubmitted() {
         editor.put(task, "regresso", NOTE, RUI);
-        decisions.returnToRequester(task, List.of(INCORRECT), "", RUI);
+        decisions.sendBack(task, List.of(INCORRECT), "", RUI);
         RequestData.Requester ana = asTheRequester().requester();
 
         seed.resubmit(submitted, ana, List.of(), Map.of(), review);

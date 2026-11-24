@@ -10,16 +10,10 @@ import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
-import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -73,15 +67,13 @@ class ReturnAndRejectIT {
     void ruiTookTheRequestAnaSubmitted() {
         request = step("Pedido", "submission", List.of(), List.of());
         review = step("Validação da chefia", "final-validation", List.of(INCORRECT, MISSING), List.of(LATE));
-        List<Transition> transitions = List.of(
-                new Transition(request.id(), "submitted", review.id()),
-                new Transition(review.id(), "approved", null),
-                new Transition(review.id(), "returned", request.id()),
-                new Transition(review.id(), "rejected", null));
         UUID draft = UUID.randomUUID();
         int version = deployment.deploy(
                 new WorkflowSpecification(
-                        WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", List.of(request, review), transitions),
+                        WorkflowSpecification.SCHEMA_VERSION,
+                        "Ajudas de custo",
+                        List.of(request, review),
+                        Flows.asTheDesigner(List.of(request, review))),
                 new Publication("sofia", draft, 1));
         submitted = seed.submit(
                 reference,
@@ -97,14 +89,14 @@ class ReturnAndRejectIT {
 
     @Test
     void reasonsAreKeptOnceInTheOrderOfTheWorkflow() {
-        decisions.returnToRequester(task, List.of(MISSING, INCORRECT, MISSING), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(MISSING, INCORRECT, MISSING), MESSAGE, RUI);
 
         assertThat(asAna().decision().reasons()).containsExactly(INCORRECT, MISSING);
     }
 
     @Test
     void aReasonOfTheListDoesNotCoverOneThatIsNot() {
-        assertThatThrownBy(() -> decisions.returnToRequester(task, List.of(INCORRECT, LATE), MESSAGE, RUI))
+        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT, LATE), MESSAGE, RUI))
                 .isInstanceOf(InvalidDecisionException.class);
         assertThat(asAna().status()).isEqualTo("in_progress");
     }
@@ -117,7 +109,7 @@ class ReturnAndRejectIT {
 
     @Test
     void aMessageOfBlanksIsNoMessage() {
-        assertThatThrownBy(() -> decisions.returnToRequester(task, List.of(INCORRECT), " \n ", RUI))
+        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT), " \n ", RUI))
                 .isInstanceOf(InvalidDecisionException.class);
         assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), null, RUI))
                 .isInstanceOf(InvalidDecisionException.class);
@@ -144,7 +136,7 @@ class ReturnAndRejectIT {
     void anUntakenTaskIsNeitherReturnedNorRejected() {
         decisions.release(task, RUI);
 
-        assertThatThrownBy(() -> decisions.returnToRequester(task, List.of(INCORRECT), MESSAGE, RUI))
+        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI))
                 .isInstanceOf(NotAllowedException.class);
         assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), MESSAGE, RUI))
                 .isInstanceOf(NotAllowedException.class);
@@ -152,7 +144,7 @@ class ReturnAndRejectIT {
 
     @Test
     void thereIsNothingToReturnOrRejectOnAnUnknownTask() {
-        assertThat(decisions.returnToRequester(UUID.randomUUID(), List.of(INCORRECT), MESSAGE, RUI))
+        assertThat(decisions.sendBack(UUID.randomUUID(), List.of(INCORRECT), MESSAGE, RUI))
                 .isEmpty();
         assertThat(decisions.reject(UUID.randomUUID(), List.of(LATE), MESSAGE, RUI))
                 .isEmpty();
@@ -160,7 +152,7 @@ class ReturnAndRejectIT {
 
     @Test
     void whoComesLateIsToldWhoReturnedOrRejected() {
-        decisions.returnToRequester(task, List.of(INCORRECT), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
 
         assertThatThrownBy(() -> decisions.approve(task, SEGUNDA))
                 .isInstanceOf(AlreadyDecidedException.class)
@@ -183,7 +175,7 @@ class ReturnAndRejectIT {
     @Test
     void ofTwoDecisionsAtTheSameTimeOnlyOneCounts() throws Exception {
         // A double click on «Rejeitar o pedido»
-        List<Boolean> rejected = race(() -> {
+        List<Boolean> rejected = Flows.race(() -> {
             try {
                 return decisions.reject(task, List.of(LATE), MESSAGE, RUI).isPresent();
             } catch (AlreadyDecidedException late) {
@@ -197,9 +189,9 @@ class ReturnAndRejectIT {
 
     @Test
     void ofTwoUndosAtTheSameTimeOnlyOneCounts() throws Exception {
-        decisions.returnToRequester(task, List.of(INCORRECT), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
 
-        List<Boolean> undone = race(() -> {
+        List<Boolean> undone = Flows.race(() -> {
             try {
                 return decisions.undo(task, RUI).isPresent();
             } catch (NotAllowedException | NoLongerUndoableException late) {
@@ -223,7 +215,7 @@ class ReturnAndRejectIT {
 
     @Test
     void anUndoneReturnCanBeFollowedByAnotherDecision() {
-        decisions.returnToRequester(task, List.of(INCORRECT), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
         decisions.undo(task, RUI);
 
         assertThat(decisions.reject(task, List.of(LATE), MESSAGE, RUI)).isPresent();
@@ -232,12 +224,12 @@ class ReturnAndRejectIT {
 
     @Test
     void aReturnIsNoLongerUndoneOnceTheRequestCameBackAndWasReturnedAgain() {
-        decisions.returnToRequester(task, List.of(INCORRECT), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
         UUID again = seed.resubmit(submitted, REQUESTER, List.of(), Map.of(), review)
                 .request()
                 .task();
         decisions.take(again, SEGUNDA);
-        decisions.returnToRequester(again, List.of(MISSING), MESSAGE, SEGUNDA);
+        decisions.sendBack(again, List.of(MISSING), MESSAGE, SEGUNDA);
 
         assertThatThrownBy(() -> decisions.undo(task, RUI))
                 .isInstanceOf(NoLongerUndoableException.class)
@@ -247,7 +239,7 @@ class ReturnAndRejectIT {
 
     @Test
     void aResubmittedRequestGoesOnWithNoDecisionToShow() {
-        decisions.returnToRequester(task, List.of(INCORRECT), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
         seed.resubmit(submitted, REQUESTER, List.of(), Map.of(), review);
 
         assertThat(asAna().status()).isEqualTo("in_progress");
@@ -256,7 +248,7 @@ class ReturnAndRejectIT {
 
     @Test
     void theRequesterSeesWhoReturnedItWhyAndTheMessage() {
-        decisions.returnToRequester(task, List.of(INCORRECT), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
 
         assertThat(asAna().decision())
                 .isEqualTo(new Requests.Decision("Rui Matos, Chefe de Divisão", List.of(INCORRECT), MESSAGE));
@@ -298,24 +290,6 @@ class ReturnAndRejectIT {
                 .param("task", task.toString())
                 .query(Integer.class)
                 .single();
-    }
-
-    // Runs the same action in two threads at once, and gives what each returned
-    private static List<Boolean> race(Callable<Boolean> action) throws Exception {
-        CountDownLatch start = new CountDownLatch(1);
-        Callable<Boolean> atOnce = () -> {
-            start.await();
-            return action.call();
-        };
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            Future<Boolean> first = pool.submit(atOnce);
-            Future<Boolean> second = pool.submit(atOnce);
-            start.countDown();
-            return List.of(first.get(), second.get());
-        } finally {
-            pool.shutdown();
-        }
     }
 
     private static StepSpecification step(
