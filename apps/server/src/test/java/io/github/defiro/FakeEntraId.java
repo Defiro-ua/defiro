@@ -11,6 +11,8 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.github.defiro.identity.Members;
+import io.github.defiro.identity.Person;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -72,6 +74,16 @@ public final class FakeEntraId {
         public String id() {
             return idOf(name);
         }
+
+        /** The person as defiro reads them from their token. */
+        public Person person() {
+            return new Person(
+                    id(),
+                    name,
+                    jobTitle,
+                    unit,
+                    groups.stream().map(FakeEntraId::groupId).toList());
+        }
     }
 
     private record Grant(Account account, String nonce) {}
@@ -125,6 +137,11 @@ public final class FakeEntraId {
 
     public void save(Account account) {
         directory.put(account.name(), account);
+    }
+
+    /** Everyone in the directory, as defiro would know them (UC01's people, see {@link Members}). */
+    public List<Person> people() {
+        return directory.values().stream().map(Account::person).toList();
     }
 
     public Account account(String name) {
