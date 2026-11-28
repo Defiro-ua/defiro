@@ -1,37 +1,37 @@
 package io.github.defiro.identity.internal;
 
-import io.github.defiro.identity.Directory;
+import io.github.defiro.identity.directory.Directory;
+import io.github.defiro.identity.directory.Group;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Collectors;
-import org.springframework.boot.context.properties.bind.Bindable;
-import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.core.env.Environment;
-import org.springframework.stereotype.Component;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Configuration;
 
 /**
- * TEMPORARY, for UC05 (Candeias): the groups' names and ids come from the configuration, as
- * {@code defiro.identity.groups[0].name} and {@code defiro.identity.groups[0].id}, one pair per
- * group. With none set, no step handled by a group has candidates. The real directory would ask
- * Microsoft Graph, but UC05 should rather keep the group's id in the specification.
+ * The directory as the configuration lists it, in {@code defiro.directory.groups}: each with its
+ * {@code name} and {@code kind} ({@code group} or {@code unit}). As agreed for UC05, it stands in for
+ * Entra ID until defiro reads the groups through Microsoft Graph.
  */
-@Component
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(ConfiguredDirectory.Groups.class)
 class ConfiguredDirectory implements Directory {
 
-    record Group(String name, String id) {}
+    @ConfigurationProperties("defiro.directory")
+    record Groups(List<Group> groups) {
 
-    private final Map<String, String> ids;
+        Groups {
+            groups = groups == null ? List.of() : List.copyOf(groups);
+        }
+    }
 
-    ConfiguredDirectory(Environment environment) {
-        List<Group> groups = Binder.get(environment)
-                .bind("defiro.identity.groups", Bindable.listOf(Group.class))
-                .orElse(List.of());
-        this.ids = groups.stream().collect(Collectors.toUnmodifiableMap(Group::name, Group::id));
+    private final Groups configured;
+
+    ConfiguredDirectory(Groups configured) {
+        this.configured = configured;
     }
 
     @Override
-    public Optional<String> groupId(String name) {
-        return Optional.ofNullable(ids.get(name));
+    public List<Group> groupsAndUnits() {
+        return configured.groups();
     }
 }

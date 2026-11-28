@@ -3,9 +3,11 @@ package io.github.defiro.acceptance.designer;
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasEntry;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.nullValue;
 
 import com.microsoft.playwright.Locator;
 import io.cucumber.java.After;
@@ -28,6 +30,7 @@ import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * UC03 through the Designer API. As in docs/sequence_diagram.txt, the browser holds the draft and
@@ -54,6 +57,7 @@ public class CreateWorkflowSteps {
     private Response response;
     private String lastStep;
     private DesignerScreen screen;
+    private Map<String, Object> file;
     private boolean acted;
 
     // «she is not allowed to» is shared with the other stories.
@@ -211,6 +215,84 @@ public class CreateWorkflowSteps {
         assertThat(screen.workflowName()).hasValue(name);
     }
 
+    @When("she downloads {string}")
+    public void sheDownloads(String name) {
+        acted = true;
+        response = as(sofia).get(DRAFTS + "/" + draftId + "/specification");
+    }
+
+    @Then("she gets the file {string} with the workflow {string} and the path {string}, {string}")
+    public void sheGetsTheFile(String fileName, String name, String first, String second) {
+        response.then()
+                .statusCode(200)
+                .header("Content-Disposition", containsString("filename=\"" + fileName + "\""))
+                .body("schemaVersion", equalTo(1))
+                .body("name", equalTo(name))
+                .body("steps.name", contains(first, second));
+    }
+
+    @Given("she has the file of the workflow {string} with the path {string}, {string}")
+    public void sheHasTheFileOfTheWorkflow(String name, String request, String review) {
+        Map<String, Object> requestStep = new HashMap<>(steps().getFirst());
+        requestStep.put("name", request);
+        requestStep.put("fields", List.of(FormFieldsSteps.field("Material pedido", "short-text", true, List.of())));
+        Map<String, Object> reviewStep = reviewStep(review, "Chefias da unidade do requerente", 5);
+        reviewStep.put("returnReasons", List.of("Preenchido incorretamente"));
+        reviewStep.put("rejectReasons", List.of("Pedido não autorizado"));
+        file = Map.of(
+                "schemaVersion", 1, "name", name, "steps", List.of(requestStep, reviewStep), "transitions", List.of());
+    }
+
+    @When("she loads the file")
+    public void sheLoadsTheFile() {
+        acted = true;
+        response = as(sofia).body(file).post(DRAFTS + "/import");
+    }
+
+    @When("she loads a file that is not a workflow")
+    public void sheLoadsAFileThatIsNotAWorkflow() {
+        acted = true;
+        response = as(sofia)
+                .body(Map.of("title", "Lista de compras", "items", List.of("pão")))
+                .post(DRAFTS + "/import");
+    }
+
+    @Then("she has a new draft {string} with the path {string}, {string}")
+    public void sheHasANewDraft(String name, String first, String second) {
+        String loaded = response.then().statusCode(201).extract().path("id");
+        Assertions.assertThat(loaded).isNotEqualTo(draftId);
+        draftId = loaded;
+        load().then().body("name", equalTo(name)).body("steps.name", contains(first, second));
+    }
+
+    @Then("it is not created yet")
+    public void itIsNotCreatedYet() {
+        load().then().body("publishedVersion", nullValue());
+    }
+
+    @Then("the file is refused with {string}")
+    public void theFileIsRefusedWith(String message) {
+        response.then().statusCode(400).body("detail", equalTo(message));
+    }
+
+    @When("she loads the file in «Workflows» and creates the workflow")
+    public void sheLoadsTheFileInWorkflowsAndCreatesTheWorkflow() {
+        acted = true;
+        screen.signInAs("Sofia Almeida");
+        screen.loadWorkflowFile(JsonMapper.builder().build().writeValueAsString(file));
+        assertThat(screen.question()).containsText("Confira o workflow antes de o criar");
+        screen.goOn();
+    }
+
+    @Then("«Workflows» lists {string} as version {int}")
+    public void workflowsListsAsVersion(String name, int version) {
+        // Other scenarios may have left drafts of the same name, still to create
+        assertThat(screen.workflow(name)
+                        .filter(new Locator.FilterOptions().setHasText("Versão " + version + " "))
+                        .first())
+                .isVisible();
+    }
+
     /** The draft's path is these steps: built through the API before any When, then checked. */
     private void thePathIs(List<String> names) {
         if (!acted) {
@@ -268,9 +350,13 @@ public class CreateWorkflowSteps {
         save();
     }
 
+    /** A review step with every answer, and a request form that asks «Material pedido» (UC04) */
     @Given("the workflow is complete")
     public void theWorkflowIsComplete() {
-        giveReasons("Validação da chefia", List.of("Preenchido incorretamente"), List.of("Pedido não autorizado"));
+        if (requestFields().isEmpty()) {
+            requestFields().add(FormFieldsSteps.field("Material pedido", "short-text", true, List.of()));
+        }
+        completeThePath();
     }
 
     @Given("{string} was created")
@@ -320,6 +406,62 @@ public class CreateWorkflowSteps {
     @Then("{string} is listed")
     public void isListed(String name) {
         response.then().statusCode(200).body("find { it.id == '%s' }.name".formatted(draftId), equalTo(name));
+    }
+
+    // ——— for the other features of the designer (UC04), which share this scenario's draft
+
+    String draftId() {
+        return draftId;
+    }
+
+    DesignerScreen screen() {
+        return screen;
+    }
+
+    boolean acted() {
+        return acted;
+    }
+
+    void act() {
+        acted = true;
+    }
+
+    /** The questions of the request form, as the browser holds them; changes are saved with saveDraft */
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> requestFields() {
+        Map<String, Object> request = steps().getFirst();
+        if (!(request.get("fields") instanceof ArrayList)) {
+            Object fields = request.get("fields");
+            request.put(
+                    "fields", fields == null ? new ArrayList<>() : new ArrayList<>((List<Map<String, Object>>) fields));
+        }
+        return (List<Map<String, Object>>) request.get("fields");
+    }
+
+    void saveDraft() {
+        save();
+    }
+
+    Response loadDraft() {
+        return load();
+    }
+
+    /** A step of the path, by its name, as the browser holds it; changes are saved with saveDraft */
+    Map<String, Object> stepNamed(String name) {
+        return steps().stream()
+                .filter(step -> name.equals(step.get("name")))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    /** A request from Sofia's session (UC05 asks the Designer who can handle a step) */
+    RequestSpecification asSofia() {
+        return as(sofia);
+    }
+
+    /** A review step with every answer, so that only what a scenario is about is missing */
+    void completeThePath() {
+        giveReasons("Validação da chefia", List.of("Preenchido incorretamente"), List.of("Pedido não autorizado"));
     }
 
     /** Gives the step these reasons, adding it first, complete, if the path does not have it. */

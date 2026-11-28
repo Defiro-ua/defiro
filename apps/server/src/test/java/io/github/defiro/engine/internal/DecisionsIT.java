@@ -248,7 +248,14 @@ class DecisionsIT {
 
     private static StepSpecification step(String name, String plugin) {
         return new StepSpecification(
-                UUID.randomUUID().toString(), new PluginRef(plugin, "0.1.0"), name, UNIT, null, List.of(), List.of());
+                UUID.randomUUID().toString(),
+                new PluginRef(plugin, "0.1.0"),
+                name,
+                UNIT,
+                null,
+                List.of(),
+                List.of(),
+                List.of());
     }
 
     private static Person person(String id) {

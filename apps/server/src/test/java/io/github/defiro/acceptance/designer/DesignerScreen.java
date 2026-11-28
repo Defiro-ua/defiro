@@ -3,7 +3,9 @@ package io.github.defiro.acceptance.designer;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.FilePayload;
 import io.github.defiro.acceptance.WebBrowser;
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
 /**
@@ -86,6 +88,113 @@ final class DesignerScreen implements AutoCloseable {
     /** The steps of the path: on the path screen, or «O percurso até agora» beside a step's screen */
     Locator path() {
         return page.locator("ol[aria-label='Passos do percurso'] h3, aside li");
+    }
+
+    /** In «Workflows», «Carregar ficheiro» with this file: the designer opens it to review */
+    void loadWorkflowFile(String json) {
+        page.navigate("/workflows");
+        page.getByLabel("Carregar ficheiro")
+                .setInputFiles(
+                        new FilePayload("workflow.json", "application/json", json.getBytes(StandardCharsets.UTF_8)));
+        question().waitFor();
+    }
+
+    /** The entry of a workflow in «Workflows», once there */
+    Locator workflow(String name) {
+        page.waitForURL("**/workflows");
+        return page.getByRole(AriaRole.LIST, new Page.GetByRoleOptions().setName("Workflows"))
+                .getByRole(AriaRole.LISTITEM)
+                .filter(new Locator.FilterOptions().setHasText(name));
+    }
+
+    // ——— who handles each step (UC05)
+
+    /** «Revisão» under «Acrescentar um passo no fim»: the designer opens the new step's first screen */
+    void addReview() {
+        page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName(Pattern.compile("^Revisão")))
+                .click();
+        question().waitFor();
+    }
+
+    Locator stepName() {
+        return page.getByLabel(Pattern.compile("^Nome do passo"));
+    }
+
+    /** The cards of «Quem trata este passo?» */
+    Locator handlers() {
+        return page.getByRole(
+                        AriaRole.GROUP, new Page.GetByRoleOptions().setName(Pattern.compile("^Quem trata este passo")))
+                .getByRole(AriaRole.RADIO);
+    }
+
+    /** A card of «Quem trata este passo?», by the group's name: it reads the name, then its note */
+    Locator handler(String name) {
+        return handlers()
+                .and(page.getByRole(
+                        AriaRole.RADIO, new Page.GetByRoleOptions().setName(Pattern.compile("^" + name + " [A-Z]"))));
+    }
+
+    Locator fieldError(String message) {
+        return page.locator(".error-line").filter(new Locator.FilterOptions().setHasText(message));
+    }
+
+    /** A step of the path screen, by its name */
+    Locator pathStep(String name) {
+        return page.getByRole(
+                AriaRole.ARTICLE, new Page.GetByRoleOptions().setName(Pattern.compile(": " + name + "$")));
+    }
+
+    // ——— the request form (UC04)
+
+    private Locator formFields() {
+        return page.getByRole(AriaRole.LIST, new Page.GetByRoleOptions().setName("Campos do formulário"))
+                .getByRole(AriaRole.LISTITEM);
+    }
+
+    /** The rows of the form that come from the profile and cannot be changed */
+    Locator profileRows() {
+        return formFields().filter(new Locator.FilterOptions().setHasText("Do perfil (IdP)"));
+    }
+
+    /** The questions for the requester, in order */
+    Locator requesterRows() {
+        return formFields().filter(new Locator.FilterOptions().setHasNotText("Do perfil (IdP)"));
+    }
+
+    void addQuestion() {
+        button("Acrescentar campo").click();
+        question().waitFor();
+    }
+
+    void removeQuestion(String label) {
+        button("Remover o campo «" + label + "»").click();
+    }
+
+    Locator questionLabel() {
+        return page.getByLabel(Pattern.compile("^Rótulo"));
+    }
+
+    /** The cards of the answer types */
+    Locator answerTypes() {
+        return page.getByRole(AriaRole.GROUP, new Page.GetByRoleOptions().setName(Pattern.compile("^Tipo de resposta")))
+                .getByRole(AriaRole.RADIO);
+    }
+
+    /**
+     * The card of an answer type, by its name: the card reads its name, then its example, which
+     * starts with a capital, so «Data» is not «Data e hora». Playwright reads the pattern as
+     * JavaScript: no Pattern.quote, which no answer type needs
+     */
+    Locator answerType(String name) {
+        return answerTypes()
+                .and(page.getByRole(
+                        AriaRole.RADIO,
+                        new Page.GetByRoleOptions().setName(Pattern.compile("^" + name + " [A-ZÁÉÍÓÚ]"))));
+    }
+
+    Locator mandatory() {
+        return page.getByRole(
+                AriaRole.CHECKBOX, new Page.GetByRoleOptions().setName(Pattern.compile("^Resposta obrigatória")));
     }
 
     private Locator button(String name) {

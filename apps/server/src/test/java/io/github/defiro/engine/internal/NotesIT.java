@@ -246,6 +246,7 @@ class NotesIT {
                 handledBy,
                 null,
                 List.of(INCORRECT),
-                List.of(LATE));
+                List.of(LATE),
+                List.of());
     }
 }

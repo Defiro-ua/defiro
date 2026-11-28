@@ -98,6 +98,7 @@ class RequestFilesIT {
                 "Divisão Financeira",
                 null,
                 List.of(),
+                List.of(),
                 List.of());
     }
 }

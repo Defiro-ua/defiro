@@ -2,38 +2,33 @@ package io.github.defiro.identity.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.defiro.identity.directory.Directory;
+import io.github.defiro.identity.directory.Group;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.env.MockEnvironment;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+// Until defiro reads them from Entra ID (Microsoft Graph), the groups and units are configured.
 class ConfiguredDirectoryTest {
 
+    private final ApplicationContextRunner context =
+            new ApplicationContextRunner().withUserConfiguration(ConfiguredDirectory.class);
+
     @Test
-    void aConfiguredGroupHasItsId() {
-        MockEnvironment environment = new MockEnvironment()
-                .withProperty("defiro.identity.groups[0].name", "Chefias")
-                .withProperty("defiro.identity.groups[0].id", "8f1c2a5e-0000-4000-8000-000000000001")
-                .withProperty("defiro.identity.groups[1].name", "RH · Formação")
-                .withProperty("defiro.identity.groups[1].id", "8f1c2a5e-0000-4000-8000-000000000002");
-
-        ConfiguredDirectory directory = new ConfiguredDirectory(environment);
-
-        assertThat(directory.groupId("Chefias")).contains("8f1c2a5e-0000-4000-8000-000000000001");
-        assertThat(directory.groupId("RH · Formação")).contains("8f1c2a5e-0000-4000-8000-000000000002");
+    void theGroupsAndUnitsAreTheConfiguredOnesInOrder() {
+        context.withPropertyValues(
+                        "defiro.directory.groups[0].name=Divisão Financeira",
+                        "defiro.directory.groups[0].kind=unit",
+                        "defiro.directory.groups[1].name=Chefias",
+                        "defiro.directory.groups[1].kind=group")
+                .run(app -> assertThat(app.getBean(Directory.class).groupsAndUnits())
+                        .containsExactly(
+                                new Group("Divisão Financeira", Group.Kind.UNIT),
+                                new Group("Chefias", Group.Kind.GROUP)));
     }
 
     @Test
-    void aNameThatIsNotAConfiguredGroupHasNoId() {
-        MockEnvironment environment = new MockEnvironment()
-                .withProperty("defiro.identity.groups[0].name", "Chefias")
-                .withProperty("defiro.identity.groups[0].id", "8f1c2a5e-0000-4000-8000-000000000001");
-
-        assertThat(new ConfiguredDirectory(environment).groupId("Divisão Financeira"))
-                .isEmpty();
-    }
-
-    @Test
-    void withNoGroupsConfiguredNoNameHasAnId() {
-        assertThat(new ConfiguredDirectory(new MockEnvironment()).groupId("Chefias"))
-                .isEmpty();
+    void anOrganizationWithNoneConfiguredHasNone() {
+        context.run(
+                app -> assertThat(app.getBean(Directory.class).groupsAndUnits()).isEmpty());
     }
 }

@@ -80,7 +80,8 @@ public class RequestSteps {
                     rows.get(k).get("handled by"),
                     null,
                     reasons(rows.get(k).get("reasons to return")),
-                    reasons(rows.get(k).get("reasons to reject"))));
+                    reasons(rows.get(k).get("reasons to reject")),
+                    List.of()));
         }
         WorkflowSpecification specification = new WorkflowSpecification(
                 WorkflowSpecification.SCHEMA_VERSION, name, steps, Flows.asTheDesigner(steps));

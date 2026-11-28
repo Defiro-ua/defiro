@@ -38,7 +38,7 @@ class Workflows {
     }
 
     WorkflowSpecification version(UUID draft, int version) {
-        return versions.find(draft, version).orElseThrow();
+        return versions.version(draft, version).orElseThrow();
     }
 
     static StepSpecification step(WorkflowSpecification specification, String id) {
