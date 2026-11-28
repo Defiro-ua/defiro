@@ -1,6 +1,7 @@
+import type { TypedAnswer } from './answers'
 import { DATES_REASON, datesMessage } from './certificateDates'
 
-type Answers = { label: string; value: string }[]
+type Answers = TypedAnswer[]
 
 /** The reasons that write something in the message when chosen, and what they write from the answers */
 const suggestions: Record<string, (answers: Answers) => string> = {

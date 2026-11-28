@@ -9,8 +9,12 @@ export type InboxItem = { task: string; reference: string; requester: string; st
 /** A step of the path, with the reasons its reviewer may return or reject the request for (UC18) */
 export type RequestStep = { id: string; name: string; handledBy: string; returnReasons: string[]; rejectReasons: string[] }
 
-/** An answer of the current version; on a resubmitted request, a changed one keeps the one before */
-export type Answer = { field: string; label: string; value: string; changed: boolean; previous: string | null }
+/**
+ * An answer of the current version, to a question of the request's form: its type says how to show
+ * the value (dates and times come as ISO 8601). On a resubmitted request, a changed one keeps the one
+ * before.
+ */
+export type Answer = { field: string; label: string; type: string; value: unknown; changed: boolean; previous: unknown }
 
 /** A file of the request, with the version it was attached in */
 export type RequestFile = { id: string; filename: string; version: number }

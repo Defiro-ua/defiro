@@ -30,6 +30,7 @@ import { EndMenus, type EndOutcome, type Why } from '../review/EndMenus'
 import { FieldNotes } from '../review/FieldNotes'
 import { firstName } from '../review/people'
 import { secondarySmall } from '../review/styles'
+import { shown } from '../review/answers'
 import { suggestedMessage } from '../review/suggestions'
 import { useArrival } from '../review/useArrival'
 import { paths } from '../routes'
@@ -205,14 +206,14 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
                   <dt className="flex-[0_0_190px] pt-2 text-[14px] leading-5 font-semibold text-ink-2">{a.label}</dt>
                   <dd className="m-0 flex min-w-0 flex-[1_1_320px] flex-col gap-1">
                     <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
-                      <span className="flex-[1_1_200px] text-[16px] leading-6 tabular-nums [overflow-wrap:anywhere]">{a.value || '—'}</span>
+                      <span className="flex-[1_1_200px] text-[16px] leading-6 tabular-nums [overflow-wrap:anywhere]">{shown(a.type, a.value)}</span>
                       {a.changed && (
                         <Chip tone="info" icon="pen">
                           Alterado
                         </Chip>
                       )}
                     </div>
-                    {a.changed && <span className="text-[14px] leading-5 text-ink-3 tabular-nums">Antes: {a.previous || '—'}</span>}
+                    {a.changed && <span className="text-[14px] leading-5 text-ink-3 tabular-nums">Antes: {shown(a.type, a.previous)}</span>}
                     {noteOn(a.field, a.label)}
                   </dd>
                 </div>

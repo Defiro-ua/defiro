@@ -1,23 +1,33 @@
+import { shown, type TypedAnswer } from './answers'
+
 /** The reason that fills in the message with the dates (UC18 #6), as the workflow names it */
 export const DATES_REASON = 'Datas do certificado não coincidem'
 
-const date = /\d{2}\/\d{2}\/\d{4}/g
+// The questions of the «Ajudas de custo» form with the trip's and the certificate's dates (UC04)
+const DEPARTURE = 'partida'
+const RETURN = 'regresso'
+const CERTIFICATE_STARTS = 'certIni'
+const CERTIFICATE_ENDS = 'certFim'
 
 /**
  * The prototype's message when the certificate's dates are not the trip's, or nothing when they
- * match or one is missing. The answers are found by their labels, as the request form has no type
- * for a certificate's dates (open question for UC04, UC13 and UC22).
+ * match or one is missing. The dates are the answers to the form's questions, by their ids.
  */
-export function datesMessage(answers: { label: string; value: string }[]): string {
-  const datesOf = (label: string): string[] => answers.find((a) => a.label === label)?.value.match(date) ?? []
-  const certificate = datesOf('Datas do certificado')
-  const start = certificate.at(0)
-  const end = certificate.at(-1)
-  const departure = datesOf('Partida').at(0)
-  const back = datesOf('Regresso').at(0)
+export function datesMessage(answers: TypedAnswer[]): string {
+  // The day of a date, or of a date and time, as ISO 8601 keeps it
+  const dayOf = (field: string): string | undefined => {
+    const value = answers.find((a) => a.field === field)?.value
+    return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : undefined
+  }
+  const start = dayOf(CERTIFICATE_STARTS)
+  const end = dayOf(CERTIFICATE_ENDS) ?? start
+  const departure = dayOf(DEPARTURE)
+  const back = dayOf(RETURN)
   if (!start || !end || !departure || !back) return ''
   if (start === departure && end === back) return ''
+  const day = (iso: string) => shown('date', iso)
   return (
-    `O certificado indica ${start} a ${end} e a deslocação foi de ${departure} a ${back}.` + ' Junte o certificado correto ou corrija as datas da deslocação.'
+    `O certificado indica ${day(start)} a ${day(end)} e a deslocação foi de ${day(departure)} a ${day(back)}.` +
+    ' Junte o certificado correto ou corrija as datas da deslocação.'
   )
 }

@@ -63,8 +63,8 @@ const request: ReviewRequest = {
   version: 1,
   requester: { name: 'Ana Ferreira', jobTitle: 'Técnica Superior', unit: 'Divisão de Obras Municipais', manager: 'Rui Matos' },
   answers: [
-    { field: 'destino', label: 'Destino', value: 'Lisboa', changed: false, previous: null },
-    { field: 'regresso', label: 'Regresso', value: '10/11/2026 19:40', changed: false, previous: null },
+    { field: 'destino', label: 'Destino', type: 'short-text', value: 'Lisboa', changed: false, previous: null },
+    { field: 'regresso', label: 'Regresso', type: 'date-time', value: '2026-11-10T19:40', changed: false, previous: null },
   ],
   files: [{ id: 'f1', filename: 'bilhete_comboio.pdf', version: 1 }],
   history: [{ at: '2026-11-18T16:02:00Z', text: 'Ana Ferreira, Técnica Superior, submeteu o pedido', message: null }],
@@ -401,8 +401,8 @@ describe('«Rever pedido» (UC17)', () => {
         ...request,
         version: 2,
         answers: [
-          { field: 'destino', label: 'Destino', value: 'Lisboa', changed: false, previous: null },
-          { field: 'regresso', label: 'Regresso', value: '09/11/2026 19:10', changed: true, previous: '10/11/2026 19:40' },
+          { field: 'destino', label: 'Destino', type: 'short-text', value: 'Lisboa', changed: false, previous: null },
+          { field: 'regresso', label: 'Regresso', type: 'date-time', value: '2026-11-09T19:10', changed: true, previous: '2026-11-10T19:40' },
         ],
         files: [...request.files, { id: 'f3', filename: 'certificado_presenca.pdf', version: 2 }],
       },
@@ -635,13 +635,15 @@ describe('returning and rejecting (UC18)', () => {
   })
 
   describe('«Datas do certificado não coincidem»', () => {
-    const answer = (field: string, label: string, value: string) => ({ field, label, value, changed: false, previous: null })
-    const atTheEnd = (certificate: string): Partial<ReviewRequest> => ({
+    const answer = (field: string, label: string, type: string, value: string) => ({ field, label, type, value, changed: false, previous: null })
+    // The certificate's dates, from its start to its end
+    const atTheEnd = (start: string, end: string): Partial<ReviewRequest> => ({
       currentStep: 's4',
       answers: [
-        answer('partida', 'Partida', '08/11/2026 07:30'),
-        answer('regresso', 'Regresso', '10/11/2026 19:40'),
-        answer('cert', 'Datas do certificado', certificate),
+        answer('partida', 'Partida', 'date-time', '2026-11-08T07:30'),
+        answer('regresso', 'Regresso', 'date-time', '2026-11-10T19:40'),
+        answer('certIni', 'Início do certificado', 'date', start),
+        answer('certFim', 'Fim do certificado', 'date', end),
       ],
     })
     const dates =
@@ -649,20 +651,20 @@ describe('returning and rejecting (UC18)', () => {
     const tick = (m: ReturnType<typeof menu>) => userEvent.click(m.getByRole('checkbox', { name: 'Datas do certificado não coincidem' }))
 
     it('fills in the message with the dates that do not match', async () => {
-      const m = await open('Devolver para correção', atTheEnd('08/11/2026 a 09/11/2026'))
+      const m = await open('Devolver para correção', atTheEnd('2026-11-08', '2026-11-09'))
       await tick(m)
       expect(m.getByRole('textbox')).toHaveValue(dates)
     })
 
     it('keeps what the reviewer already wrote', async () => {
-      const m = await open('Devolver para correção', atTheEnd('08/11/2026 a 09/11/2026'))
+      const m = await open('Devolver para correção', atTheEnd('2026-11-08', '2026-11-09'))
       await userEvent.type(m.getByRole('textbox'), message)
       await tick(m)
       expect(m.getByRole('textbox')).toHaveValue(message)
     })
 
     it('fills in nothing when the reason is unticked', async () => {
-      const m = await open('Devolver para correção', atTheEnd('08/11/2026 a 09/11/2026'))
+      const m = await open('Devolver para correção', atTheEnd('2026-11-08', '2026-11-09'))
       await tick(m)
       await userEvent.clear(m.getByRole('textbox'))
       await tick(m)
@@ -671,13 +673,13 @@ describe('returning and rejecting (UC18)', () => {
 
     it('another reason fills in nothing', async () => {
       // The same dates, at a step with other reasons
-      const m = await open('Devolver para correção', { ...atTheEnd('08/11/2026 a 09/11/2026'), currentStep: 's2' })
+      const m = await open('Devolver para correção', { ...atTheEnd('2026-11-08', '2026-11-09'), currentStep: 's2' })
       await userEvent.click(m.getByRole('checkbox', { name: 'Preenchido incorretamente' }))
       expect(m.getByRole('textbox')).toHaveValue('')
     })
 
     it('fills in nothing when the dates match', async () => {
-      const m = await open('Devolver para correção', atTheEnd('08/11/2026 a 10/11/2026'))
+      const m = await open('Devolver para correção', atTheEnd('2026-11-08', '2026-11-10'))
       await tick(m)
       expect(m.getByRole('textbox')).toHaveValue('')
     })
