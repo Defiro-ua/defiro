@@ -11,12 +11,15 @@ import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.Flows;
 import io.github.defiro.engine.internal.ProcedureSeed;
 import io.github.defiro.engine.internal.ProcedureSeed.Submitted;
-import io.github.defiro.engine.internal.RequestData.Answer;
 import io.github.defiro.engine.internal.RequestData.Requester;
+import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -36,18 +39,37 @@ public class RequestSteps {
     // The plugins of the built-in steps (registry), at the version the Designer publishes.
     private static final String PLUGIN_VERSION = "0.1.0";
 
-    // Until UC04 lets the Designer define the form, the answers keep the field keys of the
-    // prototype's «Ajudas de custo» (requestFields in apps/web/src/domain/requests.ts).
-    private static final Map<String, String> FIELDS = Map.of(
-            "Motivo", "motivo",
-            "Destino", "destino",
-            "Descrição", "desc",
-            "Partida", "partida",
-            "Regresso", "regresso",
-            "Datas do certificado", "cert",
-            "Transporte", "transporte",
-            "NIF", "nif",
-            "IBAN", "iban");
+    private static final String DATE = "date";
+    private static final String DATE_TIME = "date-time";
+
+    // The form of «Ajudas de custo» (UC04), with the prototype's field ids and choices
+    // (apps/web/src/pages/RequestFormPage.tsx). The dates of the certificate are two dates, «Início
+    // do certificado» and «Fim do certificado» (Pedro, 2026-11-28).
+    static final List<FieldSpecification> FORM = List.of(
+            new FieldSpecification(
+                    "motivo",
+                    "Motivo",
+                    FieldSpecification.SINGLE_CHOICE,
+                    true,
+                    List.of("Formação", "Reunião", "Serviço externo")),
+            new FieldSpecification("destino", "Destino", "short-text", true, List.of()),
+            new FieldSpecification("desc", "Descrição", "long-text", false, List.of()),
+            new FieldSpecification("partida", "Partida", DATE_TIME, true, List.of()),
+            new FieldSpecification("regresso", "Regresso", DATE_TIME, true, List.of()),
+            new FieldSpecification("certIni", "Início do certificado", DATE, true, List.of()),
+            new FieldSpecification("certFim", "Fim do certificado", DATE, true, List.of()),
+            new FieldSpecification(
+                    "transporte",
+                    "Transporte",
+                    FieldSpecification.SINGLE_CHOICE,
+                    true,
+                    List.of("Viatura própria", "Transportes públicos", "Viatura de serviço")),
+            new FieldSpecification("nif", "NIF", "short-text", true, List.of()),
+            new FieldSpecification("iban", "IBAN", "short-text", true, List.of()));
+
+    // As the scenarios write them, as the screen shows them
+    private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter SHOWN_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     private final FakeEntraId entraId = FakeEntraId.instance();
     private final Map<String, Deployed> workflows = new HashMap<>();
@@ -57,7 +79,7 @@ public class RequestSteps {
     private String requester;
     private String reference;
     private String waitingAt;
-    private List<Answer> answers;
+    private Map<String, Object> answers;
     private StepSpecification firstReview;
 
     @Autowired
@@ -81,7 +103,7 @@ public class RequestSteps {
                     null,
                     reasons(rows.get(k).get("reasons to return")),
                     reasons(rows.get(k).get("reasons to reject")),
-                    List.of()));
+                    k == 0 ? FORM : List.of()));
         }
         WorkflowSpecification specification = new WorkflowSpecification(
                 WorkflowSpecification.SCHEMA_VERSION, name, steps, Flows.asTheDesigner(steps));
@@ -98,16 +120,16 @@ public class RequestSteps {
         assertThat(deployed).as("the workflow " + workflow).isNotNull();
         List<StepSpecification> steps = deployed.specification().steps();
         Account account = entraId.account(person);
-        this.answers = answers.asMaps().stream()
-                .map(row -> new Answer(field(row.get("field")), row.get("field"), row.get("answer")))
-                .toList();
+        this.answers = new LinkedHashMap<>();
+        answers.asMaps()
+                .forEach(row -> this.answers.put(field(row.get("field")), stored(row.get("field"), row.get("answer"))));
         firstReview = steps.get(1);
         request = seed.submit(
                 reference,
                 deployed.draft(),
                 deployed.version(),
-                steps.get(0).id(),
                 firstReview,
+                UUID.fromString(account.id()),
                 requesterOf(account),
                 this.answers);
         requester = person;
@@ -120,12 +142,8 @@ public class RequestSteps {
     public void correctedAndResubmitted(
             String person, String field, String answer, String filename, String reference, int version) {
         assertThat(request).as("a submitted request").isNotNull();
-        assertThat(answers.stream().map(Answer::label))
-                .as("the answers of the request")
-                .contains(field);
-        answers = answers.stream()
-                .map(old -> old.label().equals(field) ? new Answer(old.field(), old.label(), answer) : old)
-                .toList();
+        assertThat(answers).as("the answers of the request").containsKey(field(field));
+        answers.put(field(field), stored(field, answer));
         byte[] content = contentOf(filename);
         ProcedureSeed.Resubmitted resubmitted = seed.resubmit(
                 request, requesterOf(entraId.account(person)), answers, Map.of(filename, content), firstReview);
@@ -192,7 +210,7 @@ public class RequestSteps {
     }
 
     private static Requester requesterOf(Account account) {
-        return new Requester(account.id(), account.name(), account.jobTitle(), account.unit(), account.manager());
+        return new Requester(account.name(), account.jobTitle(), account.unit(), account.manager());
     }
 
     // «One reason; another», as the history shows them (UC18); UC17 and UC19 need none
@@ -214,8 +232,34 @@ public class RequestSteps {
     }
 
     private static String field(String label) {
-        String key = FIELDS.get(label);
-        assertThat(key).as("the field key of " + label).isNotNull();
-        return key;
+        return question(label).id();
+    }
+
+    private static FieldSpecification question(String label) {
+        return FORM.stream()
+                .filter(question -> question.label().equals(label))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("The form has no question «" + label + "»"));
+    }
+
+    /** An answer as the Engine keeps it (UC13): dates and times as ISO 8601. */
+    static Object stored(String label, String shown) {
+        return switch (question(label).type()) {
+            case DATE -> LocalDate.parse(shown, SHOWN_DATE).toString();
+            case DATE_TIME -> LocalDateTime.parse(shown, SHOWN_DATE_TIME).toString();
+            default -> shown;
+        };
+    }
+
+    /** An answer as the Engine gives it, as the screen shows it. */
+    static String shown(String label, String stored) {
+        if (stored == null) {
+            return null;
+        }
+        return switch (question(label).type()) {
+            case DATE -> LocalDate.parse(stored).format(SHOWN_DATE);
+            case DATE_TIME -> LocalDateTime.parse(stored).format(SHOWN_DATE_TIME);
+            default -> stored;
+        };
     }
 }

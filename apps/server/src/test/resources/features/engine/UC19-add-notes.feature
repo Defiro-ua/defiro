@@ -3,11 +3,11 @@
 # AC-2026-0147 and Rui Matos's two notes on it). No Example Mapping was run yet.
 #
 # Stand-ins, as in UC17: UC13 (the request is created by a test step), UC15 (temporary file store),
-# UC27 (minimal inbox). A reviewer's notes are the document of their review step (team diagram).
+# UC27 (minimal inbox), UC01 (the directory of accounts). A reviewer's notes are kept in
+# engine.field_note, about the version of the request they saw (as proposed in #65).
 # Criteria 4 and 5 use «Devolver para correção» (UC18).
 # PLACEHOLDER, to revisit: «Mensagem de rejeição» (UC18), and Segunda Chefia, as in UC17.
-# open question (Dinis, Candeias): a note is on a field of the request ({field} of the answers) or
-#                on a file. Does that key fit the form fields of UC04 and the correction of UC20?
+# A note is on a question of the request's form (UC04), by its id, or on a file.
 @UC19 @wip
 Feature: Add notes to a document
   As a Reviewer,
@@ -15,7 +15,8 @@ Feature: Add notes to a document
   so that the requester knows what to fix and where.
 
   # The same people, path and request as UC17 (see the comments there), with the mockup's
-  # «Datas do certificado», whose relative dates are fixed from 22/11/2026 like the others.
+  # certificate's dates («Início do certificado», «Fim do certificado»), fixed from 22/11/2026 like
+  # the others.
   Background:
     Given the organization's Entra ID has these accounts
       | name           | unit                        | job title                     | manager      | groups                                                       |
@@ -31,16 +32,17 @@ Feature: Add notes to a document
       | Verificação financeira | Divisão Financeira               |                                                         |                                                |
       | Validação final        | RH · Formação                    |                                                         |                                                |
     And Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" with
-      | field                | answer                          |
-      | Motivo               | Formação                        |
-      | Destino              | Lisboa                          |
-      | Descrição            | Formação em Contratação Pública |
-      | Partida              | 08/11/2026 07:30                |
-      | Regresso             | 10/11/2026 19:40                |
-      | Datas do certificado | 08/11/2026 a 09/11/2026         |
-      | Transporte           | Transportes públicos            |
-      | NIF                  | 234 567 418                     |
-      | IBAN                 | PT50 0035 0000 1234 5678 9015 4 |
+      | field                 | answer                          |
+      | Motivo                | Formação                        |
+      | Destino               | Lisboa                          |
+      | Descrição             | Formação em Contratação Pública |
+      | Partida               | 08/11/2026 07:30                |
+      | Regresso              | 10/11/2026 19:40                |
+      | Início do certificado | 08/11/2026                      |
+      | Fim do certificado    | 09/11/2026                      |
+      | Transporte            | Transportes públicos            |
+      | NIF                   | 234 567 418                     |
+      | IBAN                  | PT50 0035 0000 1234 5678 9015 4 |
     And with the files "bilhete_comboio.pdf" and "fatura_hotel.pdf"
     And Rui Matos took the request "AC-2026-0147" from his inbox
 
@@ -116,7 +118,7 @@ Feature: Add notes to a document
 
     @browser
     Scenario: Saving a note shows «Nota guardada»
-      When on his screen Rui Matos leaves the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Datas do certificado"
+      When on his screen Rui Matos leaves the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
       Then he sees the notice «Nota guardada»
 
     @browser
@@ -178,11 +180,11 @@ Feature: Add notes to a document
     # reviewers. A rejection sends no notes: the requester sees its reasons and message (UC18).
 
     Background:
-      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Datas do certificado"
+      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
 
     Scenario: The returned request carries the reviewer's notes
       When Rui Matos returns the request "AC-2026-0147" for "Preenchido incorretamente" with the message ""
-      Then Ana Ferreira gets the note on "Datas do certificado"
+      Then Ana Ferreira gets the note on "Início do certificado"
 
     Scenario: A rejected request carries no notes
       When Rui Matos rejects the request "AC-2026-0147" for "Fora do prazo legal" with the message "Mensagem de rejeição"
@@ -198,7 +200,7 @@ Feature: Add notes to a document
 
     @browser
     Scenario: Ana reads Rui's note next to the field
-      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Datas do certificado"
+      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
       And Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente" with the message ""
       When Ana Ferreira opens her request "AC-2026-0147"
-      Then next to "Datas do certificado" she reads «Nota de Rui Matos, Chefe de Divisão: Falta o certificado de presença com o carimbo da entidade formadora.»
+      Then next to "Início do certificado" she reads «Nota de Rui Matos, Chefe de Divisão: Falta o certificado de presença com o carimbo da entidade formadora.»

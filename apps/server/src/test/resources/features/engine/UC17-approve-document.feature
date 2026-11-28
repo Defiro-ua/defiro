@@ -2,13 +2,16 @@
 # verification session with Pedro (2026-11-22) and the web prototype and mockup (people, request
 # AC-2026-0147 and its corrected version 2). No Example Mapping was run yet.
 #
+# The requests, tasks and history are UC13's tables (#65, Dinis): the answers are kept by the id of
+# the form's question (UC04), with dates as ISO 8601, and the steps below write them as the screen
+# shows them.
+#
 # Stand-ins, until their owners build them (each marked in the code for its owner):
 #   - UC13 (Dinis): the request is created by a test step, not by the request form.
+#   - UC01 (Daniel): who is in each group and unit comes from the test's directory of accounts.
 #   - UC15 (Dinis): files are kept by a temporary store in the database, behind the Files interface.
 #   - UC20 (Dinis): «Ana corrects and resubmits» is a test step over a resubmit stand-in.
 #   - UC27 (Daniel): the inbox is a minimal list: reference, requester, step and «Rever».
-# open question (Dinis, Candeias): the answers are kept as [{field, label, value}]. Does that fit
-#                the request form of UC13 and the form fields of UC04?
 # @wip until the team has reviewed this draft and its steps exist.
 @UC17 @wip
 Feature: Approve a document
@@ -42,16 +45,17 @@ Feature: Approve a document
     #   dates 14 and 13 days before). They are fixed here from 22/11/2026, the day this draft was
     #   written, in the prototype's format.
     And Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" with
-      | field                | answer                          |
-      | Motivo               | Formação                        |
-      | Destino              | Lisboa                          |
-      | Descrição            | Formação em Contratação Pública |
-      | Partida              | 08/11/2026 07:30                |
-      | Regresso             | 10/11/2026 19:40                |
-      | Datas do certificado | 08/11/2026 a 09/11/2026         |
-      | Transporte           | Transportes públicos            |
-      | NIF                  | 234 567 418                     |
-      | IBAN                 | PT50 0035 0000 1234 5678 9015 4 |
+      | field                 | answer                          |
+      | Motivo                | Formação                        |
+      | Destino               | Lisboa                          |
+      | Descrição             | Formação em Contratação Pública |
+      | Partida               | 08/11/2026 07:30                |
+      | Regresso              | 10/11/2026 19:40                |
+      | Início do certificado | 08/11/2026                      |
+      | Fim do certificado    | 09/11/2026                      |
+      | Transporte            | Transportes públicos            |
+      | NIF                   | 234 567 418                     |
+      | IBAN                  | PT50 0035 0000 1234 5678 9015 4 |
     And with the files "bilhete_comboio.pdf" and "fatura_hotel.pdf"
 
   Rule: A request opens from the inbox in one click, and shows the data, the files, the path with the current step and the history
@@ -125,9 +129,9 @@ Feature: Approve a document
     # «Chefias da unidade do requerente» means the members of «Chefias» in the requester's unit.
     # open question (Candeias, UC05): the Designer keeps the group's name, but Entra ID puts each
     #                group's id in the token. How does the Engine match the two?
+    # The candidates are chosen when the task is created (UC13), and the requester is never one of
+    # them: nobody decides their own request (CPA art. 69).
     # Returning to the inbox is checked by the browser journey below.
-    # open question (team): may a reviewer decide their own request? If Rui Matos makes one, he is
-    #                one of «Chefias da unidade do requerente» for himself, and nothing stops him.
 
     Scenario Outline: Every candidate of the step, and only they, have the task in their inbox
       When <person> looks at the inbox
@@ -139,6 +143,18 @@ Feature: Approve a document
         | Segunda Chefia | there     |
         | Luísa Prata    | not there |
         | Carla Dias     | not there |
+
+    Scenario Outline: Nobody is a candidate of their own request
+      Given Rui Matos submitted the request "AC-2026-0148" for "Ajudas de custo" with
+        | field   | answer |
+        | Destino | Porto  |
+      When <person> looks at the inbox
+      Then the request "AC-2026-0148" is <shown>
+
+      Examples:
+        | person         | shown     |
+        | Rui Matos      | not there |
+        | Segunda Chefia | there     |
 
     Scenario: Approving moves the request to the next step and its group
       When Rui Matos approves the request "AC-2026-0147"
@@ -250,7 +266,7 @@ Feature: Approve a document
   Rule: Journey: Rui returns with a note, Ana corrects, Rui approves
 
     Scenario: A returned request comes back corrected and is approved
-      Given Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente", with the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Datas do certificado"
+      Given Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente", with the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
       And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10" and attached "certificado_presenca.pdf", resubmitting it as version 2
       When Rui Matos approves the request "AC-2026-0147" from his inbox, after seeing what changed
       Then he is back on his inbox with the notice «Pedido aprovado»

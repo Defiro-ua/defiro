@@ -224,9 +224,9 @@ public class ReviewSteps {
     @Then("(s)he sees the answer {string} for {string} and {string} for {string}")
     public void seesTheAnswers(String answer, String field, String otherAnswer, String otherField) {
         JsonPath request = request();
-        assertThat(request.getString("answers.find { it.label == '%s' }.value".formatted(field)))
+        assertThat(RequestSteps.shown(field, request.getString(answer(field) + ".value")))
                 .isEqualTo(answer);
-        assertThat(request.getString("answers.find { it.label == '%s' }.value".formatted(otherField)))
+        assertThat(RequestSteps.shown(otherField, request.getString(answer(otherField) + ".value")))
                 .isEqualTo(otherAnswer);
     }
 
@@ -251,7 +251,8 @@ public class ReviewSteps {
         assertThat(request.getBoolean(answer(field) + ".changed"))
                 .as(field + " is changed")
                 .isTrue();
-        assertThat(request.getString(answer(field) + ".previous")).isEqualTo(previous);
+        assertThat(RequestSteps.shown(field, request.getString(answer(field) + ".previous")))
+                .isEqualTo(previous);
     }
 
     @Then("{string} is not marked as changed")

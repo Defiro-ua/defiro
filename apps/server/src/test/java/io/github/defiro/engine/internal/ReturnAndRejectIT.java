@@ -8,6 +8,7 @@ import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.identity.Person;
+import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
@@ -33,11 +34,15 @@ class ReturnAndRejectIT {
     static final String NOTE = "Falta o certificado de presença com o carimbo da entidade formadora.";
 
     static final String UNIT = "Divisão de Obras Municipais";
-    static final Person RUI = new Person("rui", "Rui Matos", "Chefe de Divisão", UNIT, List.of());
-    static final Person SEGUNDA = new Person("segunda", "Segunda Chefia", "Chefe de Divisão", UNIT, List.of());
-    static final Person ANA = new Person("ana", "Ana Ferreira", "Técnica Superior", "Outra unidade", List.of());
     static final RequestData.Requester REQUESTER =
-            new RequestData.Requester("ana", "Ana Ferreira", "Técnica Superior", UNIT, "Rui Matos");
+            new RequestData.Requester("Ana Ferreira", "Técnica Superior", UNIT, "Rui Matos");
+    static final FieldSpecification CERTIFICATE_STARTS =
+            new FieldSpecification("certIni", "Início do certificado", "date", true, List.of());
+
+    // They join before the request is submitted, so they are the candidates of its tasks
+    final Person rui = Staff.join("Rui Matos", UNIT, "Chefe de Divisão");
+    final Person segunda = Staff.join("Segunda Chefia", UNIT, "Chefe de Divisão");
+    final Person ana = Staff.join("Ana Ferreira", "Outra unidade", "Técnica Superior");
 
     @Autowired
     Decisions decisions;
@@ -76,98 +81,92 @@ class ReturnAndRejectIT {
                         Flows.asTheDesigner(List.of(request, review))),
                 new Publication("sofia", draft, 1));
         submitted = seed.submit(
-                reference,
-                draft,
-                version,
-                request.id(),
-                review,
-                REQUESTER,
-                List.of(new RequestData.Answer("cert", "Datas do certificado", "08/11/2026 a 09/11/2026")));
+                reference, draft, version, review, Staff.id(ana), REQUESTER, Map.of("certIni", "2026-11-08"));
         task = submitted.task();
-        decisions.take(task, RUI);
+        decisions.take(task, rui);
     }
 
     @Test
     void reasonsAreKeptOnceInTheOrderOfTheWorkflow() {
-        decisions.sendBack(task, List.of(MISSING, INCORRECT, MISSING), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(MISSING, INCORRECT, MISSING), MESSAGE, rui);
 
         assertThat(asAna().decision().reasons()).containsExactly(INCORRECT, MISSING);
     }
 
     @Test
     void aReasonOfTheListDoesNotCoverOneThatIsNot() {
-        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT, LATE), MESSAGE, RUI))
+        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT, LATE), MESSAGE, rui))
                 .isInstanceOf(InvalidDecisionException.class);
-        assertThat(asAna().status()).isEqualTo("in_progress");
+        assertThat(asAna().status()).isEqualTo("in-progress");
     }
 
     @Test
     void noListOfReasonsIsNoReason() {
-        assertThatThrownBy(() -> decisions.reject(task, null, MESSAGE, RUI))
+        assertThatThrownBy(() -> decisions.reject(task, null, MESSAGE, rui))
                 .isInstanceOf(InvalidDecisionException.class);
     }
 
     @Test
     void aMessageOfBlanksIsNoMessage() {
-        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT), " \n ", RUI))
+        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT), " \n ", rui))
                 .isInstanceOf(InvalidDecisionException.class);
-        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), null, RUI))
+        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), null, rui))
                 .isInstanceOf(InvalidDecisionException.class);
     }
 
     @Test
     void aMessageMayHaveAThousandCharacters() {
-        assertThat(decisions.reject(task, List.of(LATE), "x".repeat(1000), RUI)).isPresent();
+        assertThat(decisions.reject(task, List.of(LATE), "x".repeat(1000), rui)).isPresent();
     }
 
     @Test
     void aRefusedDecisionLeavesTheTaskAndItsNotesAsTheyWere() {
-        editor.put(task, "cert", NOTE, RUI);
+        editor.put(task, "certIni", NOTE, rui);
 
-        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), "", RUI))
+        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), "", rui))
                 .isInstanceOf(InvalidDecisionException.class);
 
-        Requests.Request seen = requests.open(reference, RUI).orElseThrow();
+        Requests.Request seen = requests.open(reference, rui).orElseThrow();
         assertThat(seen.task()).isEqualTo(task);
         assertThat(seen.notes()).extracting(Notes.Note::text).containsExactly(NOTE);
     }
 
     @Test
     void anUntakenTaskIsNeitherReturnedNorRejected() {
-        decisions.release(task, RUI);
+        decisions.release(task, rui);
 
-        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI))
+        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui))
                 .isInstanceOf(NotAllowedException.class);
-        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), MESSAGE, RUI))
+        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), MESSAGE, rui))
                 .isInstanceOf(NotAllowedException.class);
     }
 
     @Test
     void thereIsNothingToReturnOrRejectOnAnUnknownTask() {
-        assertThat(decisions.sendBack(UUID.randomUUID(), List.of(INCORRECT), MESSAGE, RUI))
+        assertThat(decisions.sendBack(UUID.randomUUID(), List.of(INCORRECT), MESSAGE, rui))
                 .isEmpty();
-        assertThat(decisions.reject(UUID.randomUUID(), List.of(LATE), MESSAGE, RUI))
+        assertThat(decisions.reject(UUID.randomUUID(), List.of(LATE), MESSAGE, rui))
                 .isEmpty();
     }
 
     @Test
     void whoComesLateIsToldWhoReturnedOrRejected() {
-        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
 
-        assertThatThrownBy(() -> decisions.approve(task, SEGUNDA))
+        assertThatThrownBy(() -> decisions.approve(task, segunda))
                 .isInstanceOf(AlreadyDecidedException.class)
                 .hasMessage("Este pedido já foi tratado por Rui Matos, Chefe de Divisão.");
     }
 
     @Test
     void whoComesLateIsToldTheDecisionThatStandsNotAnUndoneOne() {
-        decisions.approve(task, RUI);
-        decisions.undo(task, RUI);
-        decisions.release(task, RUI);
-        decisions.take(task, SEGUNDA);
-        decisions.reject(task, List.of(LATE), MESSAGE, SEGUNDA);
+        decisions.approve(task, rui);
+        decisions.undo(task, rui);
+        decisions.release(task, rui);
+        decisions.take(task, segunda);
+        decisions.reject(task, List.of(LATE), MESSAGE, segunda);
 
-        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), MESSAGE, RUI))
+        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), MESSAGE, rui))
                 .isInstanceOf(AlreadyDecidedException.class)
                 .hasMessage("Este pedido já foi tratado por Segunda Chefia, Chefe de Divisão.");
     }
@@ -177,7 +176,7 @@ class ReturnAndRejectIT {
         // A double click on «Rejeitar o pedido»
         List<Boolean> rejected = Flows.race(() -> {
             try {
-                return decisions.reject(task, List.of(LATE), MESSAGE, RUI).isPresent();
+                return decisions.reject(task, List.of(LATE), MESSAGE, rui).isPresent();
             } catch (AlreadyDecidedException late) {
                 return false;
             }
@@ -189,11 +188,11 @@ class ReturnAndRejectIT {
 
     @Test
     void ofTwoUndosAtTheSameTimeOnlyOneCounts() throws Exception {
-        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
 
         List<Boolean> undone = Flows.race(() -> {
             try {
-                return decisions.undo(task, RUI).isPresent();
+                return decisions.undo(task, rui).isPresent();
             } catch (NotAllowedException | NoLongerUndoableException late) {
                 return false;
             }
@@ -205,33 +204,33 @@ class ReturnAndRejectIT {
 
     @Test
     void aRejectionClosesTheProcedureAndUndoingItOpensItAgain() {
-        decisions.reject(task, List.of(LATE), MESSAGE, RUI);
+        decisions.reject(task, List.of(LATE), MESSAGE, rui);
         assertThat(closed()).isTrue();
 
-        decisions.undo(task, RUI);
+        decisions.undo(task, rui);
         assertThat(closed()).isFalse();
-        assertThat(asAna().status()).isEqualTo("in_progress");
+        assertThat(asAna().status()).isEqualTo("in-progress");
     }
 
     @Test
     void anUndoneReturnCanBeFollowedByAnotherDecision() {
-        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
-        decisions.undo(task, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
+        decisions.undo(task, rui);
 
-        assertThat(decisions.reject(task, List.of(LATE), MESSAGE, RUI)).isPresent();
+        assertThat(decisions.reject(task, List.of(LATE), MESSAGE, rui)).isPresent();
         assertThat(asAna().decision().reasons()).containsExactly(LATE);
     }
 
     @Test
     void aReturnIsNoLongerUndoneOnceTheRequestCameBackAndWasReturnedAgain() {
-        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
-        UUID again = seed.resubmit(submitted, REQUESTER, List.of(), Map.of(), review)
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
+        UUID again = seed.resubmit(submitted, REQUESTER, Map.of(), Map.of(), review)
                 .request()
                 .task();
-        decisions.take(again, SEGUNDA);
-        decisions.sendBack(again, List.of(MISSING), MESSAGE, SEGUNDA);
+        decisions.take(again, segunda);
+        decisions.sendBack(again, List.of(MISSING), MESSAGE, segunda);
 
-        assertThatThrownBy(() -> decisions.undo(task, RUI))
+        assertThatThrownBy(() -> decisions.undo(task, rui))
                 .isInstanceOf(NoLongerUndoableException.class)
                 .hasMessage("Já não é possível desfazer: o pedido já foi tratado no passo «Pedido».");
         assertThat(asAna().status()).isEqualTo("returned");
@@ -239,16 +238,16 @@ class ReturnAndRejectIT {
 
     @Test
     void aResubmittedRequestGoesOnWithNoDecisionToShow() {
-        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
-        seed.resubmit(submitted, REQUESTER, List.of(), Map.of(), review);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
+        seed.resubmit(submitted, REQUESTER, Map.of(), Map.of(), review);
 
-        assertThat(asAna().status()).isEqualTo("in_progress");
+        assertThat(asAna().status()).isEqualTo("in-progress");
         assertThat(asAna().decision()).isNull();
     }
 
     @Test
     void theRequesterSeesWhoReturnedItWhyAndTheMessage() {
-        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI);
+        decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
 
         assertThat(asAna().decision())
                 .isEqualTo(new Requests.Decision("Rui Matos, Chefe de Divisão", List.of(INCORRECT), MESSAGE));
@@ -257,16 +256,16 @@ class ReturnAndRejectIT {
 
     @Test
     void theOthersSeeWhoDecidedButTheRequestIsNotTheirs() {
-        decisions.reject(task, List.of(LATE), MESSAGE, RUI);
+        decisions.reject(task, List.of(LATE), MESSAGE, rui);
 
-        Requests.Request seen = requests.open(reference, RUI).orElseThrow();
+        Requests.Request seen = requests.open(reference, rui).orElseThrow();
         assertThat(seen.decision().by()).isEqualTo("Rui Matos, Chefe de Divisão");
         assertThat(seen.mine()).isFalse();
     }
 
     @Test
     void theReviewerSeesTheReasonsOfEachStep() {
-        Requests.Request seen = requests.open(reference, RUI).orElseThrow();
+        Requests.Request seen = requests.open(reference, rui).orElseThrow();
 
         assertThat(seen.path())
                 .extracting(Requests.Step::returnReasons, Requests.Step::rejectReasons)
@@ -274,7 +273,7 @@ class ReturnAndRejectIT {
     }
 
     private Requests.Request asAna() {
-        return requests.open(reference, ANA).orElseThrow();
+        return requests.open(reference, ana).orElseThrow();
     }
 
     private boolean closed() {
@@ -285,9 +284,9 @@ class ReturnAndRejectIT {
     }
 
     private int entries(String action) {
-        return jdbc.sql("select count(*) from engine.audit_log where action = :action and entity_id = :task")
+        return jdbc.sql("select count(*) from engine.audit_entry where action = :action and task = :task")
                 .param("action", action)
-                .param("task", task.toString())
+                .param("task", task)
                 .query(Integer.class)
                 .single();
     }
@@ -302,6 +301,6 @@ class ReturnAndRejectIT {
                 null,
                 returnReasons,
                 rejectReasons,
-                List.of());
+                "submission".equals(plugin) ? List.of(CERTIFICATE_STARTS) : List.of());
     }
 }

@@ -2,18 +2,24 @@ package io.github.defiro.engine.internal;
 
 import io.github.defiro.engine.internal.Notes.Note;
 import io.github.defiro.identity.Person;
+import io.github.defiro.spec.FieldSpecification;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Writing the notes of a task (UC19): only who took it, while it is open. A note is not empty, has
  * at most 1000 characters, and is on a field the requester filled in: an answer of the request, or
- * one of its files. What comes from Entra ID takes no note.
+ * one of its files. What comes from the requester's profile takes no note: it is no question of the
+ * form.
  */
 @Component
 class NoteEditor {
+
+    // A question of the form whose answer is files: the notes are on each file
+    private static final String FILES = "files";
 
     private final Tasks tasks;
     private final Procedures procedures;
@@ -39,7 +45,7 @@ class NoteEditor {
                 throw new InvalidNoteException("The note has more than " + Notes.LONGEST + " characters");
             }
             Note note = new Note(field, label(found, field), written);
-            if (!notes.put(task, person, note)) {
+            if (!notes.put(task, person, field, written)) {
                 throw new NotAllowedException();
             }
             return note;
@@ -53,7 +59,7 @@ class NoteEditor {
         if (found.isEmpty()) {
             return false;
         }
-        if (!found.get().isOpen() || !person.id().equals(found.get().takenBy())) {
+        if (!found.get().isOpen() || !PersonIds.of(person).equals(found.get().takenBy())) {
             throw new NotAllowedException();
         }
         return notes.delete(task, person, field);
@@ -68,9 +74,12 @@ class NoteEditor {
                     .map(Files.StoredFile::filename)
                     .orElseThrow(() -> new InvalidNoteException("The request has no such file"));
         }
-        return procedures.request(task.procedure()).answers().stream()
-                .filter(answer -> answer.field().equals(field))
-                .map(RequestData.Answer::label)
+        return procedures
+                .find(task.procedure())
+                .map(procedure -> Workflows.request(procedure.specification()).fields().stream())
+                .orElseGet(Stream::empty)
+                .filter(question -> question.id().equals(field) && !FILES.equals(question.type()))
+                .map(FieldSpecification::label)
                 .findFirst()
                 .orElseThrow(() -> new InvalidNoteException("The request has no such field"));
     }

@@ -13,11 +13,16 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Who did what to a procedure, and when. UC17 writes its decisions here; the history screen and its
- * rules (order, entries never change, who sees it) are UC25 (Bernardo).
+ * Who did what to a procedure, in which role, and when (UC13's engine.audit_entry, which only ever
+ * grows). UC17 writes its decisions here; the history screen and its rules (order, who sees it) are
+ * UC25 (Bernardo).
  */
 @Repository
 class AuditLog {
+
+    static final String REQUESTER = "requester";
+    /** A final validator counts as a reviewer. */
+    static final String REVIEWER = "reviewer";
 
     private static final TypeReference<Map<String, Object>> DETAILS = new TypeReference<>() {};
 
@@ -29,8 +34,11 @@ class AuditLog {
         this.json = json;
     }
 
-    /** One entry. The details keep the person's name and job title at the time, and what the action needs. */
-    record Entry(String actor, String action, String entity, Map<String, Object> details, OffsetDateTime at) {
+    /**
+     * One entry, about a task or about the whole request. The details keep the person's name and
+     * job title at the time, and what the action needs.
+     */
+    record Entry(UUID actor, String action, UUID task, Map<String, Object> details, OffsetDateTime at) {
 
         /** Who did it, as they were then: «Rui Matos, Chefe de Divisão». */
         String who() {
@@ -42,28 +50,27 @@ class AuditLog {
         }
     }
 
-    /** Adds an entry about something of the procedure, such as a task or a document. */
-    void append(
-            String actor, UUID procedure, String action, String entityType, UUID entity, Map<String, Object> details) {
+    /** Adds an entry about a task of the procedure, or about the whole request when there is no task. */
+    void append(UUID actor, String role, UUID procedure, String action, UUID task, Map<String, Object> details) {
         jdbc.sql("""
-                        insert into engine.audit_log (actor_id, procedure_id, action, entity_type, entity_id, details)
-                        values (:actor, :procedure, :action, :type, :entity, cast(:details as jsonb))""")
-                .param("actor", actor)
+                        insert into engine.audit_entry (procedure, actor, actor_role, action, task, details)
+                        values (:procedure, :actor, :role, :action, :task, cast(:details as jsonb))""")
                 .param("procedure", procedure)
+                .param("actor", actor)
+                .param("role", role)
                 .param("action", action)
-                .param("type", entityType)
-                .param("entity", entity.toString())
+                .param("task", task)
                 .param("details", json.writeValueAsString(details))
                 .update();
     }
 
-    /** The newest entry with this action about this entity, such as the decision on a task. */
-    Optional<Entry> last(String action, UUID entity) {
+    /** The newest entry with this action about this task, such as the decision on it. */
+    Optional<Entry> last(String action, UUID task) {
         return jdbc.sql("""
-                        select actor_id, action, entity_id, details, occurred_at from engine.audit_log
-                        where action = :action and entity_id = :entity order by id desc limit 1""")
+                        select actor, action, task, details, at from engine.audit_entry
+                        where action = :action and task = :task order by id desc limit 1""")
                 .param("action", action)
-                .param("entity", entity.toString())
+                .param("task", task)
                 .query(this::entry)
                 .optional();
     }
@@ -71,8 +78,8 @@ class AuditLog {
     /** The procedure's newest entry with this action. */
     Optional<Entry> latest(UUID procedure, String action) {
         return jdbc.sql("""
-                        select actor_id, action, entity_id, details, occurred_at from engine.audit_log
-                        where procedure_id = :procedure and action = :action order by id desc limit 1""")
+                        select actor, action, task, details, at from engine.audit_entry
+                        where procedure = :procedure and action = :action order by id desc limit 1""")
                 .param("procedure", procedure)
                 .param("action", action)
                 .query(this::entry)
@@ -82,17 +89,17 @@ class AuditLog {
     /** The procedure's entries, the oldest first. */
     List<Entry> of(UUID procedure) {
         return jdbc.sql("""
-                        select actor_id, action, entity_id, details, occurred_at from engine.audit_log
-                        where procedure_id = :procedure order by occurred_at, id""").param("procedure", procedure).query(this::entry).list();
+                        select actor, action, task, details, at from engine.audit_entry
+                        where procedure = :procedure order by id""").param("procedure", procedure).query(this::entry).list();
     }
 
     private Entry entry(ResultSet row, int n) throws SQLException {
         return new Entry(
-                row.getString("actor_id"),
+                row.getObject("actor", UUID.class),
                 row.getString("action"),
-                row.getString("entity_id"),
+                row.getObject("task", UUID.class),
                 details(row.getString("details")),
-                row.getObject("occurred_at", OffsetDateTime.class));
+                row.getObject("at", OffsetDateTime.class));
     }
 
     private Map<String, Object> details(String stored) {

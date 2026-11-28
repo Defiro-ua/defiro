@@ -6,31 +6,32 @@ import io.github.defiro.identity.Person;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A request as the people who take part in it see it: its data, its files, its path and its
- * history. Taking part means having made it, being a candidate of its current step, or having
- * acted on it before. Nobody else may open it, nor its files.
+ * history. Taking part (UC13's engine.participant) means having made it, or having been given one of
+ * its tasks. Nobody else may open it, nor its files.
  */
 @Component
 class Requests {
 
+    // A question of the form whose answer is files: they are shown as the request's files
+    private static final String FILES = "files";
+
     private final Procedures procedures;
     private final Workflows workflows;
     private final Tasks tasks;
-    private final Candidates candidates;
     private final Files files;
     private final AuditLog auditLog;
-    private final JsonMapper json;
+    private final JdbcClient jdbc;
     private final Decisions decisions;
     private final Notes notes;
 
@@ -38,19 +39,17 @@ class Requests {
             Procedures procedures,
             Workflows workflows,
             Tasks tasks,
-            Candidates candidates,
             Files files,
             AuditLog auditLog,
-            JsonMapper json,
+            JdbcClient jdbc,
             Decisions decisions,
             Notes notes) {
         this.procedures = procedures;
         this.workflows = workflows;
         this.tasks = tasks;
-        this.candidates = candidates;
         this.files = files;
         this.auditLog = auditLog;
-        this.json = json;
+        this.jdbc = jdbc;
         this.decisions = decisions;
         this.notes = notes;
     }
@@ -75,10 +74,11 @@ class Requests {
     record Decision(String by, List<String> reasons, String message) {}
 
     /**
-     * An answer of the current version. On a resubmitted request, a changed answer is marked, with
-     * the answer of the version before.
+     * An answer of the current version, by the question of the form it answers: its type says how
+     * to show the value (dates and times are ISO 8601). On a resubmitted request, a changed answer
+     * is marked, with the answer of the version before.
      */
-    record Answer(String field, String label, String value, boolean changed, String previous) {}
+    record Answer(String field, String label, String type, Object value, boolean changed, Object previous) {}
 
     /** A file, with the version of the request it was attached in. */
     record File(UUID id, String filename, int version) {}
@@ -110,13 +110,16 @@ class Requests {
     /** The request, or empty if there is none with this reference. */
     Optional<Request> open(String reference, Person person) {
         return procedures.find(reference).map(procedure -> {
-            RequestData request = procedures.request(procedure.id());
+            UUID me = PersonIds.of(person);
+            mustTakePart(procedure, me);
+            List<RequestData> lastTwo = procedures.lastTwo(procedure.id());
+            RequestData request = lastTwo.getFirst();
             WorkflowSpecification specification = workflows.of(procedure);
             List<AuditLog.Entry> entries = auditLog.of(procedure.id());
-            Optional<Tasks.OpenTask> candidateOf = mustTakePart(procedure, request, specification, entries, person);
+            Optional<Tasks.OpenTask> candidateOf = tasks.openOf(procedure.id(), me);
             // The person decides the task only once they took it («Rever» in the inbox)
             UUID task = candidateOf
-                    .filter(open -> person.id().equals(open.takenBy()))
+                    .filter(open -> me.equals(open.takenBy()))
                     .map(Tasks.OpenTask::id)
                     .orElse(null);
             String reviewer = tasks.openOf(procedure.id()).stream()
@@ -124,15 +127,11 @@ class Requests {
                     .findFirst()
                     .flatMap(open -> decisions.reviewer(open.id()))
                     .orElse(null);
-            boolean mine = procedure.requester().equals(person.id());
-            List<Resubmission> resubmissions = entries.stream()
-                    .filter(entry -> Resubmission.ACTION.equals(entry.action()))
-                    .map(entry -> json.convertValue(entry.details(), Resubmission.class))
-                    .toList();
+            boolean mine = procedure.requester().equals(me);
             return new Request(
                     procedure.reference(),
                     specification.name(),
-                    procedure.status(),
+                    procedure.state(),
                     procedure.currentStep(),
                     specification.steps().stream()
                             .map(step -> new Step(
@@ -142,11 +141,15 @@ class Requests {
                                     step.returnReasons(),
                                     step.rejectReasons()))
                             .toList(),
-                    resubmissions.isEmpty() ? 1 : resubmissions.getLast().version(),
+                    request.version(),
                     request.requester(),
-                    answers(request, resubmissions),
-                    files(procedure, resubmissions),
-                    entries.stream().map(History::of).toList(),
+                    answers(specification, lastTwo),
+                    files.of(procedure.id()).stream()
+                            .map(file -> new File(file.id(), file.filename(), file.version()))
+                            .toList(),
+                    entries.stream()
+                            .flatMap(entry -> History.of(entry).stream())
+                            .toList(),
                     task,
                     reviewer,
                     // Their own notes, while they have the task; nobody else sees them (UC19)
@@ -163,13 +166,13 @@ class Requests {
     // While the request is with its requester to be corrected, they have the notes of who sent it back,
     // and only those (UC19)
     private List<Notes.NoteFrom> notesOfTheReturn(Procedure procedure, List<AuditLog.Entry> entries) {
-        return Procedures.RETURNED.equals(procedure.status())
+        return Procedures.RETURNED.equals(procedure.state())
                 ? lastDecision(entries).map(this::sentWith).orElse(List.of())
                 : List.of();
     }
 
     private static Decision decision(Procedure procedure, List<AuditLog.Entry> entries) {
-        if (!Procedures.RETURNED.equals(procedure.status()) && !Procedures.REJECTED.equals(procedure.status())) {
+        if (!Procedures.RETURNED.equals(procedure.state()) && !Procedures.REJECTED.equals(procedure.state())) {
             return null;
         }
         return lastDecision(entries)
@@ -196,7 +199,7 @@ class Requests {
     }
 
     private List<Notes.NoteFrom> sentWith(AuditLog.Entry decision) {
-        return notes.sentWith(UUID.fromString(decision.entity()));
+        return notes.sentWith(decision.task());
     }
 
     // By outcome, for whoever may decide; an outcome the workflow has no transition for is not there
@@ -212,42 +215,29 @@ class Requests {
     /** A file of the request, or empty if the request has no such file. */
     Optional<StoredFile> file(String reference, UUID id, Person person) {
         return procedures.find(reference).flatMap(procedure -> {
-            mustTakePart(
-                    procedure,
-                    procedures.request(procedure.id()),
-                    workflows.of(procedure),
-                    auditLog.of(procedure.id()),
-                    person);
+            mustTakePart(procedure, PersonIds.of(person));
             return files.find(id).filter(file -> file.procedure().equals(procedure.id()));
         });
     }
 
-    // Compared with the version before the current one, if the request was resubmitted.
-    private static List<Answer> answers(RequestData request, List<Resubmission> resubmissions) {
-        Map<String, String> before = resubmissions.isEmpty()
-                ? null
-                : resubmissions.getLast().previousAnswers().stream()
-                        .collect(HashMap::new, (map, answer) -> map.put(answer.field(), answer.value()), Map::putAll);
-        return request.answers().stream()
-                .map(answer -> {
-                    boolean changed = before != null && !Objects.equals(before.get(answer.field()), answer.value());
+    // The questions of the request's form, in its order, with the answers of the current version:
+    // each compared with the version before, if the request was resubmitted.
+    private static List<Answer> answers(WorkflowSpecification specification, List<RequestData> lastTwo) {
+        Map<String, Object> now = lastTwo.getFirst().answers();
+        Map<String, Object> before = lastTwo.size() < 2 ? null : lastTwo.get(1).answers();
+        return Workflows.request(specification).fields().stream()
+                .filter(question -> !FILES.equals(question.type()))
+                .map(question -> {
+                    Object value = now.get(question.id());
+                    boolean changed = before != null && !Objects.equals(before.get(question.id()), value);
                     return new Answer(
-                            answer.field(),
-                            answer.label(),
-                            answer.value(),
+                            question.id(),
+                            question.label(),
+                            question.type(),
+                            value,
                             changed,
-                            changed ? before.get(answer.field()) : null);
+                            changed ? before.get(question.id()) : null);
                 })
-                .toList();
-    }
-
-    // A file is of version 1, unless a resubmission added it.
-    private List<File> files(Procedure procedure, List<Resubmission> resubmissions) {
-        Map<UUID, Integer> addedIn = new HashMap<>();
-        resubmissions.forEach(
-                resubmission -> resubmission.newFiles().forEach(file -> addedIn.put(file, resubmission.version())));
-        return files.of(procedure.id()).stream()
-                .map(file -> new File(file.id(), file.filename(), addedIn.getOrDefault(file.id(), 1)))
                 .toList();
     }
 
@@ -255,27 +245,17 @@ class Requests {
         return files.content(file);
     }
 
-    /**
-     * The open task of the request this person is a candidate of, if any. Anyone else who takes no part
-     * in the request may not open it.
-     */
-    private Optional<Tasks.OpenTask> mustTakePart(
-            Procedure procedure,
-            RequestData request,
-            WorkflowSpecification specification,
-            List<AuditLog.Entry> entries,
-            Person person) {
-        Optional<Tasks.OpenTask> task = tasks.openOf(procedure.id()).stream()
-                .filter(open -> candidates.canHandle(
-                        Workflows.step(specification, open.step()).handledBy(),
-                        request.requester().unit(),
-                        person))
-                .findFirst();
-        boolean requester = procedure.requester().equals(person.id());
-        boolean actedOnIt = entries.stream().anyMatch(entry -> person.id().equals(entry.actor()));
-        if (!requester && !actedOnIt && task.isEmpty()) {
+    /** Anyone who takes no part in the request may not open it. */
+    private void mustTakePart(Procedure procedure, UUID person) {
+        boolean participant = jdbc.sql("""
+                        select exists (select 1 from engine.participant
+                                       where procedure = :procedure and person = :person)""")
+                .param("procedure", procedure.id())
+                .param("person", person)
+                .query(Boolean.class)
+                .single();
+        if (!participant) {
             throw new NotAllowedException();
         }
-        return task;
     }
 }

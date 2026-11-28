@@ -9,6 +9,7 @@ import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.Notes.Note;
 import io.github.defiro.engine.internal.Notes.NoteFrom;
 import io.github.defiro.identity.Person;
+import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
@@ -30,12 +31,14 @@ class NotesIT {
     static final String NOTE = "Indicou 10/11/2026; o certificado de presença diz 09/11/2026.";
     static final String INCORRECT = "Preenchido incorretamente";
     static final String LATE = "Fora do prazo legal";
-    static final Person RUI =
-            new Person("rui", "Rui Matos", "Chefe de Divisão", "Divisão de Obras Municipais", List.of());
-    static final Person SEGUNDA =
-            new Person("segunda", "Segunda Chefia", "Chefe de Divisão", "Divisão de Obras Municipais", List.of());
-    static final Person CARLA =
-            new Person("carla", "Carla Dias", "Técnica da Divisão Financeira", "Divisão Financeira", List.of());
+    static final FieldSpecification REGRESSO =
+            new FieldSpecification("regresso", "Regresso", "date-time", true, List.of());
+
+    // They join before the request is submitted, so they are the candidates of its tasks
+    final Person ana = Staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+    final Person rui = Staff.join("Rui Matos", "Divisão de Obras Municipais", "Chefe de Divisão");
+    final Person segunda = Staff.join("Segunda Chefia", "Divisão de Obras Municipais", "Chefe de Divisão");
+    final Person carla = Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
 
     @Autowired
     NoteEditor editor;
@@ -72,18 +75,18 @@ class NotesIT {
                 reference,
                 draft,
                 version,
-                request.id(),
                 review,
+                Staff.id(ana),
                 new RequestData.Requester(
-                        "ana", "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
-                List.of(new RequestData.Answer("regresso", "Regresso", "10/11/2026 19:40")));
+                        "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
+                Map.of("regresso", "2026-11-10T19:40"));
         task = submitted.task();
-        decisions.take(task, RUI);
+        decisions.take(task, rui);
     }
 
     @Test
     void aNoteOnAnAnswerKeepsItsLabel() {
-        assertThat(editor.put(task, "regresso", NOTE, RUI)).contains(new Note("regresso", "Regresso", NOTE));
+        assertThat(editor.put(task, "regresso", NOTE, rui)).contains(new Note("regresso", "Regresso", NOTE));
         assertThat(mine()).containsExactly(new Note("regresso", "Regresso", NOTE));
     }
 
@@ -91,16 +94,16 @@ class NotesIT {
     void aNoteOnAFileIsLabelledWithItsName() {
         UUID file = seed.attach(submitted, "fatura_hotel.pdf", new byte[] {1});
 
-        editor.put(task, Notes.fileField(file), NOTE, RUI);
+        editor.put(task, Notes.fileField(file), NOTE, rui);
 
         assertThat(mine()).containsExactly(new Note(Notes.fileField(file), "fatura_hotel.pdf", NOTE));
     }
 
     @Test
     void changingANoteReplacesIt() {
-        editor.put(task, "regresso", NOTE, RUI);
+        editor.put(task, "regresso", NOTE, rui);
 
-        editor.put(task, "regresso", "Falta o certificado de presença com o carimbo da entidade formadora.", RUI);
+        editor.put(task, "regresso", "Falta o certificado de presença com o carimbo da entidade formadora.", rui);
 
         assertThat(mine())
                 .extracting(Note::text)
@@ -109,97 +112,97 @@ class NotesIT {
 
     @Test
     void deletingANoteRemovesIt() {
-        editor.put(task, "regresso", NOTE, RUI);
+        editor.put(task, "regresso", NOTE, rui);
 
-        assertThat(editor.delete(task, "regresso", RUI)).isTrue();
+        assertThat(editor.delete(task, "regresso", rui)).isTrue();
         assertThat(mine()).isEmpty();
-        assertThat(editor.delete(task, "regresso", RUI))
+        assertThat(editor.delete(task, "regresso", rui))
                 .as("a note no longer there")
                 .isFalse();
     }
 
     @Test
     void anEmptyOrTooLongNoteOrOneOnNoFieldIsRefused() {
-        assertThatThrownBy(() -> editor.put(task, "regresso", "   ", RUI)).isInstanceOf(InvalidNoteException.class);
-        assertThatThrownBy(() -> editor.put(task, "regresso", "x".repeat(1001), RUI))
+        assertThatThrownBy(() -> editor.put(task, "regresso", "   ", rui)).isInstanceOf(InvalidNoteException.class);
+        assertThatThrownBy(() -> editor.put(task, "regresso", "x".repeat(1001), rui))
                 .isInstanceOf(InvalidNoteException.class);
-        assertThatThrownBy(() -> editor.put(task, "unit", NOTE, RUI)).isInstanceOf(InvalidNoteException.class);
-        assertThatThrownBy(() -> editor.put(task, Notes.fileField(UUID.randomUUID()), NOTE, RUI))
+        assertThatThrownBy(() -> editor.put(task, "unit", NOTE, rui)).isInstanceOf(InvalidNoteException.class);
+        assertThatThrownBy(() -> editor.put(task, Notes.fileField(UUID.randomUUID()), NOTE, rui))
                 .isInstanceOf(InvalidNoteException.class);
-        assertThat(editor.put(task, "regresso", "x".repeat(1000), RUI))
+        assertThat(editor.put(task, "regresso", "x".repeat(1000), rui))
                 .as("1000 characters")
                 .isPresent();
     }
 
     @Test
     void onlyWhoTookTheTaskWritesNotes() {
-        assertThatThrownBy(() -> editor.put(task, "regresso", NOTE, SEGUNDA)).isInstanceOf(NotAllowedException.class);
+        assertThatThrownBy(() -> editor.put(task, "regresso", NOTE, segunda)).isInstanceOf(NotAllowedException.class);
     }
 
     @Test
     void notesNoLongerChangeOnceTheReviewerDecided() {
-        editor.put(task, "regresso", NOTE, RUI);
-        decisions.approve(task, RUI);
+        editor.put(task, "regresso", NOTE, rui);
+        decisions.approve(task, rui);
 
-        assertThatThrownBy(() -> editor.put(task, "regresso", "Outra", RUI)).isInstanceOf(NotAllowedException.class);
-        assertThatThrownBy(() -> editor.delete(task, "regresso", RUI)).isInstanceOf(NotAllowedException.class);
+        assertThatThrownBy(() -> editor.put(task, "regresso", "Outra", rui)).isInstanceOf(NotAllowedException.class);
+        assertThatThrownBy(() -> editor.delete(task, "regresso", rui)).isInstanceOf(NotAllowedException.class);
     }
 
     @Test
     void untilTheDecisionNobodyElseSeesThem() {
-        editor.put(task, "regresso", NOTE, RUI);
+        editor.put(task, "regresso", NOTE, rui);
 
-        Requests.Request seen = requests.open(reference, SEGUNDA).orElseThrow();
+        Requests.Request seen = requests.open(reference, segunda).orElseThrow();
         assertThat(seen.notes()).isEmpty();
         assertThat(seen.notesFrom()).isEmpty();
     }
 
     @Test
     void approvingSendsThemToTheNextStepAndTheHistoryCountsThem() {
-        editor.put(task, "regresso", NOTE, RUI);
+        editor.put(task, "regresso", NOTE, rui);
 
-        decisions.approve(task, RUI);
+        decisions.approve(task, rui);
 
-        assertThat(requests.open(reference, CARLA).orElseThrow().notesFrom())
+        assertThat(requests.open(reference, carla).orElseThrow().notesFrom())
                 .containsExactly(new NoteFrom("regresso", "Regresso", NOTE, "Rui Matos, Chefe de Divisão"));
-        Requests.Request ana = requests.open(reference, requester()).orElseThrow();
-        assertThat(ana.notesFrom())
+        Requests.Request asAna = requests.open(reference, ana).orElseThrow();
+        assertThat(asAna.notesFrom())
                 .as("the requester, while the request goes on")
                 .isEmpty();
-        assertThat(ana.history())
+        assertThat(asAna.history())
                 .extracting(History.Line::text)
                 .contains("Rui Matos, Chefe de Divisão, aprovou o passo «Validação da chefia» com 1 nota");
     }
 
     @Test
     void undoingGivesThemBackToTheReviewer() {
-        editor.put(task, "regresso", NOTE, RUI);
-        decisions.approve(task, RUI);
+        editor.put(task, "regresso", NOTE, rui);
+        decisions.approve(task, rui);
 
-        decisions.undo(task, RUI);
+        decisions.undo(task, rui);
 
         assertThat(mine()).containsExactly(new Note("regresso", "Regresso", NOTE));
-        assertThat(editor.put(task, "regresso", "Outra", RUI)).isPresent();
+        assertThat(editor.put(task, "regresso", "Outra", rui)).isPresent();
     }
 
     @Test
     void releasingTheTaskDiscardsThem() {
-        editor.put(task, "regresso", NOTE, RUI);
+        editor.put(task, "regresso", NOTE, rui);
 
-        decisions.release(task, RUI);
-        decisions.take(task, RUI);
+        decisions.release(task, rui);
+        decisions.take(task, rui);
 
         assertThat(mine()).isEmpty();
     }
 
     @Test
     void aReturnGivesTheRequesterTheNotesOfWhoReturnedItOnly() {
-        editor.put(task, "regresso", NOTE, RUI);
-        UUID next = decisions.approve(task, RUI).orElseThrow().nextTask();
-        decisions.take(next, CARLA);
-        editor.put(next, "regresso", "Outra", CARLA);
+        editor.put(task, "regresso", NOTE, rui);
+        UUID next = decisions.approve(task, rui).orElseThrow().nextTask();
+        decisions.take(next, carla);
+        editor.put(next, "regresso", "Outra", carla);
 
-        decisions.sendBack(next, List.of(INCORRECT), "", CARLA);
+        decisions.sendBack(next, List.of(INCORRECT), "", carla);
 
         assertThat(asTheRequester().notesFrom())
                 .containsExactly(
@@ -208,34 +211,28 @@ class NotesIT {
 
     @Test
     void aRejectionGivesTheRequesterNoNotes() {
-        editor.put(task, "regresso", NOTE, RUI);
+        editor.put(task, "regresso", NOTE, rui);
 
-        decisions.reject(task, List.of(LATE), "Mensagem de rejeição", RUI);
+        decisions.reject(task, List.of(LATE), "Mensagem de rejeição", rui);
 
         assertThat(asTheRequester().notesFrom()).isEmpty();
     }
 
     @Test
     void theRequesterNoLongerHasThemOnceTheRequestIsResubmitted() {
-        editor.put(task, "regresso", NOTE, RUI);
-        decisions.sendBack(task, List.of(INCORRECT), "", RUI);
-        RequestData.Requester ana = asTheRequester().requester();
-
-        seed.resubmit(submitted, ana, List.of(), Map.of(), review);
+        editor.put(task, "regresso", NOTE, rui);
+        decisions.sendBack(task, List.of(INCORRECT), "", rui);
+        seed.resubmit(submitted, asTheRequester().requester(), Map.of(), Map.of(), review);
 
         assertThat(asTheRequester().notesFrom()).isEmpty();
     }
 
     private Requests.Request asTheRequester() {
-        return requests.open(reference, requester()).orElseThrow();
+        return requests.open(reference, ana).orElseThrow();
     }
 
     private List<Note> mine() {
-        return requests.open(reference, RUI).orElseThrow().notes();
-    }
-
-    private static Person requester() {
-        return new Person("ana", "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", List.of());
+        return requests.open(reference, rui).orElseThrow().notes();
     }
 
     private static StepSpecification step(String name, String plugin, String handledBy) {
@@ -247,6 +244,6 @@ class NotesIT {
                 null,
                 List.of(INCORRECT),
                 List.of(LATE),
-                List.of());
+                "submission".equals(plugin) ? List.of(REGRESSO) : List.of());
     }
 }

@@ -1,21 +1,22 @@
 package io.github.defiro.engine.internal;
 
-import java.util.List;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
- * What a document of the request keeps: the requester as Entra ID gave them when the request was
- * made (the «Requerente» section), and the answers of the form.
- *
- * <p>open question (Dinis, UC13; Candeias, UC04): the answers are kept as {field, label, value},
- * with the prototype's field keys, until the Designer defines the form's fields.
+ * One version of a request's data (UC13's engine.request_data): version 1 when it is submitted, one
+ * more each time it is corrected and sent again. The answers are kept by the field's id in the
+ * specification, with typed values (dates and times as ISO 8601); their labels come from the
+ * procedure's own copy of the specification. The requester is kept as they were at that
+ * submission (the «Requerente» section).
  */
-public record RequestData(Requester requester, List<Answer> answers) {
+public record RequestData(int version, Requester requester, Map<String, Object> answers) {
 
     public RequestData {
-        answers = List.copyOf(answers);
+        // An answer left empty is kept, as null
+        answers = Collections.unmodifiableMap(new LinkedHashMap<>(answers));
     }
 
-    public record Requester(String id, String name, String jobTitle, String unit, String manager) {}
-
-    public record Answer(String field, String label, String value) {}
+    public record Requester(String name, String jobTitle, String unit, String manager) {}
 }

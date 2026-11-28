@@ -1,32 +1,37 @@
 package io.github.defiro.engine.internal;
 
+import io.github.defiro.spec.WorkflowSpecification;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The procedures and the request each one started with. Creating them is UC13 (Dinis); until then
- * only the acceptance tests do.
+ * The procedures (UC13's engine.procedure) and the versions of their request's data
+ * (engine.request_data). Creating them is UC13 (Dinis); until then only the acceptance tests do.
  */
 @Repository
 class Procedures {
 
     /**
-     * The document of the request: the one of the first step of the procedure's path. A procedure
-     * has other documents, of other steps, and the request's changes when it is corrected. The %s
-     * is the procedure's id; the aliases are the query's own, so it can be a subquery.
+     * The newest version of a procedure's data: the request as it is now. The %s is the
+     * procedure's id; the aliases are the query's own, so it can be a subquery.
      */
-    static final String REQUEST_DOCUMENT = """
-            select request_document.data from engine.document request_document
-            join engine.procedure request_procedure on request_procedure.id = request_document.procedure_id
-            join engine.specification_version request_version
-                on request_version.draft = request_procedure.draft and request_version.version = request_procedure.version
-            where request_document.procedure_id = %s
-              and request_document.step_id = request_version.specification -> 'steps' -> 0 ->> 'id'""";
+    static final String CURRENT_DATA = """
+            select current_data.requester from engine.request_data current_data
+            where current_data.procedure = %s
+            order by current_data.version desc limit 1""";
 
-    static final String IN_PROGRESS = "in_progress";
+    private static final TypeReference<Map<String, Object>> ANSWERS = new TypeReference<>() {};
+
+    static final String STARTED = "started";
+    static final String IN_PROGRESS = "in-progress";
     static final String RETURNED = "returned";
     static final String REJECTED = "rejected";
     static final String CLOSED = "closed";
@@ -39,32 +44,41 @@ class Procedures {
         this.json = json;
     }
 
-    /** A procedure, on its own version of the workflow, waiting at its current step. */
+    /**
+     * A procedure, on its own copy of the workflow's specification, waiting at its current step,
+     * or stopped at the step that ended it.
+     */
     record Procedure(
-            UUID id, String reference, UUID draft, int version, String requester, String currentStep, String status) {}
+            UUID id,
+            String reference,
+            WorkflowSpecification specification,
+            String state,
+            String currentStep,
+            UUID requester) {}
 
     Optional<Procedure> find(String reference) {
         return jdbc.sql("""
-                        select id, reference, draft, version, requester_id, current_step_id, status
+                        select id, reference, specification, state, current_step, requester
                         from engine.procedure where reference = :reference""")
                 .param("reference", reference)
-                .query((row, n) -> new Procedure(
-                        row.getObject("id", UUID.class),
-                        row.getString("reference"),
-                        row.getObject("draft", UUID.class),
-                        row.getInt("version"),
-                        row.getString("requester_id"),
-                        row.getString("current_step_id"),
-                        row.getString("status")))
+                .query(this::procedure)
                 .optional();
     }
 
     Optional<Procedure> find(UUID id) {
-        return jdbc.sql("select reference from engine.procedure where id = :id")
-                .param("id", id)
-                .query(String.class)
-                .optional()
-                .flatMap(this::find);
+        return jdbc.sql("""
+                        select id, reference, specification, state, current_step, requester
+                        from engine.procedure where id = :id""").param("id", id).query(this::procedure).optional();
+    }
+
+    private Procedure procedure(ResultSet row, int n) throws SQLException {
+        return new Procedure(
+                row.getObject("id", UUID.class),
+                row.getString("reference"),
+                json.readValue(row.getString("specification"), WorkflowSpecification.class),
+                row.getString("state"),
+                row.getString("current_step"),
+                row.getObject("requester", UUID.class));
     }
 
     /** The procedure goes on, and waits at this step now. */
@@ -77,24 +91,20 @@ class Procedures {
         waitAt(procedure, step, RETURNED);
     }
 
-    /** The procedure ended, with this status. A rejected one stays at the step that rejected it. */
-    void end(UUID procedure, String status) {
-        jdbc.sql("""
-                        update engine.procedure set status = :status, closed_at = now(),
-                               current_step_id = case when :status = :rejected then current_step_id end
-                        where id = :id""")
-                .param("status", status)
-                .param("rejected", REJECTED)
+    /** The procedure ended, with this state, at the step that ended it. */
+    void end(UUID procedure, String state) {
+        jdbc.sql("update engine.procedure set state = :state, closed_at = now() where id = :id")
+                .param("state", state)
                 .param("id", procedure)
                 .update();
     }
 
-    private void waitAt(UUID procedure, String step, String status) {
+    private void waitAt(UUID procedure, String step, String state) {
         jdbc.sql("""
-                        update engine.procedure set current_step_id = :step, status = :status, closed_at = null
+                        update engine.procedure set current_step = :step, state = :state, closed_at = null
                         where id = :id""")
                 .param("step", step)
-                .param("status", status)
+                .param("state", state)
                 .param("id", procedure)
                 .update();
     }
@@ -107,25 +117,38 @@ class Procedures {
      */
     boolean takeBack(UUID task) {
         return jdbc.sql("""
-                                update engine.procedure p set status = :inProgress, closed_at = null
+                                update engine.procedure p set state = :inProgress, closed_at = null
                                 from engine.task t
-                                where t.id = :task and t.status = :done
-                                  and p.id = t.procedure_id and p.status <> :inProgress
+                                where t.id = :task and t.completed_at is not null
+                                  and p.id = t.procedure and p.state <> :inProgress
                                   and not exists (select 1 from engine.task later
-                                                  where later.procedure_id = p.id and later.decided_at > t.decided_at)""")
+                                                  where later.procedure = p.id and later.created_at > t.completed_at)""")
                         .param("inProgress", IN_PROGRESS)
                         .param("task", task)
-                        .param("done", Tasks.DONE)
                         .update()
                 == 1;
     }
 
-    /** The request: the document of the procedure's first step. */
+    /** The request as it is now: the newest version of its data. */
     RequestData request(UUID procedure) {
-        String data = jdbc.sql(REQUEST_DOCUMENT.formatted(":procedure"))
+        return versions(procedure, 1).getFirst();
+    }
+
+    /** The request as it is now and, if it was corrected, the version before: the newest first. */
+    List<RequestData> lastTwo(UUID procedure) {
+        return versions(procedure, 2);
+    }
+
+    private List<RequestData> versions(UUID procedure, int last) {
+        return jdbc.sql("""
+                        select version, requester, answers from engine.request_data
+                        where procedure = :procedure order by version desc limit :last""")
                 .param("procedure", procedure)
-                .query(String.class)
-                .single();
-        return json.readValue(data, RequestData.class);
+                .param("last", last)
+                .query((row, n) -> new RequestData(
+                        row.getInt("version"),
+                        json.readValue(row.getString("requester"), RequestData.Requester.class),
+                        json.readValue(row.getString("answers"), ANSWERS)))
+                .list();
     }
 }

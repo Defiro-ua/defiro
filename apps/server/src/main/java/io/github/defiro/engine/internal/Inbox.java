@@ -1,32 +1,23 @@
 package io.github.defiro.engine.internal;
 
 import io.github.defiro.identity.Person;
-import io.github.defiro.spec.StepSpecification;
-import io.github.defiro.spec.WorkflowSpecification;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
  * TEMPORARY, for UC27 (Daniel): the least of the task inbox that UC17 needs, the open tasks a
- * person is a candidate for. UC27 builds the real one, with deadlines, filters and the requests to
+ * person is a candidate for (UC13's engine.task_candidate). UC27 builds the real one, with deadlines, filters and the requests to
  * correct.
  */
 @Component
 class Inbox {
 
     private final Tasks tasks;
-    private final Workflows workflows;
-    private final Candidates candidates;
     private final Decisions decisions;
 
-    Inbox(Tasks tasks, Workflows workflows, Candidates candidates, Decisions decisions) {
+    Inbox(Tasks tasks, Decisions decisions) {
         this.tasks = tasks;
-        this.workflows = workflows;
-        this.candidates = candidates;
         this.decisions = decisions;
     }
 
@@ -36,26 +27,19 @@ class Inbox {
      */
     record Item(UUID task, String reference, String requester, String step, String reviewer, boolean mine) {}
 
+    /** The open tasks the person was given, the oldest first. */
     List<Item> of(Person person) {
-        Map<String, WorkflowSpecification> specifications = new HashMap<>();
-        List<Item> items = new ArrayList<>();
-        for (Tasks.OpenTask task : tasks.open()) {
-            WorkflowSpecification specification = specifications.computeIfAbsent(
-                    task.draft() + "/" + task.version(), key -> workflows.version(task.draft(), task.version()));
-            StepSpecification step = Workflows.step(specification, task.step());
-            if (candidates.canHandle(step.handledBy(), task.requesterUnit(), person)) {
-                String reviewer = task.takenBy() == null
-                        ? null
-                        : decisions.reviewer(task.id()).orElse(null);
-                items.add(new Item(
+        UUID me = PersonIds.of(person);
+        return tasks.openFor(me).stream()
+                .map(task -> new Item(
                         task.id(),
                         task.reference(),
                         task.requesterName(),
-                        step.name(),
-                        reviewer,
-                        person.id().equals(task.takenBy())));
-            }
-        }
-        return items;
+                        task.stepName(),
+                        task.takenBy() == null
+                                ? null
+                                : decisions.reviewer(task.id()).orElse(null),
+                        me.equals(task.takenBy())))
+                .toList();
     }
 }

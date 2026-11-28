@@ -3,6 +3,8 @@ package io.github.defiro.engine.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.defiro.FakeEntraId;
+import io.github.defiro.FakeEntraId.Account;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
@@ -14,7 +16,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,8 +45,19 @@ class DecisionsIT {
     @Autowired
     JdbcClient jdbc;
 
-    static final RequestData.Requester ANA = new RequestData.Requester(
-            "ana", "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos");
+    static final RequestData.Requester ANA =
+            new RequestData.Requester("Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos");
+
+    // The candidates are chosen when a task is created, from the people defiro knows (Members)
+    static final List<String> REVIEWERS = List.of("carla", "outra", "rui", "segunda", "primeira", "segundo");
+
+    @BeforeEach
+    void organization() {
+        List<Account> people = new ArrayList<>();
+        REVIEWERS.forEach(name -> people.add(new Account(name, UNIT, "Técnica da Divisão Financeira", null, null)));
+        people.add(new Account("Rui Matos", UNIT, "Chefe de Divisão", null, null));
+        FakeEntraId.instance().directory(people);
+    }
 
     final String reference = "IT-" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -52,7 +68,7 @@ class DecisionsIT {
 
         assertThat(takeAndApprove(submitted.task(), person("carla")))
                 .hasValueSatisfying(approved -> assertThat(approved.nextStep()).isNull());
-        assertThat(jdbc.sql("select status from engine.procedure where id = :id")
+        assertThat(jdbc.sql("select state from engine.procedure where id = :id")
                         .param("id", submitted.procedure())
                         .query(String.class)
                         .single())
@@ -66,11 +82,11 @@ class DecisionsIT {
         takeAndApprove(submitted.task(), person("carla"));
 
         assertThat(decisions.undo(submitted.task(), person("carla"))).isPresent();
-        assertThat(jdbc.sql("select status from engine.procedure where id = :id")
+        assertThat(jdbc.sql("select state from engine.procedure where id = :id")
                         .param("id", submitted.procedure())
                         .query(String.class)
                         .single())
-                .isEqualTo("in_progress");
+                .isEqualTo("in-progress");
     }
 
     @Test
@@ -99,19 +115,19 @@ class DecisionsIT {
         ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), first, second);
         takeAndApprove(submitted.task(), person("rui"));
         // Corrected and resubmitted (UC18, UC20): back to the first review, where Segunda approves
-        ProcedureSeed.Resubmitted resubmitted = seed.resubmit(submitted, ANA, List.of(), Map.of(), first);
+        ProcedureSeed.Resubmitted resubmitted = seed.resubmit(submitted, ANA, Map.of(), Map.of(), first);
         UUID secondsNextTask = takeAndApprove(resubmitted.request().task(), person("segunda"))
                 .orElseThrow()
                 .nextTask();
 
         assertThatThrownBy(() -> decisions.undo(submitted.task(), person("rui")))
                 .isInstanceOf(NoLongerUndoableException.class);
-        assertThat(jdbc.sql("select status from engine.task where id = :id")
+        assertThat(jdbc.sql("select completed_at is null from engine.task where id = :id")
                         .param("id", secondsNextTask)
-                        .query(String.class)
+                        .query(Boolean.class)
                         .single())
-                .as("the task Segunda's approval opened")
-                .isEqualTo("open");
+                .as("the task Segunda's approval opened is open")
+                .isTrue();
     }
 
     @Test
@@ -119,17 +135,10 @@ class DecisionsIT {
         StepSpecification second = step("Verificação financeira", "final-validation");
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação da chefia", "review"), second);
-        UUID next = takeAndApprove(
-                        submitted.task(), new Person("rui", "Rui Matos", "Chefe de Divisão", UNIT, List.of()))
-                .orElseThrow()
-                .nextTask();
-        decisions.undo(submitted.task(), new Person("rui", "Rui Matos", "Chefe de Divisão", UNIT, List.of()));
-        // As Carla had found the task just before the undo withdrew it: it is no longer open
-        jdbc.sql("insert into engine.task (id, procedure_id, step_id, status) values (:id, :procedure, :step, 'done')")
-                .param("id", next)
-                .param("procedure", submitted.procedure())
-                .param("step", second.id())
-                .update();
+        Person rui = FakeEntraId.instance().account("Rui Matos").person();
+        UUID next = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
+        // Carla had found the task just before the undo withdrew it
+        decisions.undo(submitted.task(), rui);
 
         assertThatThrownBy(() -> decisions.approve(next, person("carla")))
                 .isInstanceOf(AlreadyDecidedException.class)
@@ -145,12 +154,11 @@ class DecisionsIT {
     void ofTwoPeopleTakingTheTaskAtTheSameTimeOnlyOneDoes() throws Exception {
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        Queue<String> racers = new ConcurrentLinkedQueue<>(List.of("primeira", "segundo"));
 
         List<Boolean> took = Flows.race(() -> {
             try {
-                return decisions
-                        .take(submitted.task(), person(UUID.randomUUID().toString()))
-                        .isPresent();
+                return decisions.take(submitted.task(), person(racers.poll())).isPresent();
             } catch (TakenByOtherException late) {
                 return false;
             }
@@ -222,9 +230,9 @@ class DecisionsIT {
     }
 
     private int entries(String action, UUID task) {
-        return jdbc.sql("select count(*) from engine.audit_log where action = :action and entity_id = :task")
+        return jdbc.sql("select count(*) from engine.audit_entry where action = :action and task = :task")
                 .param("action", action)
-                .param("task", task.toString())
+                .param("task", task)
                 .query(Integer.class)
                 .single();
     }
@@ -243,7 +251,14 @@ class DecisionsIT {
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
                 new Publication("sofia", draft, 1));
-        return seed.submit(reference, draft, version, request.id(), reviews[0], ANA, List.of());
+        return seed.submit(
+                reference,
+                draft,
+                version,
+                reviews[0],
+                UUID.fromString(FakeEntraId.idOf("Ana Ferreira")),
+                ANA,
+                Map.of());
     }
 
     private static StepSpecification step(String name, String plugin) {
@@ -258,7 +273,7 @@ class DecisionsIT {
                 List.of());
     }
 
-    private static Person person(String id) {
-        return new Person(id, id, "Técnica da Divisão Financeira", UNIT, List.of());
+    private static Person person(String name) {
+        return FakeEntraId.instance().account(name).person();
     }
 }

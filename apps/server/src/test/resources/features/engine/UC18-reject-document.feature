@@ -3,14 +3,14 @@
 # and the mockup (the message of Rui Matos's return of AC-2026-0147). No Example Mapping was run yet.
 #
 # Stand-ins, as in UC17: UC13 (the request is created by a test step), UC15 (temporary file store),
-# UC20 («Ana resubmits» is a test step), UC27 (minimal inbox).
+# UC20 («Ana resubmits» is a test step), UC27 (minimal inbox), UC01 (the directory of accounts).
 # PLACEHOLDER, to revisit: «Mensagem de rejeição» (no rejection message exists in the prototype or the
 #   mockup), and Segunda Chefia, as in UC17.
 # open question (Candeias, UC03): a step can be published with reasons of one kind only. Rejecting is
 #                always possible (Pedro, 2026-11-23): should each step need reasons of both kinds?
-# open question (Candeias, UC04; Dinis, UC13; Bernardo, UC22): the dates of criterion 6 are found by
-#                the labels of their answers, «Datas do certificado», «Partida» and «Regresso», since
-#                the form has no type for a certificate's dates. Is there a better way to know them?
+# The dates of criterion 6 are the answers to the form's questions «Partida» and «Regresso»
+#   (date-time), and «Início do certificado» and «Fim do certificado» (date), found by their ids.
+#   Bernardo's automatic checks (UC22) may reuse or replace it.
 @UC18 @wip
 Feature: Reject a document
   As a Reviewer,
@@ -34,16 +34,17 @@ Feature: Reject a document
       | Verificação financeira | Divisão Financeira               | Preenchido incorretamente; Falta documento comprovativo                                | Despesa não elegível                           |
       | Validação final        | RH · Formação                    | Falta o certificado de presença ou não está válido; Datas do certificado não coincidem | Fora do prazo legal                            |
     And Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" with
-      | field                | answer                          |
-      | Motivo               | Formação                        |
-      | Destino              | Lisboa                          |
-      | Descrição            | Formação em Contratação Pública |
-      | Partida              | 08/11/2026 07:30                |
-      | Regresso             | 10/11/2026 19:40                |
-      | Datas do certificado | 08/11/2026 a 09/11/2026         |
-      | Transporte           | Transportes públicos            |
-      | NIF                  | 234 567 418                     |
-      | IBAN                 | PT50 0035 0000 1234 5678 9015 4 |
+      | field                 | answer                          |
+      | Motivo                | Formação                        |
+      | Destino               | Lisboa                          |
+      | Descrição             | Formação em Contratação Pública |
+      | Partida               | 08/11/2026 07:30                |
+      | Regresso              | 10/11/2026 19:40                |
+      | Início do certificado | 08/11/2026                      |
+      | Fim do certificado    | 09/11/2026                      |
+      | Transporte            | Transportes públicos            |
+      | NIF                   | 234 567 418                     |
+      | IBAN                  | PT50 0035 0000 1234 5678 9015 4 |
     And with the files "bilhete_comboio.pdf" and "fatura_hotel.pdf"
     And Rui Matos took the request "AC-2026-0147" from his inbox
 
@@ -118,7 +119,7 @@ Feature: Reject a document
       Then she is not allowed to
 
     Scenario: A rejection with no message is refused, even with a note
-      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Datas do certificado"
+      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
       When Rui Matos rejects the request "AC-2026-0147" for "Fora do prazo legal" with the message ""
       Then the decision is refused
 
@@ -138,7 +139,7 @@ Feature: Reject a document
       And the request is still at "Validação da chefia"
 
     Scenario: With a note, the message may be left out
-      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Datas do certificado"
+      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
       When Rui Matos returns the request "AC-2026-0147" for "Preenchido incorretamente" with the message ""
       Then the request is returned, at "Pedido"
 
@@ -192,10 +193,10 @@ Feature: Reject a document
       Then she is not allowed to
 
     Scenario: Undoing gives the notes back to the reviewer
-      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Datas do certificado"
+      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
       And Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente" with the message "Corrija a data de regresso e junte o certificado, por favor."
       When he undoes his decision
-      Then his note on "Datas do certificado" can be changed again
+      Then his note on "Início do certificado" can be changed again
 
     @browser
     Scenario Outline: The notice offers «Desfazer», which goes back to the request
@@ -215,7 +216,7 @@ Feature: Reject a document
     # «Corrigir o pedido» and the correction screen are UC20 (Dinis). The others read the history.
 
     Scenario: A return in the history
-      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Datas do certificado"
+      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
       When Rui Matos returns the request "AC-2026-0147" for "Preenchido incorretamente; Falta documento comprovativo" with the message "Corrija a data de regresso e junte o certificado, por favor."
       Then the newest entry of its history is "Rui Matos, Chefe de Divisão, devolveu para correção: Preenchido incorretamente; Falta documento comprovativo com 1 nota", with the message "Corrija a data de regresso e junte o certificado, por favor."
 
@@ -224,7 +225,7 @@ Feature: Reject a document
       Then the newest entry of its history is "Rui Matos, Chefe de Divisão, rejeitou o pedido: Fora do prazo legal", with the message "Mensagem de rejeição"
 
     Scenario: A rejection in the history counts the notes
-      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Datas do certificado"
+      Given Rui Matos left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
       When Rui Matos rejects the request "AC-2026-0147" for "Fora do prazo legal" with the message "Mensagem de rejeição"
       Then the newest entry of its history is "Rui Matos, Chefe de Divisão, rejeitou o pedido: Fora do prazo legal com 1 nota", with the message "Mensagem de rejeição"
 

@@ -8,11 +8,13 @@ import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.Notes.NoteFrom;
 import io.github.defiro.identity.Person;
+import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,9 +33,13 @@ class FlowIT {
     static final String INCORRECT = "Preenchido incorretamente";
     static final String LATE = "Fora do prazo legal";
     static final String MESSAGE = "Corrija a data de regresso e junte o certificado, por favor.";
-    static final Person RUI = new Person("rui", "Rui Matos", "Chefe de Divisão", UNIT, List.of());
-    static final Person SEGUNDA = new Person("segunda", "Segunda Chefia", "Chefe de Divisão", UNIT, List.of());
-    static final Person ANA = new Person("ana", "Ana Ferreira", "Técnica Superior", "Outra unidade", List.of());
+    static final FieldSpecification CERTIFICATE_STARTS =
+            new FieldSpecification("certIni", "Início do certificado", "date", true, List.of());
+
+    // They join before the request is submitted, so they are the candidates of its tasks
+    final Person rui = Staff.join("Rui Matos", UNIT, "Chefe de Divisão");
+    final Person segunda = Staff.join("Segunda Chefia", UNIT, "Chefe de Divisão");
+    final Person ana = Staff.join("Ana Ferreira", "Outra unidade", "Técnica Superior");
 
     @Autowired
     Decisions decisions;
@@ -62,22 +68,23 @@ class FlowIT {
     @Test
     void aReturnToAReviewStepGoesOnThereWithItsTaskAndTheNotes() {
         UUID task = waitingAtFinanceira(new Transition(financeira.id(), "returned", chefia.id()));
-        editor.put(task, "cert", "Outra", RUI);
+        editor.put(task, "certIni", "Outra", rui);
 
         Decisions.Decided returned =
-                decisions.sendBack(task, List.of(INCORRECT), "", RUI).orElseThrow();
+                decisions.sendBack(task, List.of(INCORRECT), "", rui).orElseThrow();
 
         assertThat(returned.nextStep()).isEqualTo("Validação da chefia");
         assertThat(returned.handledBy()).isEqualTo(UNIT);
-        Requests.Request seen = requests.open(reference, SEGUNDA).orElseThrow();
-        assertThat(seen.status()).isEqualTo("in_progress");
+        Requests.Request seen = requests.open(reference, segunda).orElseThrow();
+        assertThat(seen.status()).isEqualTo("in-progress");
         assertThat(seen.currentStep()).isEqualTo(chefia.id());
         assertThat(seen.notesFrom())
-                .containsExactly(new NoteFrom("cert", "Datas do certificado", "Outra", "Rui Matos, Chefe de Divisão"));
+                .containsExactly(
+                        new NoteFrom("certIni", "Início do certificado", "Outra", "Rui Matos, Chefe de Divisão"));
         assertThat(seen.decision())
                 .as("the request was not sent to its requester")
                 .isNull();
-        assertThat(decisions.take(returned.nextTask(), SEGUNDA)).isPresent();
+        assertThat(decisions.take(returned.nextTask(), segunda)).isPresent();
         assertThat(history())
                 .containsSubsequence(
                         "Rui Matos, Chefe de Divisão, devolveu para correção: " + INCORRECT + " com 1 nota",
@@ -88,13 +95,15 @@ class FlowIT {
     void itIsUndoneWhileNobodyDecidedThere() {
         UUID task = waitingAtFinanceira(new Transition(financeira.id(), "returned", chefia.id()));
         UUID next = decisions
-                .sendBack(task, List.of(INCORRECT), MESSAGE, RUI)
+                .sendBack(task, List.of(INCORRECT), MESSAGE, rui)
                 .orElseThrow()
                 .nextTask();
 
-        assertThat(decisions.undo(task, RUI).orElseThrow().step()).isEqualTo("Verificação financeira");
+        assertThat(decisions.undo(task, rui).orElseThrow().step()).isEqualTo("Verificação financeira");
         assertThat(asAna().currentStep()).isEqualTo(financeira.id());
-        assertThat(decisions.take(next, SEGUNDA)).as("the task it had opened").isEmpty();
+        assertThatThrownBy(() -> decisions.take(next, segunda))
+                .as("the task it had opened is no longer open")
+                .isInstanceOf(AlreadyDecidedException.class);
     }
 
     @Test
@@ -103,13 +112,13 @@ class FlowIT {
                 new Transition(financeira.id(), "returned", chefia.id()),
                 new Transition(chefia.id(), "approved", financeira.id()));
         UUID next = decisions
-                .sendBack(task, List.of(INCORRECT), MESSAGE, RUI)
+                .sendBack(task, List.of(INCORRECT), MESSAGE, rui)
                 .orElseThrow()
                 .nextTask();
-        decisions.take(next, SEGUNDA);
-        decisions.approve(next, SEGUNDA);
+        decisions.take(next, segunda);
+        decisions.approve(next, segunda);
 
-        assertThatThrownBy(() -> decisions.undo(task, RUI))
+        assertThatThrownBy(() -> decisions.undo(task, rui))
                 .isInstanceOf(NoLongerUndoableException.class)
                 .hasMessage("Já não é possível desfazer: o pedido já foi tratado no passo «Validação da chefia».");
     }
@@ -119,10 +128,10 @@ class FlowIT {
         UUID task = waitingAtFinanceira(new Transition(financeira.id(), "rejected", chefia.id()));
 
         Decisions.Decided rejected =
-                decisions.reject(task, List.of(LATE), MESSAGE, RUI).orElseThrow();
+                decisions.reject(task, List.of(LATE), MESSAGE, rui).orElseThrow();
 
         assertThat(rejected.nextStep()).isEqualTo("Validação da chefia");
-        assertThat(asAna().status()).isEqualTo("in_progress");
+        assertThat(asAna().status()).isEqualTo("in-progress");
         assertThat(asAna().currentStep()).isEqualTo(chefia.id());
     }
 
@@ -130,39 +139,39 @@ class FlowIT {
     void anApprovalMayGoBackToAnEarlierStep() {
         UUID task = waitingAtFinanceira(new Transition(financeira.id(), "approved", chefia.id()));
 
-        assertThat(decisions.approve(task, RUI).orElseThrow().nextStep()).isEqualTo("Validação da chefia");
+        assertThat(decisions.approve(task, rui).orElseThrow().nextStep()).isEqualTo("Validação da chefia");
         assertThat(asAna().currentStep()).isEqualTo(chefia.id());
     }
 
     @Test
     void whateverGoesToTheRequestGoesToTheRequesterWithNoTask() {
         UUID task = waitingAtFinanceira(new Transition(financeira.id(), "approved", request.id()));
-        editor.put(task, "cert", "Outra", RUI);
+        editor.put(task, "certIni", "Outra", rui);
 
-        Decisions.Decided approved = decisions.approve(task, RUI).orElseThrow();
+        Decisions.Decided approved = decisions.approve(task, rui).orElseThrow();
 
         assertThat(approved.nextTask()).isNull();
         assertThat(openTasks()).isZero();
         assertThat(asAna().status()).isEqualTo("returned");
         assertThat(asAna().decision()).isEqualTo(new Requests.Decision("Rui Matos, Chefe de Divisão", List.of(), null));
         assertThat(asAna().notesFrom()).extracting(NoteFrom::text).containsExactly("Outra");
-        assertThat(decisions.undo(task, RUI)).isPresent();
-        assertThat(asAna().status()).isEqualTo("in_progress");
+        assertThat(decisions.undo(task, rui)).isPresent();
+        assertThat(asAna().status()).isEqualTo("in-progress");
     }
 
     @Test
     void aDecisionWithNoTransitionIsRefusedAndChangesNothing() {
         UUID task = waitingAtFinanceira();
-        editor.put(task, "cert", "Outra", RUI);
+        editor.put(task, "certIni", "Outra", rui);
 
-        assertThatThrownBy(() -> decisions.approve(task, RUI)).isInstanceOf(NoTransitionException.class);
-        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT), MESSAGE, RUI))
+        assertThatThrownBy(() -> decisions.approve(task, rui)).isInstanceOf(NoTransitionException.class);
+        assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui))
                 .isInstanceOf(NoTransitionException.class);
-        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), MESSAGE, RUI))
+        assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), MESSAGE, rui))
                 .isInstanceOf(NoTransitionException.class);
 
-        Requests.Request seen = requests.open(reference, RUI).orElseThrow();
-        assertThat(seen.status()).isEqualTo("in_progress");
+        Requests.Request seen = requests.open(reference, rui).orElseThrow();
+        assertThat(seen.status()).isEqualTo("in-progress");
         assertThat(seen.currentStep()).isEqualTo(financeira.id());
         assertThat(seen.task()).isEqualTo(task);
         assertThat(seen.notes()).hasSize(1);
@@ -176,7 +185,7 @@ class FlowIT {
                 new Transition(financeira.id(), "returned", request.id()),
                 new Transition(financeira.id(), "rejected", null));
 
-        assertThat(requests.open(reference, RUI).orElseThrow().outcomes())
+        assertThat(requests.open(reference, rui).orElseThrow().outcomes())
                 .containsEntry("approved", new Requests.Destination("review", "Validação final", UNIT))
                 .containsEntry("returned", new Requests.Destination("requester", "Pedido", null))
                 .containsEntry("rejected", new Requests.Destination("end", null, null));
@@ -195,18 +204,17 @@ class FlowIT {
                         reference,
                         draft,
                         version,
-                        request.id(),
                         financeira,
-                        new RequestData.Requester(
-                                "ana", "Ana Ferreira", "Técnica Superior", "Outra unidade", "Rui Matos"),
-                        List.of(new RequestData.Answer("cert", "Datas do certificado", "08/11/2026 a 09/11/2026")))
+                        Staff.id(ana),
+                        new RequestData.Requester("Ana Ferreira", "Técnica Superior", "Outra unidade", "Rui Matos"),
+                        Map.of("certIni", "2026-11-08"))
                 .task();
-        decisions.take(task, RUI);
+        decisions.take(task, rui);
         return task;
     }
 
     private Requests.Request asAna() {
-        return requests.open(reference, ANA).orElseThrow();
+        return requests.open(reference, ana).orElseThrow();
     }
 
     private List<String> history() {
@@ -215,8 +223,8 @@ class FlowIT {
 
     private int openTasks() {
         return jdbc.sql("""
-                        select count(*) from engine.task t join engine.procedure p on p.id = t.procedure_id
-                        where p.reference = :reference and t.status = 'open'""").param("reference", reference).query(Integer.class).single();
+                        select count(*) from engine.task t join engine.procedure p on p.id = t.procedure
+                        where p.reference = :reference and t.completed_at is null""").param("reference", reference).query(Integer.class).single();
     }
 
     private static StepSpecification step(String name, String plugin) {
@@ -228,6 +236,6 @@ class FlowIT {
                 null,
                 List.of(INCORRECT),
                 List.of(LATE),
-                List.of());
+                "submission".equals(plugin) ? List.of(CERTIFICATE_STARTS) : List.of());
     }
 }

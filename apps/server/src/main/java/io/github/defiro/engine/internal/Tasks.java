@@ -1,15 +1,20 @@
 package io.github.defiro.engine.internal;
 
 import io.github.defiro.spec.StepSpecification;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The tasks of the procedures: a step waiting for one of its candidates. Tasks are UC27 (Daniel);
- * UC17 opens them, lets a candidate take one, and decides them.
+ * The tasks of the procedures (UC13's engine.task and engine.task_candidate): a step waiting for
+ * one of the people chosen when it was created. Tasks are UC27 (Daniel); UC17 opens them, lets a
+ * candidate take one, and decides them.
  *
  * <p>Two people may act on the same task at the same time. Every change is one conditional
  * statement (taking, releasing, deciding, withdrawing), so PostgreSQL locks the row only for that
@@ -19,169 +24,191 @@ import org.springframework.stereotype.Repository;
 @Repository
 class Tasks {
 
-    static final String OPEN = "open";
-    static final String DONE = "done";
+    /**
+     * The outcome of a task nobody decided, completed when the decision that opened it was undone
+     * or the request it waited on was resubmitted. It never picks a transition.
+     */
+    static final String WITHDRAWN = "withdrawn";
 
     private final JdbcClient jdbc;
+    private final JsonMapper json;
     private final Candidates candidates;
 
-    Tasks(JdbcClient jdbc, Candidates candidates) {
+    Tasks(JdbcClient jdbc, JsonMapper json, Candidates candidates) {
         this.jdbc = jdbc;
+        this.json = json;
         this.candidates = candidates;
     }
 
-    /**
-     * An open task, with what deciding who handles it needs: the procedure's version, to find the
-     * step, and the requester's unit, as the request keeps it.
-     */
-    record OpenTask(
-            UUID id,
-            UUID procedure,
-            String reference,
-            String step,
-            UUID draft,
-            int version,
-            String requesterName,
-            String requesterUnit,
-            String takenBy) {}
+    /** An open task, with what the inbox shows of it. */
+    record OpenTask(UUID id, UUID procedure, String reference, String stepName, String requesterName, UUID takenBy) {}
 
-    /** A task as it is now: open, taken by someone or not, or done with the decision taken. */
-    record Task(UUID id, UUID procedure, String step, String status, String decision, String takenBy) {
+    /** A task as it is now: open, taken by someone or not, or completed with its outcome. */
+    record Task(UUID id, UUID procedure, String step, String outcome, UUID takenBy) {
 
         boolean isOpen() {
-            return OPEN.equals(status);
+            return outcome == null;
         }
     }
 
     Optional<Task> find(UUID id) {
-        return jdbc.sql("""
-                        select id, procedure_id, step_id, status, decision, assigned_user_id
-                        from engine.task where id = :id""")
+        return jdbc.sql("select id, procedure, step, outcome, taken_by from engine.task where id = :id")
                 .param("id", id)
                 .query((row, n) -> new Task(
                         row.getObject("id", UUID.class),
-                        row.getObject("procedure_id", UUID.class),
-                        row.getString("step_id"),
-                        row.getString("status"),
-                        row.getString("decision"),
-                        row.getString("assigned_user_id")))
+                        row.getObject("procedure", UUID.class),
+                        row.getString("step"),
+                        row.getString("outcome"),
+                        row.getObject("taken_by", UUID.class)))
                 .optional();
+    }
+
+    /** Whether the person is one of the people the task was given to. */
+    boolean isCandidate(UUID task, UUID person) {
+        return jdbc.sql("""
+                        select exists (select 1 from engine.task_candidate where task = :task and person = :person)""")
+                .param("task", task)
+                .param("person", person)
+                .query(Boolean.class)
+                .single();
     }
 
     /**
      * The person takes the open task, if nobody has: the task is theirs until they decide it or
-     * release it (the diagram's assigned_user_id). Of two people taking it at once, only one gets
-     * true.
+     * release it. Of two people taking it at once, only one gets true.
      */
-    boolean take(UUID id, String person) {
+    boolean take(UUID id, UUID person) {
         return jdbc.sql("""
-                                update engine.task set assigned_user_id = :person
-                                where id = :id and status = :open and assigned_user_id is null""")
-                        .param("person", person)
-                        .param("id", id)
-                        .param("open", OPEN)
-                        .update()
-                == 1;
+                                update engine.task set taken_by = :person
+                                where id = :id and completed_at is null and taken_by is null""").param("person", person).param("id", id).update() == 1;
     }
 
     /** Gives the open task back to every candidate, if this person has it. */
-    boolean release(UUID id, String person) {
+    boolean release(UUID id, UUID person) {
         return jdbc.sql("""
-                                update engine.task set assigned_user_id = null
-                                where id = :id and status = :open and assigned_user_id = :person""")
-                        .param("id", id)
-                        .param("open", OPEN)
-                        .param("person", person)
-                        .update()
-                == 1;
+                                update engine.task set taken_by = null
+                                where id = :id and completed_at is null and taken_by = :person""").param("id", id).param("person", person).update() == 1;
     }
 
     /**
-     * Closes the task with the decision, if it is still open and this person has it. Of two
+     * Completes the task with the outcome, if it is still open and this person has it. Of two
      * decisions at the same time, only one gets true: the first to act wins. The task stays taken
      * by whoever decided it, so undoing gives it back to them.
      */
-    boolean decide(UUID id, String decision, String person) {
+    boolean decide(UUID id, String outcome, UUID person) {
         return jdbc.sql("""
-                                update engine.task set status = :done, decision = :decision, decided_at = now()
-                                where id = :id and status = :open and assigned_user_id = :person""")
-                        .param("done", DONE)
-                        .param("decision", decision)
+                                update engine.task set completed_at = now(), outcome = :outcome, completed_by = :person
+                                where id = :id and completed_at is null and taken_by = :person""")
+                        .param("outcome", outcome)
                         .param("id", id)
-                        .param("open", OPEN)
                         .param("person", person)
                         .update()
                 == 1;
     }
 
     /**
-     * Removes a task nobody has acted on, when the decision that opened it is undone. It is only
-     * removed while still open; the history keeps what happened.
+     * Takes away a task nobody decided, when the decision that opened it is undone or the request
+     * is resubmitted: it is completed as withdrawn, by who did that. Only while still open; the
+     * history keeps what happened.
      */
-    boolean withdraw(UUID id) {
-        return jdbc.sql("delete from engine.task where id = :id and status = :open")
+    boolean withdraw(UUID id, UUID by) {
+        return jdbc.sql("""
+                                update engine.task set completed_at = now(), outcome = :withdrawn, completed_by = :by
+                                where id = :id and completed_at is null""")
+                        .param("withdrawn", WITHDRAWN)
                         .param("id", id)
-                        .param("open", OPEN)
+                        .param("by", by)
                         .update()
                 == 1;
     }
 
-    /** Opens a decided task again, with no decision, when its decision is undone. */
+    /** Opens a decided task again, with no outcome, when its decision is undone. */
     void reopen(UUID id) {
         jdbc.sql("""
-                        update engine.task set status = :open, decision = null, decided_at = null
-                        where id = :id""").param("open", OPEN).param("id", id).update();
+                        update engine.task set completed_at = null, outcome = null, completed_by = null
+                        where id = :id""").param("id", id).update();
     }
 
-    /** Opens the task of a step for its candidates. */
-    UUID open(UUID procedure, StepSpecification step) {
+    /**
+     * Opens the task of a step of this request for its candidates, chosen now: the requester is
+     * never one of them. They take part in the procedure from now on.
+     */
+    UUID open(UUID procedure, UUID requester, String requesterUnit, StepSpecification step) {
+        return open(
+                procedure,
+                step,
+                candidates.stored(candidates.ruleOf(step)),
+                candidates.of(step, requesterUnit, requester));
+    }
+
+    private UUID open(UUID procedure, StepSpecification step, Map<String, Object> rule, List<UUID> people) {
         UUID id = UUID.randomUUID();
         jdbc.sql("""
-                        insert into engine.task (id, procedure_id, step_id, group_id, status)
-                        values (:id, :procedure, :step, :group, :status)""")
+                        insert into engine.task (id, procedure, step, assignee_rule)
+                        values (:id, :procedure, :step, cast(:rule as jsonb))""")
                 .param("id", id)
                 .param("procedure", procedure)
                 .param("step", step.id())
-                .param("group", candidates.groupOf(step.handledBy()))
-                .param("status", OPEN)
+                .param("rule", json.writeValueAsString(rule))
                 .update();
+        for (UUID candidate : people) {
+            jdbc.sql("insert into engine.task_candidate (task, person) values (:task, :person)")
+                    .param("task", id)
+                    .param("person", candidate)
+                    .update();
+            jdbc.sql("""
+                            insert into engine.participant (procedure, person) values (:procedure, :person)
+                            on conflict do nothing""")
+                    .param("procedure", procedure)
+                    .param("person", candidate)
+                    .update();
+        }
         return id;
-    }
-
-    /** Every open task, the oldest request first. */
-    List<OpenTask> open() {
-        return open("", null);
     }
 
     /** The open tasks of a procedure. */
     List<OpenTask> openOf(UUID procedure) {
-        return open("and t.procedure_id = :procedure", procedure);
+        return jdbc.sql(OPEN.formatted("and t.procedure = :procedure"))
+                .param("procedure", procedure)
+                .query(Tasks::openTask)
+                .list();
     }
 
-    private List<OpenTask> open(String andWhere, UUID procedure) {
-        var query = jdbc.sql("""
-                        select t.id, t.procedure_id, p.reference, t.step_id, p.draft, p.version, t.assigned_user_id,
-                               r.data -> 'requester' ->> 'name' as requester_name,
-                               r.data -> 'requester' ->> 'unit' as requester_unit
-                        from engine.task t
-                        join engine.procedure p on p.id = t.procedure_id
-                        cross join lateral (%s) r
-                        where t.status = :status %s
-                        order by p.created_at""".formatted(Procedures.REQUEST_DOCUMENT.formatted("p.id"), andWhere))
-                .param("status", OPEN);
-        if (procedure != null) {
-            query = query.param("procedure", procedure);
-        }
-        return query.query((row, n) -> new OpenTask(
-                        row.getObject("id", UUID.class),
-                        row.getObject("procedure_id", UUID.class),
-                        row.getString("reference"),
-                        row.getString("step_id"),
-                        row.getObject("draft", UUID.class),
-                        row.getInt("version"),
-                        row.getString("requester_name"),
-                        row.getString("requester_unit"),
-                        row.getString("assigned_user_id")))
+    /** The open tasks this person may act on, the oldest first: their inbox. */
+    List<OpenTask> openFor(UUID person) {
+        return jdbc.sql(OPEN.formatted("""
+                        and exists (select 1 from engine.task_candidate c where c.task = t.id and c.person = :person)"""))
+                .param("person", person)
+                .query(Tasks::openTask)
                 .list();
+    }
+
+    /** The open task of a procedure this person may act on, if any. */
+    Optional<OpenTask> openOf(UUID procedure, UUID person) {
+        return openFor(person).stream()
+                .filter(task -> task.procedure().equals(procedure))
+                .findFirst();
+    }
+
+    // The step's name is in the procedure's own copy of the specification; the requester's, in the
+    // request as it is now.
+    private static final String OPEN = """
+            select t.id, t.procedure, p.reference, t.taken_by,
+                   (select s ->> 'name' from jsonb_array_elements(p.specification -> 'steps') s
+                    where s ->> 'id' = t.step) as step_name,
+                   (%s) ->> 'name' as requester_name
+            from engine.task t
+            join engine.procedure p on p.id = t.procedure
+            where t.completed_at is null %%s
+            order by t.created_at""".formatted(Procedures.CURRENT_DATA.formatted("p.id"));
+
+    private static OpenTask openTask(ResultSet row, int n) throws SQLException {
+        return new OpenTask(
+                row.getObject("id", UUID.class),
+                row.getObject("procedure", UUID.class),
+                row.getString("reference"),
+                row.getString("step_name"),
+                row.getString("requester_name"),
+                row.getObject("taken_by", UUID.class));
     }
 }

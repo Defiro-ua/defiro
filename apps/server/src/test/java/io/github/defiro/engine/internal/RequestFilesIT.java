@@ -17,6 +17,7 @@ import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -62,11 +63,12 @@ class RequestFilesIT {
                 reference,
                 draft,
                 version,
-                request.id(),
                 review,
+                // The subject of her token
+                PersonIds.of("ana"),
                 new RequestData.Requester(
-                        "ana", "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
-                List.of());
+                        "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
+                Map.of());
     }
 
     @ParameterizedTest

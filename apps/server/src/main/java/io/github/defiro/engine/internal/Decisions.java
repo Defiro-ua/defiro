@@ -26,11 +26,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 class Decisions {
 
-    static final String MOVED = "moved";
     static final String UNDONE = "undone";
     static final String TAKEN = "taken";
     static final String RELEASED = "released";
     static final String NEXT_TASK = "nextTask";
+    static final String NEXT_STEP = "nextStep";
+    static final String HANDLED_BY = "handledBy";
     static final String NOTES = "notes";
     static final String DECISION = "decision";
     static final String REASONS = "reasons";
@@ -39,21 +40,13 @@ class Decisions {
     private final Tasks tasks;
     private final Procedures procedures;
     private final Workflows workflows;
-    private final Candidates candidates;
     private final AuditLog auditLog;
     private final Notes notes;
 
-    Decisions(
-            Tasks tasks,
-            Procedures procedures,
-            Workflows workflows,
-            Candidates candidates,
-            AuditLog auditLog,
-            Notes notes) {
+    Decisions(Tasks tasks, Procedures procedures, Workflows workflows, AuditLog auditLog, Notes notes) {
         this.tasks = tasks;
         this.procedures = procedures;
         this.workflows = workflows;
-        this.candidates = candidates;
         this.auditLog = auditLog;
         this.notes = notes;
     }
@@ -69,14 +62,14 @@ class Decisions {
     Optional<Taken> take(UUID id, Person person) {
         return tasks.find(id).map(task -> {
             Procedure procedure = procedures.find(task.procedure()).orElseThrow();
-            StepSpecification step = mustBeCandidate(task, procedure, workflows.of(procedure), person);
+            StepSpecification step = mustBeCandidate(task, workflows.of(procedure), person);
             if (!task.isOpen()) {
                 throw alreadyDecided(task);
             }
-            if (tasks.take(task.id(), person.id())) {
-                auditLog.append(person.id(), procedure.id(), TAKEN, "task", task.id(), at(step, person));
-            } else if (!person.id()
-                    .equals(tasks.find(task.id()).map(Task::takenBy).orElse(null))) {
+            UUID me = PersonIds.of(person);
+            if (tasks.take(task.id(), me)) {
+                auditLog.append(me, AuditLog.REVIEWER, procedure.id(), TAKEN, task.id(), at(step, person));
+            } else if (!me.equals(tasks.find(task.id()).map(Task::takenBy).orElse(null))) {
                 throw takenByOther(task.id());
             }
             return new Taken(task.id(), procedure.reference());
@@ -87,14 +80,15 @@ class Decisions {
     @Transactional
     Optional<Taken> release(UUID id, Person person) {
         return tasks.find(id).map(task -> {
-            if (!tasks.release(task.id(), person.id())) {
+            UUID me = PersonIds.of(person);
+            if (!tasks.release(task.id(), me)) {
                 throw new NotAllowedException();
             }
             // Notes never sent are discarded: whoever takes it next starts afresh (UC19)
             notes.discard(task.id());
             Procedure procedure = procedures.find(task.procedure()).orElseThrow();
             StepSpecification step = Workflows.step(workflows.of(procedure), task.step());
-            auditLog.append(person.id(), procedure.id(), RELEASED, "task", task.id(), at(step, person));
+            auditLog.append(me, AuditLog.REVIEWER, procedure.id(), RELEASED, task.id(), at(step, person));
             return new Taken(task.id(), procedure.reference());
         });
     }
@@ -135,7 +129,7 @@ class Decisions {
         return tasks.find(id).map(task -> {
             Procedure procedure = procedures.find(task.procedure()).orElseThrow();
             WorkflowSpecification specification = workflows.of(procedure);
-            StepSpecification step = mustBeCandidate(task, procedure, specification, person);
+            StepSpecification step = mustBeCandidate(task, specification, person);
             mustHave(task, outcome, person);
             int sent = notes.send(task.id());
             Map<String, Object> details = at(step, person);
@@ -144,17 +138,19 @@ class Decisions {
             Destination destination = Workflows.destination(specification, step.id(), outcome.code())
                     .orElseThrow(() -> new NoTransitionException(step.name(), outcome.code()));
             UUID nextTask = go(procedure, destination, outcome);
-            // The decision keeps the task it opened: undoing it withdraws that task, and no other.
+            // The decision keeps the task it opened: undoing it withdraws that task, and no other. Where
+            // the request went is part of the decision, as the history shows it.
             details.put(NEXT_TASK, nextTask == null ? null : nextTask.toString());
-            auditLog.append(person.id(), procedure.id(), outcome.code(), "task", task.id(), details);
-            if (!(destination instanceof Review(StepSpecification next))) {
-                return new Decided(task.id(), procedure.reference(), null, null, null);
+            StepSpecification next = destination instanceof Review review ? review.step() : null;
+            if (next != null) {
+                details.put(NEXT_STEP, next.name());
+                details.put(HANDLED_BY, next.handledBy());
             }
-            Map<String, Object> moved = new LinkedHashMap<>();
-            moved.put("step", next.name());
-            moved.put("handledBy", next.handledBy());
-            auditLog.append(null, procedure.id(), MOVED, "task", nextTask, moved);
-            return new Decided(task.id(), procedure.reference(), next.name(), next.handledBy(), nextTask);
+            auditLog.append(
+                    PersonIds.of(person), AuditLog.REVIEWER, procedure.id(), outcome.code(), task.id(), details);
+            return next == null
+                    ? new Decided(task.id(), procedure.reference(), null, null, null)
+                    : new Decided(task.id(), procedure.reference(), next.name(), next.handledBy(), nextTask);
         });
     }
 
@@ -163,7 +159,11 @@ class Decisions {
         return switch (destination) {
             case Review(StepSpecification next) -> {
                 procedures.goOnAt(procedure.id(), next.id());
-                yield tasks.open(procedure.id(), next);
+                yield tasks.open(
+                        procedure.id(),
+                        procedure.requester(),
+                        procedures.request(procedure.id()).requester().unit(),
+                        next);
             }
             case Requester(StepSpecification request) -> {
                 procedures.sendBack(procedure.id(), request.id());
@@ -209,10 +209,11 @@ class Decisions {
 
     // Only who took the open task decides it; once decided, whoever comes late is told who did
     private void mustHave(Task task, Outcome outcome, Person person) {
-        if (task.isOpen() && !person.id().equals(task.takenBy())) {
+        UUID me = PersonIds.of(person);
+        if (task.isOpen() && !me.equals(task.takenBy())) {
             throw new NotAllowedException();
         }
-        if (!tasks.decide(task.id(), outcome.code(), person.id())) {
+        if (!tasks.decide(task.id(), outcome.code(), me)) {
             throw alreadyDecided(task);
         }
     }
@@ -232,15 +233,16 @@ class Decisions {
     }
 
     private Undone undo(Task task, Person person) {
-        String decision = task.decision();
+        String decision = task.outcome();
+        UUID me = PersonIds.of(person);
         AuditLog.Entry decided = Optional.ofNullable(decision)
                 .flatMap(taken -> auditLog.last(taken, task.id()))
-                .filter(entry -> person.id().equals(entry.actor()))
+                .filter(entry -> me.equals(entry.actor()))
                 .orElseThrow(NotAllowedException::new);
         Procedure procedure = procedures.find(task.procedure()).orElseThrow();
         WorkflowSpecification specification = workflows.of(procedure);
         StepSpecification step = Workflows.step(specification, task.step());
-        if (!takeBack(task, decided)) {
+        if (!takeBack(task, decided, me)) {
             throw new NoLongerUndoableException(Workflows.destination(specification, step.id(), decision)
                     .map(destination -> nameOf(destination, step))
                     .orElse(step.name()));
@@ -251,15 +253,17 @@ class Decisions {
         procedures.goOnAt(procedure.id(), step.id());
         Map<String, Object> details = at(step, person);
         details.put(DECISION, decision);
-        auditLog.append(person.id(), procedure.id(), UNDONE, "task", task.id(), details);
+        auditLog.append(me, AuditLog.REVIEWER, procedure.id(), UNDONE, task.id(), details);
         return new Undone(task.id(), procedure.reference(), step.name(), decision);
     }
 
     // Only the task this decision opened, and only while still open: once someone acted on it, or the
     // request went back and on again, the decision stays. With no task, the procedure is taken back.
-    private boolean takeBack(Task task, AuditLog.Entry decided) {
+    private boolean takeBack(Task task, AuditLog.Entry decided, UUID by) {
         Object nextTask = decided.details().get(NEXT_TASK);
-        return nextTask == null ? procedures.takeBack(task.id()) : tasks.withdraw(UUID.fromString(nextTask.toString()));
+        return nextTask == null
+                ? procedures.takeBack(task.id())
+                : tasks.withdraw(UUID.fromString(nextTask.toString()), by);
     }
 
     // Where the request was handled after the decision
@@ -271,14 +275,12 @@ class Decisions {
         };
     }
 
-    private StepSpecification mustBeCandidate(
-            Task task, Procedure procedure, WorkflowSpecification specification, Person person) {
-        StepSpecification step = Workflows.step(specification, task.step());
-        String requesterUnit = procedures.request(procedure.id()).requester().unit();
-        if (!candidates.canHandle(step.handledBy(), requesterUnit, person)) {
+    // Only the people the task was given to, when it was created
+    private StepSpecification mustBeCandidate(Task task, WorkflowSpecification specification, Person person) {
+        if (!tasks.isCandidate(task.id(), PersonIds.of(person))) {
             throw new NotAllowedException();
         }
-        return step;
+        return Workflows.step(specification, task.step());
     }
 
     private TakenByOtherException takenByOther(UUID task) {
@@ -291,7 +293,7 @@ class Decisions {
         // Read again: the task may have been open when this request started. An undone decision is no
         // longer the task's.
         return new AlreadyDecidedException(tasks.find(task.id())
-                .map(Task::decision)
+                .map(Task::outcome)
                 .flatMap(decision -> auditLog.last(decision, task.id()))
                 .or(() -> auditLog.latest(task.procedure(), UNDONE))
                 .map(AuditLog.Entry::who)

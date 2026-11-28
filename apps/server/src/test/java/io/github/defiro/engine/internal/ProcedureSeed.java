@@ -1,36 +1,44 @@
 package io.github.defiro.engine.internal;
 
 import io.github.defiro.spec.StepSpecification;
+import io.github.defiro.spec.WorkflowSpecification;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * TEST ONLY. Stands in for UC13 (Dinis), the request form: it keeps a submitted request the way the
- * Engine will, so the review stories (UC17, UC18, UC19) can run before UC13 exists. When UC13 does,
- * the acceptance tests submit through it and this class goes away.
- *
- * <p>The document keeps what {@link RequestData} says.
+ * TEST ONLY. Stands in for UC13 (Dinis), the request form: it starts and submits a request the way
+ * UC13's handoff (docs/uc13-engine-handoff.md, «A request, from start to submission») says the
+ * Engine will, so the review stories (UC17, UC18, UC19) can run before UC13's start and submit
+ * exist. When they do, the acceptance tests submit through them and this class goes away.
  */
 @Component
 public class ProcedureSeed {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
+    private final SpecificationVersions versions;
     private final Files files;
     private final Tasks tasks;
     private final Procedures procedures;
     private final AuditLog auditLog;
 
     ProcedureSeed(
-            JdbcClient jdbc, JsonMapper json, Files files, Tasks tasks, Procedures procedures, AuditLog auditLog) {
+            JdbcClient jdbc,
+            JsonMapper json,
+            SpecificationVersions versions,
+            Files files,
+            Tasks tasks,
+            Procedures procedures,
+            AuditLog auditLog) {
         this.jdbc = jdbc;
         this.json = json;
+        this.versions = versions;
         this.files = files;
         this.tasks = tasks;
         this.procedures = procedures;
@@ -38,65 +46,73 @@ public class ProcedureSeed {
     }
 
     /** The submitted request, and the task of the step it waits at. */
-    public record Submitted(UUID procedure, UUID document, UUID task) {}
+    public record Submitted(UUID procedure, UUID task) {}
 
     /**
-     * A request submitted on the given step, waiting at the step after it, in the inbox of that
-     * step's candidates. A request with the same reference from an earlier scenario is removed first.
+     * A request submitted on the given version of a workflow, waiting at the step after the
+     * request's, in the inbox of that step's candidates. A request with the same reference from an
+     * earlier scenario is removed first.
+     *
+     * @param requester who submits it, by their id in defiro
+     * @param as the requester as they are at the submission
+     * @param answers by the id of the form's question, as UC13 keeps them
      */
     @Transactional
     public Submitted submit(
             String reference,
             UUID draft,
             int version,
-            String requestStep,
             StepSpecification nextStep,
-            RequestData.Requester requester,
-            List<RequestData.Answer> answers) {
+            UUID requester,
+            RequestData.Requester as,
+            Map<String, Object> answers) {
         forget(reference);
-        Submitted submitted = new Submitted(UUID.randomUUID(), UUID.randomUUID(), null);
+        WorkflowSpecification specification = versions.version(draft, version).orElseThrow();
+        UUID procedure = UUID.randomUUID();
+        // Started: the procedure, its reference and its requester
         jdbc.sql("""
-                        insert into engine.procedure (id, reference, draft, version, requester_id, current_step_id, status)
-                        values (:id, :reference, :draft, :version, :requester, :step, 'in_progress')""")
-                .param("id", submitted.procedure())
-                .param("reference", reference)
+                        insert into engine.procedure (id, draft, version, specification, reference, current_step, requester)
+                        values (:id, :draft, :version, cast(:specification as jsonb), :reference, :step, :requester)""")
+                .param("id", procedure)
                 .param("draft", draft)
                 .param("version", version)
-                .param("requester", requester.id())
+                .param("specification", json.writeValueAsString(specification))
+                .param("reference", reference)
+                .param("step", Workflows.request(specification).id())
+                .param("requester", requester)
+                .update();
+        jdbc.sql("insert into engine.participant (procedure, person) values (:procedure, :person)")
+                .param("procedure", procedure)
+                .param("person", requester)
+                .update();
+        // Submitted: version 1 of the answers, and the procedure moves to the first review step
+        addVersion(procedure, 1, as, answers);
+        jdbc.sql("""
+                        update engine.procedure set state = :state, current_step = :step, submitted_at = now()
+                        where id = :id""")
+                .param("state", Procedures.IN_PROGRESS)
                 .param("step", nextStep.id())
+                .param("id", procedure)
                 .update();
-        jdbc.sql("""
-                        insert into engine.document (id, procedure_id, step_id, data, status)
-                        values (:id, :procedure, :step, cast(:data as jsonb), 'submitted')""")
-                .param("id", submitted.document())
-                .param("procedure", submitted.procedure())
-                .param("step", requestStep)
-                .param("data", json.writeValueAsString(new RequestData(requester, answers)))
-                .update();
-        jdbc.sql("""
-                        insert into engine.audit_log (actor_id, procedure_id, action, entity_type, entity_id, details)
-                        values (:actor, :procedure, 'submitted', 'document', :document, cast(:details as jsonb))""")
-                .param("actor", requester.id())
-                .param("procedure", submitted.procedure())
-                .param("document", submitted.document().toString())
-                .param(
-                        "details",
-                        json.writeValueAsString(Map.of("name", requester.name(), "jobTitle", requester.jobTitle())))
-                .update();
-        UUID task = tasks.open(submitted.procedure(), nextStep);
-        return new Submitted(submitted.procedure(), submitted.document(), task);
+        UUID task = tasks.open(procedure, requester, as.unit(), nextStep);
+        auditLog.append(requester, AuditLog.REQUESTER, procedure, "submitted", null, said(1, as));
+        return new Submitted(procedure, task);
     }
 
-    /** A file attached to the submitted request, as UC15 (Dinis) will do. */
+    /** A file attached to the request as it is now, as UC15 (Dinis) will do. */
     public UUID attach(Submitted request, String filename, byte[] content) {
-        return files.store(request.procedure(), request.document(), filename, content)
-                .id();
+        return attach(
+                request.procedure(), procedures.request(request.procedure()).version(), filename, content);
+    }
+
+    private UUID attach(UUID procedure, int version, String filename, byte[] content) {
+        return files.store(procedure, version, filename, content).id();
     }
 
     /**
      * Stands in for UC20 (Dinis): the requester corrects the request and resubmits it. The answers
-     * it replaces and the files it adds go in the audit log, as {@link Resubmission} says; the
-     * request goes back to its first review step (UC20 #6), with a new task.
+     * are its next version, which the files it adds come with; the request goes back to its first
+     * review step (UC20 #6), with a new task.
      *
      * @return the request, with the task of the step it now waits at, the version it became and the
      *     ids of the files it added
@@ -104,58 +120,57 @@ public class ProcedureSeed {
     @Transactional
     public Resubmitted resubmit(
             Submitted request,
-            RequestData.Requester requester,
-            List<RequestData.Answer> answers,
+            RequestData.Requester as,
+            Map<String, Object> answers,
             Map<String, byte[]> newFiles,
             StepSpecification firstReview) {
-        RequestData before = procedures.request(request.procedure());
-        // Version 1 is the submitted request; each resubmission makes the next.
-        int version = 2
-                + jdbc.sql("""
-                                select count(*) from engine.audit_log
-                                where procedure_id = :procedure and action = :action""")
-                        .param("procedure", request.procedure())
-                        .param("action", Resubmission.ACTION)
-                        .query(Integer.class)
-                        .single();
-        jdbc.sql("""
-                        update engine.document set data = cast(:data as jsonb), updated_at = now()
-                        where id = :id""")
-                .param("data", json.writeValueAsString(new RequestData(before.requester(), answers)))
-                .param("id", request.document())
-                .update();
+        UUID requester = procedures.find(request.procedure()).orElseThrow().requester();
+        int version = procedures.request(request.procedure()).version() + 1;
+        addVersion(request.procedure(), version, as, answers);
         List<UUID> added = newFiles.entrySet().stream()
-                .map(file -> attach(request, file.getKey(), file.getValue()))
+                .map(file -> attach(request.procedure(), version, file.getKey(), file.getValue()))
                 .toList();
-        tasks.openOf(request.procedure()).forEach(open -> tasks.withdraw(open.id()));
+        tasks.openOf(request.procedure()).forEach(open -> tasks.withdraw(open.id(), requester));
         // A returned request goes on again (UC18)
         procedures.goOnAt(request.procedure(), firstReview.id());
-        UUID task = tasks.open(request.procedure(), firstReview);
-        Map<String, Object> details = json.convertValue(
-                new Resubmission(version, before.answers(), added), new TypeReference<Map<String, Object>>() {});
-        details.put("name", requester.name());
-        details.put("jobTitle", requester.jobTitle());
+        UUID task = tasks.open(request.procedure(), requester, as.unit(), firstReview);
         auditLog.append(
-                requester.id(), request.procedure(), Resubmission.ACTION, "document", request.document(), details);
-        return new Resubmitted(new Submitted(request.procedure(), request.document(), task), version, added);
+                requester, AuditLog.REQUESTER, request.procedure(), History.RESUBMITTED, null, said(version, as));
+        return new Resubmitted(new Submitted(request.procedure(), task), version, added);
     }
 
     public record Resubmitted(Submitted request, int version, List<UUID> newFiles) {}
 
-    private void forget(String reference) {
+    private void addVersion(UUID procedure, int version, RequestData.Requester as, Map<String, Object> answers) {
         jdbc.sql("""
-                        delete from engine.file_content where storage_key in (
-                            select f.storage_key from engine.file f
-                            join engine.procedure p on p.id = f.procedure_id
-                            where p.reference = :reference)""").param("reference", reference).update();
-        for (String table : List.of("file", "audit_log", "task", "document")) {
-            jdbc.sql("delete from engine." + table
-                            + " where procedure_id in (select id from engine.procedure where reference = :reference)")
-                    .param("reference", reference)
-                    .update();
-        }
-        jdbc.sql("delete from engine.procedure where reference = :reference")
-                .param("reference", reference)
+                        insert into engine.request_data (procedure, version, answers, requester)
+                        values (:procedure, :version, cast(:answers as jsonb), cast(:requester as jsonb))""")
+                .param("procedure", procedure)
+                .param("version", version)
+                .param("answers", json.writeValueAsString(answers))
+                .param("requester", json.writeValueAsString(as))
                 .update();
+    }
+
+    // The version, and who submitted it as they were then
+    private static Map<String, Object> said(int version, RequestData.Requester as) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("version", version);
+        details.put("name", as.name());
+        details.put("jobTitle", as.jobTitle());
+        return details;
+    }
+
+    // The history and the submitted data only ever grow (UC13): no row of them can be deleted. A
+    // TRUNCATE is no deletion of rows, so it starts afresh with every procedure, which only the
+    // tests ever do.
+    private void forget(String reference) {
+        boolean known = jdbc.sql("select exists (select 1 from engine.procedure where reference = :reference)")
+                .param("reference", reference)
+                .query(Boolean.class)
+                .single();
+        if (known) {
+            jdbc.sql("truncate engine.procedure, engine.file_content cascade").update();
+        }
     }
 }

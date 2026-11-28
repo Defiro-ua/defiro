@@ -1,6 +1,7 @@
 package io.github.defiro.engine.internal;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -9,13 +10,26 @@ import java.util.Map;
  */
 final class History {
 
+    /** The requester corrected the request and sent it again: a new version of its data (UC20). */
+    static final String RESUBMITTED = "resubmitted";
+
     private History() {}
 
     /** An entry, with the reviewer's message when it returned or rejected the request, or null. */
     record Line(OffsetDateTime at, String text, String message) {}
 
-    static Line of(AuditLog.Entry entry) {
-        return new Line(entry.at(), text(entry), (String) entry.details().get(Decisions.MESSAGE));
+    /**
+     * The lines of an entry: one, and a second for a decision that took the request to a step to be
+     * reviewed («Passou ao passo …»).
+     */
+    static List<Line> of(AuditLog.Entry entry) {
+        Line line = new Line(entry.at(), text(entry), (String) entry.details().get(Decisions.MESSAGE));
+        Object next = entry.details().get(Decisions.NEXT_STEP);
+        if (next == null) {
+            return List.of(line);
+        }
+        String moved = "Passou ao passo «" + next + "», com " + entry.details().get(Decisions.HANDLED_BY);
+        return List.of(line, new Line(entry.at(), moved, null));
     }
 
     // «One reason; another», as in the prototype
@@ -46,7 +60,7 @@ final class History {
         String who = entry.who();
         return switch (entry.action()) {
             case "submitted" -> who + ", submeteu o pedido";
-            case Resubmission.ACTION -> who + ", corrigiu e reenviou o pedido (versão " + details.get("version") + ")";
+            case RESUBMITTED -> who + ", corrigiu e reenviou o pedido (versão " + details.get("version") + ")";
             case "approved" -> who + ", aprovou o passo «" + details.get("step") + "»" + withNotes(details);
             case "returned" -> who + ", devolveu para correção: " + reasons(details) + withNotes(details);
             case "rejected" -> who + ", rejeitou o pedido: " + reasons(details) + withNotes(details);
@@ -54,7 +68,6 @@ final class History {
             case Decisions.RELEASED -> who + ", libertou a tarefa «" + details.get("step") + "»";
             case Decisions.UNDONE ->
                 who + ", desfez " + undone(details.get(Decisions.DECISION)) + " do passo «" + details.get("step") + "»";
-            case Decisions.MOVED -> "Passou ao passo «" + details.get("step") + "», com " + details.get("handledBy");
             default -> who + ", " + entry.action();
         };
     }

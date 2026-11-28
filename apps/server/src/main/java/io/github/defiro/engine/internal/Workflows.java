@@ -5,7 +5,6 @@ import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.Optional;
-import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
@@ -14,12 +13,6 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class Workflows {
-
-    private final SpecificationVersions versions;
-
-    Workflows(SpecificationVersions versions) {
-        this.versions = versions;
-    }
 
     /** Where an outcome takes the request. */
     sealed interface Destination {}
@@ -33,12 +26,14 @@ class Workflows {
     /** The procedure ends. */
     record End() implements Destination {}
 
+    /** The procedure's own copy of the specification it started on. */
     WorkflowSpecification of(Procedure procedure) {
-        return version(procedure.draft(), procedure.version());
+        return procedure.specification();
     }
 
-    WorkflowSpecification version(UUID draft, int version) {
-        return versions.version(draft, version).orElseThrow();
+    /** The step of the request: the first of the path. */
+    static StepSpecification request(WorkflowSpecification specification) {
+        return specification.steps().getFirst();
     }
 
     static StepSpecification step(WorkflowSpecification specification, String id) {
@@ -63,6 +58,6 @@ class Workflows {
         }
         StepSpecification to = step(specification, transition.to());
         // The path starts with the request
-        return to.id().equals(specification.steps().getFirst().id()) ? new Requester(to) : new Review(to);
+        return to.id().equals(request(specification).id()) ? new Requester(to) : new Review(to);
     }
 }
