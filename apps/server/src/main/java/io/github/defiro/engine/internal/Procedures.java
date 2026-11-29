@@ -20,13 +20,13 @@ import tools.jackson.databind.json.JsonMapper;
 class Procedures {
 
     /**
-     * The newest version of a procedure's data: the request as it is now. The %s is the
-     * procedure's id; the aliases are the query's own, so it can be a subquery.
+     * The requester of the procedure {@code p} as the request is now, in its newest version of the
+     * data: a subquery, with aliases of its own, for queries that join engine.procedure as p.
      */
-    static final String CURRENT_DATA = """
-            select current_data.requester from engine.request_data current_data
-            where current_data.procedure = %s
-            order by current_data.version desc limit 1""";
+    static final String CURRENT_REQUESTER_OF_P = """
+            (select current_data.requester from engine.request_data current_data
+             where current_data.procedure = p.id
+             order by current_data.version desc limit 1)""";
 
     private static final TypeReference<Map<String, Object>> ANSWERS = new TypeReference<>() {};
 

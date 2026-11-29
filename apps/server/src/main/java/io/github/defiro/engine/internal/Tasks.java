@@ -170,7 +170,7 @@ class Tasks {
 
     /** The open tasks of a procedure. */
     List<OpenTask> openOf(UUID procedure) {
-        return jdbc.sql(OPEN.formatted("and t.procedure = :procedure"))
+        return jdbc.sql(OPEN_OF_PROCEDURE)
                 .param("procedure", procedure)
                 .query(Tasks::openTask)
                 .list();
@@ -178,8 +178,7 @@ class Tasks {
 
     /** The open tasks this person may act on, the oldest first: their inbox. */
     List<OpenTask> openFor(UUID person) {
-        return jdbc.sql(OPEN.formatted("""
-                        and exists (select 1 from engine.task_candidate c where c.task = t.id and c.person = :person)"""))
+        return jdbc.sql(OPEN_FOR_PERSON)
                 .param("person", person)
                 .query(Tasks::openTask)
                 .list();
@@ -193,16 +192,25 @@ class Tasks {
     }
 
     // The step's name is in the procedure's own copy of the specification; the requester's, in the
-    // request as it is now.
+    // request as it is now. Only constants, joined when compiled: no query is built at run time.
     private static final String OPEN = """
             select t.id, t.procedure, p.reference, t.taken_by,
                    (select s ->> 'name' from jsonb_array_elements(p.specification -> 'steps') s
                     where s ->> 'id' = t.step) as step_name,
-                   (%s) ->> 'name' as requester_name
+                   """ + Procedures.CURRENT_REQUESTER_OF_P + """
+             ->> 'name' as requester_name
             from engine.task t
             join engine.procedure p on p.id = t.procedure
-            where t.completed_at is null %%s
-            order by t.created_at""".formatted(Procedures.CURRENT_DATA.formatted("p.id"));
+            where t.completed_at is null
+            """;
+
+    private static final String OPEN_OF_PROCEDURE = OPEN + """
+            and t.procedure = :procedure
+            order by t.created_at""";
+
+    private static final String OPEN_FOR_PERSON = OPEN + """
+            and exists (select 1 from engine.task_candidate c where c.task = t.id and c.person = :person)
+            order by t.created_at""";
 
     private static OpenTask openTask(ResultSet row, int n) throws SQLException {
         return new OpenTask(
