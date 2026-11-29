@@ -38,14 +38,19 @@ Funcionalidade: Validar e fechar um procedimento
       | Transporte           | Transportes públicos            |
       | NIF                  | 234 567 418                     |
       | IBAN                 | PT50 0035 0000 1234 5678 9015 4 |
-    E com os ficheiros "bilhete_comboio.pdf" e "fatura_hotel.pdf"
+    # As despesas são de UC15 (por construir): UC22 define o que precisa delas (ver o desenho).
+    E com as despesas
+      | tipo       | descrição       | data       | valor   | comprovativo        |
+      | Comboio    | Aveiro – Lisboa | 08/11/2026 | 24,10 € | bilhete_comboio.pdf |
+      | Alojamento | 1 noite         | 08/11/2026 | 68,00 € | fatura_hotel.pdf    |
+    E com o certificado de presença "certificado_presenca.pdf"
     E o pedido foi aprovado por Rui Matos e Carla Dias e está em «Validação final»
 
   Regra: O ecrã de validação final lista as verificações automáticas
     # As verificações são as do protótipo. Correm no servidor (o plugin de validação final); o ecrã
     #   só as mostra. As datas comparam-se ao dia: o início do certificado com o dia da partida e o
     #   fim com o dia do regresso.
-    # Comprovativos: os ficheiros da versão mais recente do pedido, sem o certificado de presença.
+    # Comprovativos: os das despesas da versão mais recente do pedido; o certificado não conta.
 
     Cenário: Com as datas a coincidir, todas as verificações passam
       Dado que Ana Ferreira corrigiu "Regresso" para "09/11/2026 19:10", na versão 2 do pedido
@@ -62,7 +67,7 @@ Funcionalidade: Validar e fechar um procedimento
       E diz "O certificado indica 08/11/2026 a 09/11/2026 e a deslocação foi de 08/11/2026 a 10/11/2026."
 
     Cenário: Um pedido sem comprovativos falha a verificação
-      Dado que o pedido "AC-2026-0147" não tem ficheiros
+      Dado que o pedido "AC-2026-0147" não tem despesas
       Quando Joana Pires abre o pedido "AC-2026-0147"
       Então a verificação "Não há comprovativos." falha
 
@@ -138,7 +143,8 @@ Funcionalidade: Validar e fechar um procedimento
   Regra: Fechar gera o documento final, a ordem de reembolso, e arquiva o procedimento
     # O PDF é gerado uma vez, ao fechar, com o papel timbrado da CMA, e guardado. Nunca é gerado de novo.
     # Fechar é tudo ou nada: ou o procedimento fica fechado e com o seu documento, ou nada muda.
-    # Os montantes: 47,65 € por dia de deslocação (o valor do protótipo).
+    # Os montantes: 47,65 € por dia de deslocação (o valor do protótipo), contados pelas datas da
+    #   deslocação, mesmo quando as datas do certificado foram aceites como estão.
 
     Cenário: Fechar guarda a ordem de reembolso
       Dado que Ana Ferreira corrigiu "Regresso" para "09/11/2026 19:10", na versão 2 do pedido
@@ -153,6 +159,8 @@ Funcionalidade: Validar e fechar um procedimento
         | Deslocação                  | Lisboa · Formação                                        |
         | Período                     | 08/11/2026 07:30 a 09/11/2026 19:10                      |
         | Ajudas de custo · 2 dias    | 95,30 €                                                  |
+        | Despesas com fatura         | 92,10 €                                                  |
+        | Total a reembolsar          | 187,40 €                                                 |
         | Validado por                | Joana Pires (Técnica de Recursos Humanos) a 22/11/2026   |
 
     Cenário: Um procedimento fechado sai da caixa de tarefas e não pode ser decidido de novo
@@ -160,6 +168,11 @@ Funcionalidade: Validar e fechar um procedimento
       Quando Segundo RH valida e fecha o pedido "AC-2026-0147", confirmando as datas
       Então é-lhe dito «Este pedido já foi tratado por Joana Pires, Técnica de Recursos Humanos.»
       E o pedido "AC-2026-0147" já não está na caixa de tarefas de Joana Pires nem de Segundo RH
+
+    Cenário: Com as datas aceites como estão, pagam-se os dias da deslocação
+      Quando Joana Pires valida e fecha o pedido "AC-2026-0147", confirmando as datas
+      Então o documento mostra "Ajudas de custo · 3 dias" como "142,95 €"
+      E mostra "Total a reembolsar" como "235,05 €"
 
     Cenário: Fechar não se desfaz
       Dado que Joana Pires validou e fechou o pedido "AC-2026-0147", confirmando as datas

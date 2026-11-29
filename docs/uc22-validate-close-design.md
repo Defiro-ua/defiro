@@ -100,8 +100,9 @@ validator opens it (`StepView.checks`), and run again inside the closing:
   return's day. With any of the four dates missing, the date check is not shown.
 - The field ids are the prototype's (`partida`, `regresso`, `certIni`, `certFim`) until UC04 settles them,
   as `certificateDates.ts` does.
-- **What counts as a receipt** (my call): the files of the request's newest version, except the
-  certificate of attendance. Until UC15 gives files a kind, every file of the newest version counts.
+- **What counts as a receipt:** the receipts of the expense rows of the request's newest version. The
+  certificate of attendance does not count. A request with no expenses fails the check, as in the
+  prototype, but this doesn't block closing.
 - **Field ids** (my call): the test glue maps «Datas do certificado» to one field today (`cert`); it is split
   into `certIni` and `certFim`, or the date check would never show.
 - Only the date check asks for a confirmation (UC22 #3). A failed receipts check is shown red but does
@@ -156,11 +157,31 @@ AC-2026-0147», file `ordem_reembolso_<reference>.pdf`. The lines, as in the pro
 | NIF, IBAN | from the answers, through the Engine (protected fields) |
 | Deslocação | destino · motivo |
 | Período | departure to return, dd/mm/aaaa hh:mm |
-| Ajudas de custo · N dias | N × 47,65 € (the prototype's daily amount) |
+| Ajudas de custo · N dias | N × 47,65 € (the prototype's daily amount); N counts the trip's days, both ends included |
+| Despesas com fatura | the sum of the expense amounts |
+| Total a reembolsar | allowance + expenses |
 | Validado por | closer's name (job title) a dd/mm/aaaa |
 
 Note: «Documento gerado pela defiro quando o procedimento foi fechado. O pagamento é feito por
 transferência para o IBAN indicado.»
+
+**Days paid when the dates conflict** (my call, as in the prototype): the trip's dates, even when the
+certificate's were accepted «como estão». A validator who doesn't accept them returns the request.
+
+### What UC22 needs from UC15 (benny, 2026-11-29)
+
+UC15 (Dinis) isn't started, so UC22 defines what it needs and UC15 builds to it. In the newest version's
+`answers`, by field id:
+
+| Field | Shape | Used for |
+|---|---|---|
+| `despesas` | list of `{ tipo, desc, data, valor, comprovativo }`: `data` an ISO date, `valor` a decimal in euros as a string (`"24.10"`, never a float), `comprovativo` the id of an `engine.file` of this version | the receipts check, «Despesas com fatura», the total |
+| `certificado` | the id of an `engine.file`, apart from the expenses | not counted as a receipt |
+| `certIni`, `certFim` | ISO dates | the date check |
+| `partida`, `regresso` | ISO date and time | the date check, «Período», the days |
+
+And from the File store: `delete(key)`, for the sweep of PDFs left by a failed closing. Until UC15, the
+test seed writes these answers and `TemporaryFileStore` implements `delete`.
 
 ### The notice and the history
 
