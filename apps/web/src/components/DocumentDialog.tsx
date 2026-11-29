@@ -91,7 +91,7 @@ export function DocumentDialog({ reference, onClose, onSaved }: Props) {
   }
 
   return (
-    <dialog ref={ref} onClose={closed} aria-labelledby="doc-titulo" className="w-[680px] font-sans">
+    <dialog ref={ref} onClose={closed} aria-labelledby="doc-titulo" className="w-[min(1280px,calc(100vw-48px))] max-w-none font-sans">
       {shown && (
         <div className="box-border flex max-h-[calc(100vh-48px)] flex-col gap-4.5 overflow-auto rounded-menu border border-edge bg-bg px-7 pb-7 text-ink">
           <div className="sticky top-0 z-2 -mx-7 flex flex-wrap items-center gap-2.5 border-b border-line bg-bg px-7 pt-4 pb-3.5">
@@ -141,7 +141,9 @@ export function DocumentDialog({ reference, onClose, onSaved }: Props) {
               {documentFailed.texto}
             </p>
           )}
-          {pdf && pdf !== 'failed' && <iframe title={pdf.filename} src={pdf.url} className="h-[80vh] w-full shrink-0 rounded-md border border-line-strong" />}
+          {pdf && pdf !== 'failed' && (
+            <iframe title={pdf.filename} src={pdf.url} className="h-[calc(100vh-210px)] min-h-[480px] w-full shrink-0 rounded-md border border-line-strong" />
+          )}
         </div>
       )}
     </dialog>
