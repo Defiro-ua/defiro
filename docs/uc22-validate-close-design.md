@@ -92,6 +92,14 @@ button reads «Aprovar», and «Desfazer» can undo that closing (`procedures.ta
   `Decisions.undo` refuses a closing explicitly, with «Um procedimento fechado não pode ser reaberto.»
   (my wording), instead of relying on not finding an `approved` entry. UC17's «Desfazer» stays as it is
   for every other decision, including a reject at the final step.
+- **A confirmation before closing** (benny, 2026-11-29), since closing can't be undone. «Validar e fechar»
+  opens a small dialog: «Validar e fechar o procedimento?», «AC-2026-0122 fica fechado e é gerada a ordem
+  de reembolso. Um procedimento fechado não pode ser reaberto.» (wording is my proposal), with «Cancelar»
+  and «Validar e fechar». Focus starts on «Cancelar», the choice that changes nothing; Escape cancels;
+  cancelling returns focus to «Validar e fechar». With conflicting dates, the dates checkbox comes first:
+  unchecked, the error shows and the dialog doesn't open. The dialog is only the screen's: the server's
+  rules don't change, and the button is disabled while the closing runs. This replaces the prototype's
+  closing in one click; UC17's «2 clicks, no confirmation» stays for approving.
 - Once closed, the decision before it can't be undone either: UC17 already refuses, because the task it
   opened is no longer open («Já não é possível desfazer: o pedido já foi tratado no passo «Validação final».»).
 - This settles UC23's open «undoing a closing» question: the document is written once and never replaced

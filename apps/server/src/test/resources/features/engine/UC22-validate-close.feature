@@ -151,6 +151,35 @@ Funcionalidade: Validar e fechar um procedimento
       Então vê o erro «Para fechar, confirme as datas ou devolva o pedido.» junto à confirmação
       E a confirmação fica em foco
 
+  @browser
+  Regra: Como fechar não se desfaz, «Validar e fechar» pede uma confirmação antes de fechar
+    # benny, 2026-11-29: o protótipo fechava logo; como fechar é definitivo, pede-se mais uma confirmação.
+    # O texto é proposta. O foco começa em «Cancelar», a escolha que não muda nada. A confirmação é só
+    #   do ecrã: o servidor fecha quando lhe pedem, com as mesmas regras.
+    # Com datas que não coincidem, primeiro a caixa «Verifiquei o certificado…»; só depois a confirmação.
+
+    Cenário: «Validar e fechar» pede confirmação, a dizer que não se desfaz
+      Quando Joana Pires escolhe «Validar e fechar» no pedido "AC-2026-0122"
+      Então vê a confirmação «Validar e fechar o procedimento?»
+      E lê "AC-2026-0122 fica fechado e é gerada a ordem de reembolso. Um procedimento fechado não pode ser reaberto."
+      E tem «Cancelar» e «Validar e fechar», com o foco em «Cancelar»
+
+    Cenário: «Cancelar» não fecha
+      Dado que Joana Pires escolheu «Validar e fechar» no pedido "AC-2026-0122"
+      Quando escolhe «Cancelar»
+      Então volta ao pedido "AC-2026-0122", em «Validar e fechar»
+      E o pedido continua em «Validação final», com Joana Pires, sem documento
+
+    Cenário: Confirmar fecha o procedimento
+      Dado que Joana Pires escolheu «Validar e fechar» no pedido "AC-2026-0122"
+      Quando confirma com «Validar e fechar»
+      Então volta à caixa de tarefas com o aviso «Procedimento fechado»
+
+    Cenário: Sem a caixa das datas, a confirmação não aparece
+      Quando Joana Pires escolhe «Validar e fechar» no pedido "AC-2026-0119" sem confirmar as datas
+      Então não vê a confirmação «Validar e fechar o procedimento?»
+      E vê o erro «Para fechar, confirme as datas ou devolva o pedido.» junto à caixa das datas
+
   Regra: Quem valida no fim também pode devolver ou rejeitar o pedido (UC18)
     # As regras de devolver e rejeitar são as de UC18; aqui só se mostra que estão neste passo.
 
@@ -251,7 +280,7 @@ Funcionalidade: Validar e fechar um procedimento
 
     @browser
     Cenário: O aviso de fecho oferece «Ver documento» e não «Desfazer»
-      Quando Joana Pires escolhe «Validar e fechar» no pedido "AC-2026-0122"
+      Quando Joana Pires escolhe «Validar e fechar» no pedido "AC-2026-0122" e confirma
       Então volta à caixa de tarefas com o aviso «Procedimento fechado»
       E o aviso diz "AC-2026-0122: foi gerado o documento final. Pedro Sousa (Técnico Superior) já o pode transferir."
       E o aviso oferece «Ver documento» e não oferece «Desfazer»
