@@ -73,8 +73,11 @@ class SecurityConfiguration {
                         PathPatternRequestMatcher.pathPattern("/api/**")));
     }
 
+    // Not HttpOnly, on purpose (SonarQube java:S3330): the web app reads the token from this cookie and
+    // sends it back in the X-XSRF-TOKEN header. The token is not a credential: another site can't read
+    // it, and the session cookie stays HttpOnly.
     private static CookieCsrfTokenRepository csrfCookie() {
-        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse(); // NOSONAR java:S3330
         repository.setCookieCustomizer(cookie -> cookie.sameSite("Lax"));
         return repository;
     }
