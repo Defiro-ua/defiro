@@ -232,7 +232,8 @@ class ReturnAndRejectIT {
 
         assertThatThrownBy(() -> decisions.undo(task, rui))
                 .isInstanceOf(NoLongerUndoableException.class)
-                .hasMessage("Já não é possível desfazer: o pedido já foi tratado no passo «Pedido».");
+                .hasMessage(
+                        "Já não é possível desfazer: o pedido já foi tratado no passo «Pedido». Comunique o caso a um superior.");
         assertThat(asAna().status()).isEqualTo("returned");
     }
 

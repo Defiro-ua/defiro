@@ -33,8 +33,9 @@ public class ReviewSteps {
     private Response response;
     private String openedFile;
     private String reference;
-    // Who took the task last, whom «he releases» and «he sees» mean
+    // Who took a task last, and which: whom «he releases» and «he sees» mean, and the task of the notes
     private String taker;
+    private UUID taken;
     private Instant actedFrom;
     private Instant actedTo;
     // The scenario's first decision, which «his approval» and «his decision» mean.
@@ -76,6 +77,11 @@ public class ReviewSteps {
         assertThat(response.statusCode()).as(person + " approves").isEqualTo(200);
     }
 
+    @When("{person} approves it at {string}")
+    public void approvesItAt(String person, String step) {
+        approve(person, reference, step);
+    }
+
     @Given("{person} approved it at {string}")
     public void approvedItAt(String person, String step) {
         approve(person, reference, step);
@@ -96,6 +102,12 @@ public class ReviewSteps {
         access.answered(response);
     }
 
+    @Given("{person} undid his approval/decision")
+    public void undidHisDecision(String person) {
+        undoesHisDecision(person);
+        assertThat(response.statusCode()).as(person + " undoes").isEqualTo(200);
+    }
+
     @Then("the request is back at {string}, in the inbox of {person}")
     public void theRequestIsBackAt(String step, String person) {
         assertThat(response.statusCode()).as("the decision is undone").isEqualTo(200);
@@ -110,8 +122,25 @@ public class ReviewSteps {
     @When("{person} takes the request {string} from his/her inbox")
     public void takesTheRequest(String person, String reference) {
         this.reference = reference;
+        take(person, requests.waitingAt());
+    }
+
+    // The request reached that step with the scenario's approvals
+    @When("{person} takes it at {string}")
+    public void takesItAt(String person, String step) {
+        take(person, step);
+    }
+
+    @Given("{person} took it at {string}")
+    public void tookItAt(String person, String step) {
+        take(person, step);
+        assertThat(response.statusCode()).as(person + " takes the task").isEqualTo(200);
+    }
+
+    private void take(String person, String step) {
         taker = person;
-        response = people.of(person).request().post(TASKS + taskOf(requests.waitingAt()) + "/take");
+        taken = taskOf(step);
+        response = people.of(person).request().post(TASKS + taken + "/take");
         access.answered(response);
     }
 
@@ -321,6 +350,11 @@ public class ReviewSteps {
     /** The task the request waits at, as the Background left it. */
     UUID waitingTask() {
         return taskOf(requests.waitingAt());
+    }
+
+    /** The task taken last, whose notes the scenario writes, or the one the request waits at. */
+    UUID notesTask() {
+        return taken != null ? taken : waitingTask();
     }
 
     /** Who took the task last. */

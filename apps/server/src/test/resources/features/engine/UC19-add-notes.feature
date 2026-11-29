@@ -137,7 +137,8 @@ Feature: Add notes to a document
       Then he is asked «Apagar a nota sobre «Regresso»? Ana Ferreira deixa de a ver se devolver o pedido.», with «Apagar a nota» and «Cancelar»
 
   Rule: Until the reviewer decides, their notes are theirs alone
-    # Decision with Pedro (2026-11-22). Releasing the task discards them.
+    # Decision with Pedro (2026-11-22). Releasing the task discards them, and so does undoing the
+    # approval that opened it.
 
     Background:
       Given Rui Matos left the note "Indicou 10/11/2026; o certificado de presença diz 09/11/2026." on "Regresso"
@@ -149,6 +150,17 @@ Feature: Add notes to a document
     Scenario: Releasing the task discards them
       When he releases the task
       Then "Regresso" has no note of his
+
+    Scenario: The next reviewer starts afresh after the approval before was undone
+      # Decision with Pedro (2026-11-29), as in UC17: undoing withdraws the next task, with its notes.
+      # The text of Carla's note is the mockup's other note, only as an example.
+      Given Rui Matos approved the request "AC-2026-0147"
+      And Carla Dias took it at "Verificação financeira"
+      And Carla Dias left the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
+      And Rui Matos undid his approval
+      When Rui Matos approves the request "AC-2026-0147"
+      And Carla Dias takes it at "Verificação financeira"
+      Then "Início do certificado" has no note of hers
 
   Rule: Approving sends the notes on to the next reviewer
     # Decision with Pedro (2026-11-22), as in the prototype. «Desfazer» gives them back to the

@@ -167,7 +167,8 @@ Feature: Reject a document
 
   Rule: The notice reads «Pedido devolvido para correção» or «Pedido rejeitado», with «Desfazer»
     # As in UC17: a return can be undone until the requester resubmits, a rejection while nobody has
-    # acted after it. The task goes back to who decided, with their notes as draft.
+    # acted after it. The task goes back to who decided, with their notes as draft. Meanwhile, the
+    # requester of an undone return waits (Pedro, 2026-11-29).
 
     Scenario Outline: Undoing gives the request back to who decided it
       Given Rui Matos <decided> the request "AC-2026-0147" for "<reason>" with the message "<message>"
@@ -185,7 +186,14 @@ Feature: Reject a document
       Given Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente" with the message "Corrija a data de regresso e junte o certificado, por favor."
       And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10" and attached "certificado_presenca.pdf", resubmitting the request "AC-2026-0147" as version 2
       When he undoes his decision
-      Then he is told «Já não é possível desfazer: o pedido já foi tratado no passo «Pedido».»
+      Then he is told «Já não é possível desfazer: o pedido já foi tratado no passo «Pedido». Comunique o caso a um superior.»
+
+    Scenario: The requester waits while the return is undone
+      # Ana's correction screen is UC20 (Dinis); the Engine already refuses her resubmission.
+      Given Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente" with the message "Corrija a data de regresso e junte o certificado, por favor."
+      And Rui Matos undid his decision
+      When Ana Ferreira corrects "Regresso" to "09/11/2026 19:10" and resubmits the request "AC-2026-0147"
+      Then the Engine refuses it, telling her «Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.»
 
     Scenario: Only the reviewer who decided can undo
       Given Rui Matos rejected the request "AC-2026-0147" for "Fora do prazo legal" with the message "Mensagem de rejeição"

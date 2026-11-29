@@ -83,7 +83,7 @@ public class NoteSteps {
         assertThat(response.statusCode()).isEqualTo(422);
     }
 
-    @Then("{string} has no note of his")
+    @Then("{string} has no note of his/hers")
     public void hasNoNoteOfHis(String label) {
         assertThat(myNotes(reviewer()))
                 .extracting(note -> note.get("field"))
@@ -154,9 +154,9 @@ public class NoteSteps {
         access.answered(response);
     }
 
-    // The notes of the task the request waits at
+    // The notes of the task taken last, or of the one the request waits at
     private String notes() {
-        return "/api/engine/tasks/" + review.waitingTask() + "/notes/";
+        return "/api/engine/tasks/" + review.notesTask() + "/notes/";
     }
 
     // Who the notes are of: who wrote last, or who took the task

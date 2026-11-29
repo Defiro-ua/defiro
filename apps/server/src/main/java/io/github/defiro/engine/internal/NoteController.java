@@ -45,6 +45,12 @@ class NoteController {
                 : ResponseEntity.notFound().build();
     }
 
+    /** 409: the step before is being changed, with the text the reviewer is shown. */
+    @ExceptionHandler
+    ProblemDetail waiting(WaitException waiting) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, waiting.getMessage());
+    }
+
     /** 422: empty, too long, or on no field of the request. The web app shows its own texts. */
     @ExceptionHandler
     ProblemDetail invalid(InvalidNoteException invalid) {

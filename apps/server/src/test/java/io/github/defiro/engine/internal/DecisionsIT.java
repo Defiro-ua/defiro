@@ -40,6 +40,9 @@ class DecisionsIT {
     ProcedureSeed seed;
 
     @Autowired
+    NoteEditor noteEditor;
+
+    @Autowired
     Deployment deployment;
 
     @Autowired
@@ -56,6 +59,8 @@ class DecisionsIT {
         List<Account> people = new ArrayList<>();
         REVIEWERS.forEach(name -> people.add(new Account(name, UNIT, "Técnica da Divisão Financeira", null, null)));
         people.add(new Account("Rui Matos", UNIT, "Chefe de Divisão", null, null));
+        // The requester, in another unit: never a candidate
+        people.add(new Account("Ana Ferreira", ANA.unit(), ANA.jobTitle(), null, null));
         FakeEntraId.instance().directory(people);
     }
 
@@ -131,7 +136,32 @@ class DecisionsIT {
     }
 
     @Test
-    void whenTheTaskWentAwayWithAnUndoneApprovalTheLateReviewerIsToldWhoUndidIt() {
+    void whileTheApprovalBeforeIsUndoneTheNextReviewerWaits() {
+        StepSpecification second = step("Verificação financeira", "final-validation");
+        ProcedureSeed.Submitted submitted =
+                submit(step("Pedido", "submission"), step("Validação da chefia", "review"), second);
+        Person rui = FakeEntraId.instance().account("Rui Matos").person();
+        UUID next = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
+        Person carla = person("carla");
+        decisions.take(next, carla);
+        // Undoing does not wait for Carla, who took the next task but did not decide it (Pedro, 2026-11-29)
+        assertThat(decisions.undo(submitted.task(), rui)).isPresent();
+
+        String wait = "Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.";
+        assertThatThrownBy(() -> decisions.approve(next, carla))
+                .isInstanceOf(WaitException.class)
+                .hasMessage(wait);
+        assertThatThrownBy(() -> decisions.take(next, carla)).hasMessage(wait);
+        assertThatThrownBy(() -> decisions.release(next, carla)).hasMessage(wait);
+        assertThatThrownBy(() -> noteEditor.delete(next, "regresso", carla)).hasMessage(wait);
+        // Only the candidates of the withdrawn task learn who is changing the step before
+        assertThatThrownBy(() -> decisions.release(
+                        next, FakeEntraId.instance().account("Ana Ferreira").person()))
+                .isInstanceOf(NotAllowedException.class);
+    }
+
+    @Test
+    void onceTheStepBeforeIsDecidedAgainTheLateReviewerIsToldWhoDidIt() {
         StepSpecification second = step("Verificação financeira", "final-validation");
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação da chefia", "review"), second);
@@ -139,7 +169,9 @@ class DecisionsIT {
         UUID next = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
         // Carla had found the task just before the undo withdrew it
         decisions.undo(submitted.task(), rui);
+        UUID again = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
 
+        assertThat(again).as("a new task for the next step").isNotEqualTo(next);
         assertThatThrownBy(() -> decisions.approve(next, person("carla")))
                 .isInstanceOf(AlreadyDecidedException.class)
                 .hasMessage("Este pedido já foi tratado por Rui Matos, Chefe de Divisão.");

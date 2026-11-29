@@ -25,12 +25,14 @@ class NoteEditor {
     private final Procedures procedures;
     private final Files files;
     private final Notes notes;
+    private final Waits waits;
 
-    NoteEditor(Tasks tasks, Procedures procedures, Files files, Notes notes) {
+    NoteEditor(Tasks tasks, Procedures procedures, Files files, Notes notes, Waits waits) {
         this.tasks = tasks;
         this.procedures = procedures;
         this.files = files;
         this.notes = notes;
+        this.waits = waits;
     }
 
     /** Writes the note, new or changed, or gives empty if there is no such task. */
@@ -46,7 +48,7 @@ class NoteEditor {
             }
             Note note = new Note(field, label(found, field), written);
             if (!notes.put(task, person, field, written)) {
-                throw new NotAllowedException();
+                throw notAllowed(found, person);
             }
             return note;
         });
@@ -60,9 +62,16 @@ class NoteEditor {
             return false;
         }
         if (!found.get().isOpen() || !PersonIds.of(person).equals(found.get().takenBy())) {
-            throw new NotAllowedException();
+            throw notAllowed(found.get(), person);
         }
         return notes.delete(task, person, field);
+    }
+
+    // The person does not have the task: if the step before is being changed, who is changing it
+    private RuntimeException notAllowed(Tasks.Task task, Person person) {
+        return waits.before(task, PersonIds.of(person))
+                .<RuntimeException>map(WaitException::new)
+                .orElseGet(NotAllowedException::new);
     }
 
     // The field's label as the request shows it: an answer's, or a file's name

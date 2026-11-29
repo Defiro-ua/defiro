@@ -116,6 +116,13 @@ public class ReviewScreenSteps {
         page.waitForURL("**/pedidos/**");
     }
 
+    // As after a reload of the request she had open
+    @When("{person} opens the request {string} in her browser")
+    public void opensTheRequestInHerBrowser(String person, String reference) {
+        browser.signIn(person);
+        page.navigate("/pedidos/" + reference);
+    }
+
     @Then("her screen shows «{}», with no decision")
     public void herScreenShows(String text) {
         assertThat(page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Estado")))

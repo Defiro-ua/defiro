@@ -210,8 +210,11 @@ Feature: Approve a document
       Then her screen shows «Em revisão por Rui Matos, Chefe de Divisão.», with no decision
 
   Rule: The notice «Pedido aprovado» appears with «Desfazer», which reverses the decision, and stays until it is closed
-    # Decision with Pedro: an approval can be undone while nobody has acted on the next step.
-    # After that the server refuses. Undoing is logged; nothing is erased from the history.
+    # Decision with Pedro (2026-11-22, 2026-11-29): an approval can be undone until the next step is
+    # decided, even if one of its candidates took it. The next step's task is withdrawn, with any notes
+    # on it, and its candidates wait until the reviewer decides again: an approval then opens a new
+    # task. Once the next step was decided, the server refuses, and the case is solved outside Defiro,
+    # with a superior. Undoing is logged; nothing is erased from the history.
 
     Scenario: Undoing before the next step is acted on
       Given Rui Matos approved the request "AC-2026-0147"
@@ -220,11 +223,33 @@ Feature: Approve a document
       And the request is in the inbox of Segunda Chefia, marked «Em revisão por Rui Matos, Chefe de Divisão»
       And it is no longer in the inbox of Carla Dias
 
-    Scenario: Undoing is refused once the next step was acted on
+    Scenario: Undoing while the next step is taken, not decided
+      Given Rui Matos approved the request "AC-2026-0147"
+      And Carla Dias took it at "Verificação financeira"
+      When Rui Matos undoes his approval
+      Then the request is back at "Validação da chefia", in the inbox of Rui Matos
+      And it is no longer in the inbox of Carla Dias
+
+    Scenario: The next step's reviewer waits while the approval is undone
+      Given Rui Matos approved the request "AC-2026-0147"
+      And Carla Dias took it at "Verificação financeira"
+      And Rui Matos undid his approval
+      When Carla Dias approves it at "Verificação financeira"
+      Then she is told «Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.»
+
+    @browser
+    Scenario: Reopening the request while the approval is undone
+      Given Rui Matos approved the request "AC-2026-0147"
+      And Carla Dias took it at "Verificação financeira"
+      And Rui Matos undid his approval
+      When Carla Dias opens the request "AC-2026-0147" in her browser
+      Then her screen shows «Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.», with no decision
+
+    Scenario: Undoing is refused once the next step was decided
       Given Rui Matos approved the request "AC-2026-0147"
       And Carla Dias approved it at "Verificação financeira"
       When Rui Matos undoes his approval
-      Then he is told «Já não é possível desfazer: o pedido já foi tratado no passo «Verificação financeira».»
+      Then he is told «Já não é possível desfazer: o pedido já foi tratado no passo «Verificação financeira». Comunique o caso a um superior.»
       And the request is still at "Validação final"
 
     Scenario: Only the reviewer who approved can undo

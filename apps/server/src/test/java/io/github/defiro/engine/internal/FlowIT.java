@@ -102,8 +102,8 @@ class FlowIT {
         assertThat(decisions.undo(task, rui).orElseThrow().step()).isEqualTo("Verificação financeira");
         assertThat(asAna().currentStep()).isEqualTo(financeira.id());
         assertThatThrownBy(() -> decisions.take(next, segunda))
-                .as("the task it had opened is no longer open")
-                .isInstanceOf(AlreadyDecidedException.class);
+                .as("the task it had opened is no longer open: Segunda waits while Rui changes his step")
+                .isInstanceOf(WaitException.class);
     }
 
     @Test
@@ -120,7 +120,8 @@ class FlowIT {
 
         assertThatThrownBy(() -> decisions.undo(task, rui))
                 .isInstanceOf(NoLongerUndoableException.class)
-                .hasMessage("Já não é possível desfazer: o pedido já foi tratado no passo «Validação da chefia».");
+                .hasMessage(
+                        "Já não é possível desfazer: o pedido já foi tratado no passo «Validação da chefia». Comunique o caso a um superior.");
     }
 
     @Test

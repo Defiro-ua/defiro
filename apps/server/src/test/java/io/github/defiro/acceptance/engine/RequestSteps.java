@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.cucumber.datatable.DataTable;
 import io.cucumber.java.en.Given;
+import io.cucumber.java.en.Then;
+import io.cucumber.java.en.When;
 import io.github.defiro.FakeEntraId;
 import io.github.defiro.FakeEntraId.Account;
 import io.github.defiro.engine.deployment.Deployment;
@@ -79,6 +81,8 @@ public class RequestSteps {
     private String requester;
     private String reference;
     private String waitingAt;
+    // Why the Engine refused the last resubmission, or null
+    private String refusal;
     private Map<String, Object> answers;
     private StepSpecification firstReview;
 
@@ -152,6 +156,29 @@ public class RequestSteps {
         waitingAt = firstReview.name();
         fileIds.put(filename, resubmitted.newFiles().getFirst());
         attached.put(filename, content);
+    }
+
+    /**
+     * As UC20 will: the stand-in resubmits the request, or the Engine refuses it with the text the
+     * requester is shown.
+     */
+    @When("{person} corrects {string} to {string} and resubmits the request {string}")
+    public void correctsAndResubmits(String person, String field, String answer, String reference) {
+        Map<String, Object> corrected = new HashMap<>(answers);
+        corrected.put(field(field), stored(field, answer));
+        try {
+            request = seed.resubmit(request, requesterOf(entraId.account(person)), corrected, Map.of(), firstReview)
+                    .request();
+            answers.putAll(corrected);
+            refusal = null;
+        } catch (RuntimeException refused) {
+            refusal = refused.getMessage();
+        }
+    }
+
+    @Then("the Engine refuses it, telling her «{}»")
+    public void theEngineRefusesIt(String text) {
+        assertThat(refusal).as("the Engine's refusal").isEqualTo(text);
     }
 
     @Given("{person} corrected {string} to {string} and attached {string}, resubmitting it as version {int}")

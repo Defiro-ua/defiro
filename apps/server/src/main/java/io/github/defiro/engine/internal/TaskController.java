@@ -73,7 +73,12 @@ class TaskController {
     }
 
     /** 409, with the text the reviewer is shown. */
-    @ExceptionHandler({AlreadyDecidedException.class, NoLongerUndoableException.class, TakenByOtherException.class})
+    @ExceptionHandler({
+        AlreadyDecidedException.class,
+        NoLongerUndoableException.class,
+        TakenByOtherException.class,
+        WaitException.class
+    })
     ProblemDetail tooLate(RuntimeException late) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, late.getMessage());
     }

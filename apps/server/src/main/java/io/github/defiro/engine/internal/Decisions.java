@@ -30,6 +30,9 @@ class Decisions {
     static final String TAKEN = "taken";
     static final String RELEASED = "released";
     static final String NEXT_TASK = "nextTask";
+    /** The task an undoing withdrew: its candidates wait while the step before is decided again. */
+    static final String WITHDREW = "withdrew";
+
     static final String NEXT_STEP = "nextStep";
     static final String HANDLED_BY = "handledBy";
     static final String NOTES = "notes";
@@ -42,13 +45,15 @@ class Decisions {
     private final Workflows workflows;
     private final AuditLog auditLog;
     private final Notes notes;
+    private final Waits waits;
 
-    Decisions(Tasks tasks, Procedures procedures, Workflows workflows, AuditLog auditLog, Notes notes) {
+    Decisions(Tasks tasks, Procedures procedures, Workflows workflows, AuditLog auditLog, Notes notes, Waits waits) {
         this.tasks = tasks;
         this.procedures = procedures;
         this.workflows = workflows;
         this.auditLog = auditLog;
         this.notes = notes;
+        this.waits = waits;
     }
 
     /** The task a candidate took, and the request it belongs to. */
@@ -64,7 +69,7 @@ class Decisions {
             Procedure procedure = procedures.find(task.procedure()).orElseThrow();
             StepSpecification step = mustBeCandidate(task, workflows.of(procedure), person);
             if (!task.isOpen()) {
-                throw alreadyDecided(task);
+                throw alreadyDecided(task, person);
             }
             UUID me = PersonIds.of(person);
             if (tasks.take(task.id(), me)) {
@@ -82,7 +87,9 @@ class Decisions {
         return tasks.find(id).map(task -> {
             UUID me = PersonIds.of(person);
             if (!tasks.release(task.id(), me)) {
-                throw new NotAllowedException();
+                throw waits.before(task, me)
+                        .<RuntimeException>map(WaitException::new)
+                        .orElseGet(NotAllowedException::new);
             }
             // Notes never sent are discarded: whoever takes it next starts afresh (UC19)
             notes.discard(task.id());
@@ -214,7 +221,7 @@ class Decisions {
             throw new NotAllowedException();
         }
         if (!tasks.decide(task.id(), outcome.code(), me)) {
-            throw alreadyDecided(task);
+            throw alreadyDecided(task, person);
         }
     }
 
@@ -222,10 +229,12 @@ class Decisions {
     record Undone(UUID task, String reference, String step, String decision) {}
 
     /**
-     * Undoes a decision, while nobody has acted after it (Pedro, 2026-11-22): the decided task opens
-     * again, and the request goes back to it. If the decision opened a task, that task goes away; if it
-     * sent the request back, until the requester resubmits. Only the reviewer who decided may undo, and
-     * the history keeps both the decision and its undoing.
+     * Undoes a decision, while nobody has decided after it (Pedro, 2026-11-22 and 2026-11-29): the
+     * decided task opens again, and the request goes back to it. If the decision opened a task, that
+     * task is withdrawn, even if one of its candidates took it, and the notes on it go: its candidates
+     * wait (see Waits), and start afresh once the step is decided again. If it sent the request back,
+     * until the requester resubmits. Only the reviewer who decided may undo, and the history keeps
+     * both the decision and its undoing.
      */
     @Transactional
     Optional<Undone> undo(UUID id, Person person) {
@@ -253,6 +262,11 @@ class Decisions {
         procedures.goOnAt(procedure.id(), step.id());
         Map<String, Object> details = at(step, person);
         details.put(DECISION, decision);
+        Object withdrawn = decided.details().get(NEXT_TASK);
+        if (withdrawn != null) {
+            notes.discard(UUID.fromString(withdrawn.toString()));
+            details.put(WITHDREW, withdrawn.toString());
+        }
         auditLog.append(me, AuditLog.REVIEWER, procedure.id(), UNDONE, task.id(), details);
         return new Undone(task.id(), procedure.reference(), step.name(), decision);
     }
@@ -288,12 +302,16 @@ class Decisions {
     }
 
     // Who acted first: who decided the task, or, when its task was withdrawn meanwhile, who undid
-    // the approval that had opened it.
-    private AlreadyDecidedException alreadyDecided(Task task) {
+    // the approval that had opened it, and who is changing it now, if they still are.
+    private RuntimeException alreadyDecided(Task task, Person person) {
         // Read again: the task may have been open when this request started. An undone decision is no
         // longer the task's.
-        return new AlreadyDecidedException(tasks.find(task.id())
-                .map(Task::outcome)
+        Task now = tasks.find(task.id()).orElse(task);
+        Optional<String> changing = waits.before(now, PersonIds.of(person));
+        if (changing.isPresent()) {
+            return new WaitException(changing.get());
+        }
+        return new AlreadyDecidedException(Optional.ofNullable(now.outcome())
                 .flatMap(decision -> auditLog.last(decision, task.id()))
                 .or(() -> auditLog.latest(task.procedure(), UNDONE))
                 .map(AuditLog.Entry::who)

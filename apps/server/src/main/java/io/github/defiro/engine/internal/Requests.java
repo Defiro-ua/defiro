@@ -34,6 +34,7 @@ class Requests {
     private final JdbcClient jdbc;
     private final Decisions decisions;
     private final Notes notes;
+    private final Waits waits;
 
     Requests(
             Procedures procedures,
@@ -43,7 +44,8 @@ class Requests {
             AuditLog auditLog,
             JdbcClient jdbc,
             Decisions decisions,
-            Notes notes) {
+            Notes notes,
+            Waits waits) {
         this.procedures = procedures;
         this.workflows = workflows;
         this.tasks = tasks;
@@ -52,6 +54,7 @@ class Requests {
         this.jdbc = jdbc;
         this.decisions = decisions;
         this.notes = notes;
+        this.waits = waits;
     }
 
     /** A step of the path, with the reasons its reviewer may return or reject the request for. */
@@ -85,8 +88,9 @@ class Requests {
 
     /**
      * The request as this person sees it. The task is the one they may decide now, as a candidate
-     * of the current step, or null. The decision is there while the request is returned or rejected,
-     * and mine says whether this person made the request.
+     * of the current step, or null. Waiting is who is changing the step before, while its decision is
+     * undone and this person was a candidate after it, or null. The decision is there while the request
+     * is returned or rejected, and mine says whether this person made the request.
      */
     record Request(
             String reference,
@@ -101,6 +105,7 @@ class Requests {
             List<History.Line> history,
             UUID task,
             String reviewer,
+            String waiting,
             List<Notes.Note> notes,
             List<Notes.NoteFrom> notesFrom,
             Decision decision,
@@ -152,6 +157,7 @@ class Requests {
                             .toList(),
                     task,
                     reviewer,
+                    waits.before(procedure.id(), me).orElse(null),
                     // Their own notes, while they have the task; nobody else sees them (UC19)
                     task == null ? List.of() : notes.draftOf(task),
                     candidateOf

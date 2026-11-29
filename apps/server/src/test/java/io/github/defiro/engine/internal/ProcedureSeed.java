@@ -27,6 +27,7 @@ public class ProcedureSeed {
     private final Tasks tasks;
     private final Procedures procedures;
     private final AuditLog auditLog;
+    private final Waits waits;
 
     ProcedureSeed(
             JdbcClient jdbc,
@@ -35,7 +36,8 @@ public class ProcedureSeed {
             Files files,
             Tasks tasks,
             Procedures procedures,
-            AuditLog auditLog) {
+            AuditLog auditLog,
+            Waits waits) {
         this.jdbc = jdbc;
         this.json = json;
         this.versions = versions;
@@ -43,6 +45,7 @@ public class ProcedureSeed {
         this.tasks = tasks;
         this.procedures = procedures;
         this.auditLog = auditLog;
+        this.waits = waits;
     }
 
     /** The submitted request, and the task of the step it waits at. */
@@ -112,7 +115,8 @@ public class ProcedureSeed {
     /**
      * Stands in for UC20 (Dinis): the requester corrects the request and resubmits it. The answers
      * are its next version, which the files it adds come with; the request goes back to its first
-     * review step (UC20 #6), with a new task.
+     * review step (UC20 #6), with a new task. While the reviewer who returned it is changing their
+     * undone return, it is refused, as UC20's resubmission must (see Waits).
      *
      * @return the request, with the task of the step it now waits at, the version it became and the
      *     ids of the files it added
@@ -124,6 +128,9 @@ public class ProcedureSeed {
             Map<String, Object> answers,
             Map<String, byte[]> newFiles,
             StepSpecification firstReview) {
+        waits.forRequester(request.procedure()).ifPresent(who -> {
+            throw new WaitException(who);
+        });
         UUID requester = procedures.find(request.procedure()).orElseThrow().requester();
         int version = procedures.request(request.procedure()).version() + 1;
         addVersion(request.procedure(), version, as, answers);
