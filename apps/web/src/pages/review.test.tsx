@@ -34,7 +34,7 @@ const rui: Profile = {
 const request: ReviewRequest = {
   reference: 'AC-2026-0147',
   workflow: 'Ajudas de custo',
-  status: 'in_progress',
+  status: 'in-progress',
   currentStep: 's2',
   path: [
     { id: 's1', name: 'Pedido', handledBy: 'Todos os trabalhadores', returnReasons: [], rejectReasons: [] },
