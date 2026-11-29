@@ -72,21 +72,24 @@ type Props = {
 
 /**
  * Returning and rejecting (UC18), as in the prototype: two buttons, each opening its own list of
- * reasons and the message. Both are always there: rejecting is always possible (Pedro, 2026-11-23).
+ * reasons and the message. Each is there only where the workflow offers it: a transition, and
+ * reasons of the step for it (Pedro, 2026-11-29).
  */
 export function EndMenus({ reasons, outcomes, ...common }: Props) {
   const [open, setOpen] = useState<EndOutcome | null>(null)
-  return kinds.map((kind) => (
-    <EndMenu
-      key={kind.outcome}
-      kind={kind}
-      reasons={reasons[kind.outcome]}
-      destination={outcomes[kind.outcome]}
-      open={open === kind.outcome}
-      onToggle={() => setOpen((now) => (now === kind.outcome ? null : kind.outcome))}
-      {...common}
-    />
-  ))
+  return kinds
+    .filter((kind) => outcomes[kind.outcome])
+    .map((kind) => (
+      <EndMenu
+        key={kind.outcome}
+        kind={kind}
+        reasons={reasons[kind.outcome]}
+        destination={outcomes[kind.outcome]}
+        open={open === kind.outcome}
+        onToggle={() => setOpen((now) => (now === kind.outcome ? null : kind.outcome))}
+        {...common}
+      />
+    ))
 }
 
 type MenuProps = {

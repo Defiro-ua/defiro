@@ -840,6 +840,15 @@ describe('where each decision takes the request, as the workflow says', () => {
   const at = 'Segue para o passo «Validação da chefia», com Chefias da unidade do requerente.'
   const atFinanceira = (outcomes: ReviewRequest['outcomes']) => ({ found: true as const, request: { ...request, currentStep: 's3', outcomes } })
 
+  it('offers only the decisions the workflow has for the step', async () => {
+    const { rejected: _none, ...noRejection } = request.outcomes
+    vi.mocked(api.openRequest).mockResolvedValue(atFinanceira(noRejection))
+    openAt('/pedidos/AC-2026-0147')
+
+    expect(await screen.findByRole('button', { name: 'Devolver para correção', expanded: false })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Rejeitar o pedido' })).not.toBeInTheDocument()
+  })
+
   it('an approval goes where its transition says, not to the next step of the path', async () => {
     vi.mocked(api.openRequest).mockResolvedValue(atFinanceira({ ...request.outcomes, approved: elsewhere }))
     openAt('/pedidos/AC-2026-0147')
