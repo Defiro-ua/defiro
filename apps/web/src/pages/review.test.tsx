@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/engine'
 import type { ReviewRequest } from '../api/engine'
 import type { Profile } from '../api/session'
@@ -11,6 +11,7 @@ import { RequestPage } from './RequestPage'
 vi.mock('../api/engine', async (original) => ({
   ...(await original<typeof import('../api/engine')>()),
   listInbox: vi.fn(),
+  listMyRequests: vi.fn(),
   openRequest: vi.fn(),
   approve: vi.fn(),
   take: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('../api/engine', async (original) => ({
   undoDecision: vi.fn(),
   sendBack: vi.fn(),
   reject: vi.fn(),
+  fetchDocument: vi.fn(),
 }))
 
 // The mockup's people and request AC-2026-0147
@@ -120,6 +122,19 @@ function openAt(pathname: string, state?: unknown) {
   )
 }
 
+// jsdom has neither a modal <dialog> nor blob URLs
+beforeEach(() => {
+  vi.mocked(api.listMyRequests).mockResolvedValue([])
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '')
+  }
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open')
+    this.dispatchEvent(new Event('close'))
+  }
+  URL.createObjectURL = vi.fn(() => 'blob:http://localhost/0147')
+  URL.revokeObjectURL = vi.fn()
+})
 afterEach(() => vi.resetAllMocks())
 
 describe('the inbox (until UC27)', () => {
@@ -450,6 +465,92 @@ describe('«Rever pedido» (UC17)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Caixa de tarefas' })).toBeInTheDocument()
     expect(await screen.findByText('Pedido aprovado')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
+  })
+
+  it('lastApprovalShowsClosedNotice: approving the last step opens the inbox with the closing notice and «Ver documento»', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
+    vi.mocked(api.approve).mockResolvedValue({ done: true, result: { ...approved, nextStep: null, handledBy: null, nextTask: null } })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.fetchDocument).mockResolvedValue({ blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }), filename: 'ordem_reembolso_AC-2026-0147.pdf' })
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Aprovar' }))
+
+    expect(await screen.findByText('Procedimento fechado')).toBeInTheDocument()
+    expect(screen.getByText(/AC-2026-0147: foi gerado o documento final\. Ana Ferreira \(Técnica Superior\) já o pode transferir\./)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ver documento' }))
+
+    expect(api.fetchDocument).toHaveBeenCalledWith('AC-2026-0147')
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+
+  const closing = { notice: { titulo: 'Procedimento fechado' }, undo: { task: 't1', reference: 'AC-2026-0147' }, document: 'AC-2026-0147' }
+
+  it('«PDF guardado» never carries «Desfazer»: saving the closing PDF leaves no undo of the approval', async () => {
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.fetchDocument).mockResolvedValue({ blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }), filename: 'ordem_reembolso_AC-2026-0147.pdf' })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    openAt('/caixa-de-tarefas', closing)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver documento' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Transferir PDF/ }))
+
+    expect(screen.getAllByText('PDF guardado').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
+  })
+
+  it('with no PDF viewer, «Ver documento» downloads at once and leaves no «Desfazer»', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { value: false, configurable: true })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.fetchDocument).mockResolvedValue({ blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }), filename: 'ordem_reembolso_AC-2026-0147.pdf' })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      openAt('/caixa-de-tarefas', closing)
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Ver documento' }))
+
+      expect(await screen.findByText('PDF guardado')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
+    } finally {
+      Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true })
+    }
+  })
+
+  it('a refused undo of the closing replaces the notice, and «Ver documento» goes with it', async () => {
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.undoDecision).mockResolvedValue({ done: false, reason: 'Já não é possível desfazer.' })
+    openAt('/caixa-de-tarefas', closing)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+
+    expect(await screen.findByText('Já não é possível desfazer.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ver documento' })).not.toBeInTheDocument()
+  })
+
+  it('a failed undo of the closing does not keep «Ver documento» either', async () => {
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.undoDecision).mockRejectedValue(new Error('POST answered 500'))
+    openAt('/caixa-de-tarefas', closing)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+
+    expect(await screen.findByText('Não foi possível desfazer')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ver documento' })).not.toBeInTheDocument()
+  })
+
+  it('after undoing the closing, the procedure is open again and offers no document', async () => {
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.undoDecision).mockResolvedValue({
+      done: true,
+      result: { task: 't1', reference: 'AC-2026-0147', step: 'Validação final', decision: 'approved' },
+    })
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
+    openAt('/caixa-de-tarefas', closing)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+
+    expect(await screen.findByText('Aprovação desfeita')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ver documento' })).not.toBeInTheDocument()
   })
 
   it('when someone approved first, goes back to the inbox saying who, with no «Desfazer»', async () => {

@@ -2,6 +2,7 @@ package io.github.defiro.engine.internal;
 
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,7 @@ public class ProcedureSeed {
     private final Procedures procedures;
     private final AuditLog auditLog;
     private final Waits waits;
+    private final GeneratedDocuments generatedDocuments;
 
     ProcedureSeed(
             JdbcClient jdbc,
@@ -37,7 +39,8 @@ public class ProcedureSeed {
             Tasks tasks,
             Procedures procedures,
             AuditLog auditLog,
-            Waits waits) {
+            Waits waits,
+            GeneratedDocuments generatedDocuments) {
         this.jdbc = jdbc;
         this.json = json;
         this.versions = versions;
@@ -46,6 +49,7 @@ public class ProcedureSeed {
         this.procedures = procedures;
         this.auditLog = auditLog;
         this.waits = waits;
+        this.generatedDocuments = generatedDocuments;
     }
 
     /** The submitted request, and the task of the step it waits at. */
@@ -147,6 +151,24 @@ public class ProcedureSeed {
     }
 
     public record Resubmitted(Submitted request, int version, List<UUID> newFiles) {}
+
+    /**
+     * The closed procedure was closed at this time, not now. Its history only ever grows (UC13), so
+     * the approval that closed it keeps the time it was made.
+     */
+    @Transactional
+    public void closedAt(String reference, OffsetDateTime at) {
+        jdbc.sql("update engine.procedure set closed_at = :at where reference = :reference and state = :closed")
+                .param("at", at)
+                .param("reference", reference)
+                .param("closed", Procedures.CLOSED)
+                .update();
+    }
+
+    /** Stands in for UC22: the final document generated when the procedure was closed. */
+    public void generated(String reference, String filename, String mediaType, byte[] content) {
+        generatedDocuments.store(procedures.find(reference).orElseThrow().id(), filename, mediaType, content);
+    }
 
     private void addVersion(UUID procedure, int version, RequestData.Requester as, Map<String, Object> answers) {
         jdbc.sql("""

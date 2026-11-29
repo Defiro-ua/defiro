@@ -3,6 +3,7 @@ package io.github.defiro.engine.internal;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -63,6 +64,46 @@ class Procedures {
                 .param("reference", reference)
                 .query(this::procedure)
                 .optional();
+    }
+
+    /**
+     * A request of this requester, as «Os meus pedidos» lists it. The names are the procedure's own
+     * copy of the specification's, the status is its state, and the current step is null once it
+     * is closed.
+     */
+    record Mine(
+            String reference,
+            String workflow,
+            String status,
+            String currentStep,
+            OffsetDateTime closedAt,
+            boolean hasDocument) {}
+
+    /** The requester's procedures, the newest first: one query, reading the names off each one's specification. */
+    List<Mine> of(UUID requester) {
+        return jdbc.sql("""
+                        select p.reference,
+                               p.specification ->> 'name' as workflow,
+                               p.state,
+                               case when p.state <> 'closed' then
+                                   (select s ->> 'name' from jsonb_array_elements(p.specification -> 'steps') s
+                                    where s ->> 'id' = p.current_step)
+                               end as current_step,
+                               p.closed_at,
+                               (p.state = 'closed' and g.procedure is not null) as has_document
+                        from engine.procedure p
+                        left join engine.generated_document g on g.procedure = p.id
+                        where p.requester = :requester
+                        order by p.started_at desc, p.id""")
+                .param("requester", requester)
+                .query((row, n) -> new Mine(
+                        row.getString("reference"),
+                        row.getString("workflow"),
+                        row.getString("state"),
+                        row.getString("current_step"),
+                        row.getObject("closed_at", OffsetDateTime.class),
+                        row.getBoolean("has_document")))
+                .list();
     }
 
     Optional<Procedure> find(UUID id) {

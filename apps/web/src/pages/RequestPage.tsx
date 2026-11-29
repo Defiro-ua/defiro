@@ -24,7 +24,7 @@ import { ProcedureProgress } from '../components/ProcedureProgress'
 import { cx } from '../lib/cx'
 import { useFocusOnArrival } from '../lib/useFocusOnArrival'
 import { useProfile } from '../lib/useProfile'
-import { dateTime, decidedNotice, failedNotice, refusedNotice, releasedNotice, releaseFailed, type ReviewState } from '../review/notices'
+import { closedNotice, dateTime, decidedNotice, failedNotice, refusedNotice, releasedNotice, releaseFailed, type ReviewState } from '../review/notices'
 import { goesTo } from '../review/destination'
 import { EndMenus, type EndOutcome, type Why } from '../review/EndMenus'
 import { FieldNotes } from '../review/FieldNotes'
@@ -129,13 +129,20 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
     }
   }
 
+  // Approving the last step closes the procedure: «Ver documento» opens its document from the inbox,
+  // and the notice names the requester as «Nome (Cargo)»
+  const closed = (decision: string, to: Decided) => decision === 'approved' && to.nextStep === null
+  const requester = r.requester.jobTitle ? `${r.requester.name} (${r.requester.jobTitle})` : r.requester.name
+
   // Decides, and goes to the inbox with the notice and «Desfazer». If someone acted first, with who.
   async function decide(decision: string, task: string, deciding: Promise<Outcome<Decided>>, reasons?: string[]) {
     setBusy(true)
     try {
       const outcome = await deciding
       const state: ReviewState = outcome.done
-        ? { notice: decidedNotice(decision, r.reference, r.outcomes[decision], r.requester, reasons), undo: { task, reference: r.reference } }
+        ? closed(decision, outcome.result)
+          ? { notice: closedNotice(r.reference, requester), undo: { task, reference: r.reference }, document: r.reference }
+          : { notice: decidedNotice(decision, r.reference, r.outcomes[decision], r.requester, reasons), undo: { task, reference: r.reference } }
         : { notice: refusedNotice(outcome.reason) }
       navigate(paths.inbox, { state })
     } catch {

@@ -54,6 +54,8 @@ public final class FakeEntraId {
     private final Map<String, Account> directory = new ConcurrentHashMap<>();
     private final Map<String, Grant> grants = new ConcurrentHashMap<>();
     private volatile String signingIn;
+    // Off in the tests; TryUc23 turns it on so that a person picks who signs in
+    private volatile boolean signInScreen;
 
     /**
      * A person in the organization's directory. {@code appRole} is null for people with none;
@@ -174,6 +176,15 @@ public final class FakeEntraId {
         signingIn = name;
     }
 
+    /**
+     * Shows a sign-in screen, as Entra ID does: it lists the directory, and the person picks who
+     * signs in. For trying the app by hand ({@code TryUc23}); the tests leave it off and use
+     * {@link #signInAs}.
+     */
+    public void showSignInScreen() {
+        signInScreen = true;
+    }
+
     private void discovery(HttpExchange exchange) throws IOException {
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("issuer", issuer());
@@ -194,6 +205,14 @@ public final class FakeEntraId {
 
     private void authorize(HttpExchange exchange) throws IOException {
         Map<String, String> query = form(exchange.getRequestURI().getRawQuery());
+        if (signInScreen) {
+            String picked = query.get("login_as");
+            if (picked == null || !directory.containsKey(picked)) {
+                signInPage(exchange);
+                return;
+            }
+            signingIn = picked;
+        }
         if (signingIn == null || !CLIENT_ID.equals(query.get("client_id"))) {
             json(exchange, 400, Map.of("error", "invalid_request"));
             return;
@@ -205,6 +224,43 @@ public final class FakeEntraId {
         exchange.getResponseHeaders().add("Location", location);
         exchange.sendResponseHeaders(302, -1);
         exchange.close();
+    }
+
+    // The directory as links, each the same authorization request with the person picked
+    private void signInPage(HttpExchange exchange) throws IOException {
+        String self = exchange.getRequestURI().getRawPath() + "?"
+                + exchange.getRequestURI().getRawQuery();
+        StringBuilder page = new StringBuilder("""
+                <!doctype html><html lang="pt"><meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>Entrar · Entra ID de teste</title>
+                <style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem}
+                a{display:block;padding:.75rem 1rem;margin:.5rem 0;border:1px solid #ccc;border-radius:.5rem;
+                color:inherit;text-decoration:none}a:hover,a:focus{border-color:#d9690f}small{color:#666}</style>
+                <h1>Entrar como</h1><p><small>Entra ID de teste: escolha a pessoa.</small></p>
+                """);
+        directory.values().stream()
+                .sorted(java.util.Comparator.comparing(Account::name))
+                .forEach(account -> page.append("<a href=\"")
+                        .append(html(self + "&login_as=" + URLEncoder.encode(account.name(), StandardCharsets.UTF_8)))
+                        .append("\">")
+                        .append(html(account.name()))
+                        .append("<br><small>")
+                        .append(html(account.jobTitle() + " · " + account.unit()))
+                        .append("</small></a>"));
+        byte[] bytes = page.toString().getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+        exchange.sendResponseHeaders(200, bytes.length);
+        try (var out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    private static String html(String text) {
+        return text.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 
     private void token(HttpExchange exchange) throws IOException {
