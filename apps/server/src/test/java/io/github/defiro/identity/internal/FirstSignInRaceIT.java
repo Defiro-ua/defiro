@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.IntFunction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -37,6 +38,9 @@ class FirstSignInRaceIT {
     SignIn signIn;
 
     @Autowired
+    AccessCache access;
+
+    @Autowired
     JdbcClient jdbc;
 
     @ParameterizedTest
@@ -44,7 +48,8 @@ class FirstSignInRaceIT {
     void firstSignInsAtOnceAreOnePerson(boolean emailVerified) throws Exception {
         new TestPeople(jdbc).clear();
 
-        assertThat(new HashSet<>(signInAtOnce(emailVerified))).hasSize(1);
+        assertThat(new HashSet<>(signInAtOnce(emailVerified, tab -> "idp-sub-ana")))
+                .hasSize(1);
         assertThat(count("identity.app_user")).isEqualTo(1);
         assertThat(count("identity.external_identity")).isEqualTo(1);
     }
@@ -55,12 +60,28 @@ class FirstSignInRaceIT {
         people.clear();
         String registered = people.register("Ana Ferreira", "ana@cm.test").toString();
 
-        assertThat(new HashSet<>(signInAtOnce(true))).containsExactly(registered);
+        assertThat(new HashSet<>(signInAtOnce(true, tab -> "idp-sub-ana"))).containsExactly(registered);
         assertThat(count("identity.external_identity")).isEqualTo(1);
     }
 
-    private List<String> signInAtOnce(boolean emailVerified) throws Exception {
-        OidcUser fromProvider = new DefaultOidcUser(
+    @Test
+    void twoAccountsWithTheSameVerifiedEmailAtOnceLinkTheRegisteredPersonToOneOfThem() throws Exception {
+        // Each tab is another account, all with the email of the person registered in advance: only
+        // one of them may become that person.
+        TestPeople people = new TestPeople(jdbc);
+        people.clear();
+        String registered = people.register("Ana Ferreira", "ana@cm.test").toString();
+
+        assertThat(signInAtOnce(true, tab -> "idp-sub-" + tab)).containsOnlyOnce(registered);
+        assertThat(jdbc.sql("select count(*) from identity.external_identity where cast(user_id as text) = :id")
+                        .param("id", registered)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
+    }
+
+    private List<String> signInAtOnce(boolean emailVerified, IntFunction<String> subjectOfTab) throws Exception {
+        IntFunction<OidcUser> fromProvider = tab -> new DefaultOidcUser(
                 AuthorityUtils.createAuthorityList("OIDC_USER"),
                 new OidcIdToken(
                         "id-token",
@@ -68,16 +89,17 @@ class FirstSignInRaceIT {
                         null,
                         Map.of(
                                 "iss", "https://idp.test",
-                                "sub", "idp-sub-ana",
+                                "sub", subjectOfTab.apply(tab),
                                 "name", "Ana Ferreira",
                                 "email", "ana@cm.test",
                                 "email_verified", emailVerified)));
-        DefiroOidcUserService service = new DefiroOidcUserService(signIn, request -> fromProvider);
         OidcUserRequest request = Mockito.mock(OidcUserRequest.class);
         CountDownLatch together = new CountDownLatch(1);
         try (ExecutorService tabs = Executors.newFixedThreadPool(TABS)) {
             List<Future<String>> signIns = new ArrayList<>();
             for (int tab = 0; tab < TABS; tab++) {
+                OidcUser user = fromProvider.apply(tab);
+                DefiroOidcUserService service = new DefiroOidcUserService(signIn, access, any -> user);
                 signIns.add(tabs.submit(() -> {
                     together.await();
                     return service.loadUser(request).getName();

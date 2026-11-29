@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.HashMap;
@@ -13,7 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
@@ -28,6 +31,7 @@ class DefiroOidcUserServiceTest {
     private static final OidcUserRequest REQUEST = mock(OidcUserRequest.class);
 
     private final SignIn signIn = mock(SignIn.class);
+    private final AccessCache access = mock(AccessCache.class);
 
     @Test
     void thePrincipalIsNamedAfterThePersonInDefiro() {
@@ -105,12 +109,42 @@ class DefiroOidcUserServiceTest {
     void losingTheRaceTwiceIsAFailure() {
         when(signIn.resolve(any())).thenThrow(new DuplicateKeyException("external_identity"));
 
-        assertThatThrownBy(() -> signedIn(user(Map.of()))).isInstanceOf(DuplicateKeyException.class);
+        // A failed sign-in, which sends the browser home with a notice, and not an error page
+        assertThatThrownBy(() -> signedIn(user(Map.of())))
+                .isInstanceOf(InternalAuthenticationServiceException.class)
+                .hasCauseInstanceOf(DuplicateKeyException.class);
         verify(signIn, times(2)).resolve(any());
     }
 
+    @Test
+    void aDatabaseThatIsDownIsAFailedSignIn() {
+        when(signIn.resolve(any())).thenThrow(new DataAccessResourceFailureException("connection refused"));
+
+        assertThatThrownBy(() -> signedIn(user(Map.of())))
+                .isInstanceOf(InternalAuthenticationServiceException.class)
+                .hasCauseInstanceOf(DataAccessResourceFailureException.class);
+    }
+
+    @Test
+    void signingInReadsTheirAccessAgain() {
+        // Made active again a moment ago, while the cache still had them as inactive
+        when(signIn.resolve(any())).thenReturn(ID);
+
+        signedIn(user(Map.of()));
+
+        verify(access).forget(ID);
+    }
+
+    @Test
+    void aRefusedSignInLeavesTheCacheAsItIs() {
+        when(signIn.resolve(any())).thenThrow(new InactiveAccountException());
+
+        assertThatThrownBy(() -> signedIn(user(Map.of()))).isInstanceOf(OAuth2AuthenticationException.class);
+        verifyNoInteractions(access);
+    }
+
     private OidcUser signedIn(OidcUser fromProvider) {
-        return new DefiroOidcUserService(signIn, request -> fromProvider).loadUser(REQUEST);
+        return new DefiroOidcUserService(signIn, access, request -> fromProvider).loadUser(REQUEST);
     }
 
     private static OidcUser user(Map<String, Object> claims) {

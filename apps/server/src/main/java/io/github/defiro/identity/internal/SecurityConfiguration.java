@@ -44,7 +44,7 @@ class SecurityConfiguration {
         if (registrations == null) {
             http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         } else {
-            signInInTheBrowser(http, registrations, signIn);
+            signInInTheBrowser(http, registrations, signIn, accessCache);
         }
         return http.build();
     }
@@ -60,8 +60,8 @@ class SecurityConfiguration {
     // it from the XSRF-TOKEN cookie and sends it back: in the X-XSRF-TOKEN header with fetch, and in
     // the _csrf field of the form that signs out, which the browser follows to the provider.
     private static void signInInTheBrowser(
-            HttpSecurity http, ClientRegistrationRepository registrations, SignIn signIn) {
-        DefiroOidcUserService people = new DefiroOidcUserService(signIn, new OidcUserService());
+            HttpSecurity http, ClientRegistrationRepository registrations, SignIn signIn, AccessCache accessCache) {
+        DefiroOidcUserService people = new DefiroOidcUserService(signIn, accessCache, new OidcUserService());
         http.oauth2Login(login -> login.userInfoEndpoint(userInfo -> userInfo.oidcUserService(people))
                         .successHandler(Landing.onInbox())
                         .failureHandler(Landing.onFailure()))

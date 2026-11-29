@@ -95,6 +95,22 @@ class SignInIT {
     }
 
     @Test
+    void anotherIssuerDoesNotTakeOverSomeoneAlreadyLinked() {
+        // Why a provider such as Entra ID goes behind Keycloak, and not in its place (README): with
+        // another issuer, someone who signed in before would be a new person, with no roles.
+        UUID registered = people.register("Ana F.", "ana@cm.test");
+        people.grant(registered, "WORKFLOW_MANAGER");
+        assertThat(signIn.resolve(ana("Ana Ferreira", "ana@cm.test", true))).isEqualTo(registered);
+
+        UUID other = signIn.resolve(
+                new IdpAccount("https://other.test", "idp-sub-ana", "Ana Ferreira", "ana@cm.test", true));
+
+        assertThat(other).isNotEqualTo(registered);
+        assertThat(rolesOf(other)).isEmpty();
+        assertThat(identitiesOf(registered)).isEqualTo(1);
+    }
+
+    @Test
     void theSameSubjectFromAnotherIssuerIsAnotherPerson() {
         UUID here = signIn.resolve(ana("Ana Ferreira", null, false));
 

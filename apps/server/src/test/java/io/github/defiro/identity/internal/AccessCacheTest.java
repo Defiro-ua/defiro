@@ -63,6 +63,16 @@ class AccessCacheTest {
         assertThat(cache.of(SOMEONE_ELSE).roles()).isEmpty();
     }
 
+    @Test
+    void aForgottenPersonIsReadAgainAtOnce() {
+        when(people.access(ID)).thenReturn(new Access(false, Set.of()), new Access(true, Set.of()));
+
+        assertThat(cache.of(ID).active()).isFalse();
+        cache.forget(ID);
+
+        assertThat(cache.of(ID).active()).isTrue();
+    }
+
     private void after(Duration time) {
         nanoseconds.addAndGet(time.toNanos());
     }

@@ -2,6 +2,7 @@ package io.github.defiro.identity.internal;
 
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -18,10 +19,12 @@ class DefiroOidcUserService implements OAuth2UserService<OidcUserRequest, OidcUs
     static final String INACTIVE = "account_inactive";
 
     private final SignIn signIn;
+    private final AccessCache access;
     private final OAuth2UserService<OidcUserRequest, OidcUser> provider;
 
-    DefiroOidcUserService(SignIn signIn, OAuth2UserService<OidcUserRequest, OidcUser> provider) {
+    DefiroOidcUserService(SignIn signIn, AccessCache access, OAuth2UserService<OidcUserRequest, OidcUser> provider) {
         this.signIn = signIn;
+        this.access = access;
         this.provider = provider;
     }
 
@@ -34,11 +37,20 @@ class DefiroOidcUserService implements OAuth2UserService<OidcUserRequest, OidcUs
                 user.getFullName(),
                 user.getEmail(),
                 Boolean.TRUE.equals(user.getEmailVerified()));
+        UUID person;
         try {
-            return new SignedInPerson(resolve(account), user);
+            person = resolve(account);
         } catch (InactiveAccountException inactive) {
             throw new OAuth2AuthenticationException(new OAuth2Error(INACTIVE), inactive);
+        } catch (RuntimeException failure) {
+            // Such as the database being down: a failed sign-in, which the browser is told about,
+            // and not an error page.
+            throw new InternalAuthenticationServiceException("Could not find who signed in", failure);
         }
+        // What the cache still has about them may be older than this sign-in: someone made active
+        // again would otherwise be signed out at once.
+        access.forget(person);
+        return new SignedInPerson(person, user);
     }
 
     // Two first sign-ins at once: the second finds the rows the first added. The failed transaction

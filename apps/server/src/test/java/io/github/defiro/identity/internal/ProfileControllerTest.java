@@ -3,6 +3,8 @@ package io.github.defiro.identity.internal;
 import static io.github.defiro.TestPeople.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -49,7 +51,7 @@ class ProfileControllerTest {
 
     @Test
     void theProfileIsTheOneDefiroHas() throws Exception {
-        when(people.profile(ANA))
+        when(people.profile(eq(ANA), any()))
                 .thenReturn(Optional.of(new Profile(
                         "Ana Ferreira",
                         "Divisão de Obras Municipais",
@@ -71,8 +73,21 @@ class ProfileControllerTest {
     }
 
     @Test
+    void theMenuIsOfTheRolesThisRequestHas() throws Exception {
+        // The ones @PreAuthorize sees, and not the database's of this very moment. Not Ana: the
+        // context's cache may still have her from another test.
+        UUID sofia = UUID.fromString("5d2c8e1a-3b4f-4a6e-9c7d-1e2f3a4b5c6d");
+        when(people.access(sofia)).thenReturn(new Access(true, Set.of("WORKFLOW_MANAGER")));
+        when(people.profile(eq(sofia), any())).thenReturn(Optional.empty());
+
+        mvc.perform(get("/api/me").with(signedInAs(sofia)));
+
+        verify(people).profile(sofia, Set.of("WORKFLOW_MANAGER"));
+    }
+
+    @Test
     void someoneDefiroDoesNotHaveIsNotSignedIn() throws Exception {
-        when(people.profile(ANA)).thenReturn(Optional.empty());
+        when(people.profile(eq(ANA), any())).thenReturn(Optional.empty());
 
         MvcResult result = mvc.perform(get("/api/me").with(signedInAs(ANA))).andReturn();
 
@@ -82,7 +97,7 @@ class ProfileControllerTest {
     @Test
     void aBrowserStaysSignedInThroughItsSession() throws Exception {
         // What the sign-in leaves in the session once the identity provider sends the browser back.
-        when(people.profile(ANA))
+        when(people.profile(eq(ANA), any()))
                 .thenReturn(Optional.of(new Profile("Ana Ferreira", null, null, null, List.of(), List.of("inbox"))));
         OidcIdToken idToken =
                 OidcIdToken.withTokenValue("id-token").subject("fake-idp|ana").build();

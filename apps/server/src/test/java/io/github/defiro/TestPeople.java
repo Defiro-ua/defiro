@@ -80,6 +80,12 @@ public final class TestPeople {
                 .update();
     }
 
+    public void reactivate(UUID person) {
+        jdbc.sql("update identity.app_user set active = true where id = :person")
+                .param("person", person)
+                .update();
+    }
+
     /** What the audit log recorded, oldest first. */
     public List<String> audit() {
         return jdbc.sql("select action from identity.audit_log order by id")
@@ -87,9 +93,18 @@ public final class TestPeople {
                 .list();
     }
 
-    /** Empties every table that has people or groups in it. Truncating is the only way past the append-only log. */
+    /**
+     * Empties every table that has people or groups in it, the audit log too. The log refuses that, so
+     * its triggers are off for this one statement; only a superuser, such as the tests', may do so.
+     */
     public void clear() {
-        jdbc.sql("truncate identity.app_user, identity.app_group cascade").update();
+        jdbc.sql("""
+                        do $$
+                        begin
+                            set local session_replication_role = replica;
+                            truncate identity.app_user, identity.app_group cascade;
+                        end
+                        $$""").update();
     }
 
     /** A request from someone signed in: defiro knows them only by their id. */

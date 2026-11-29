@@ -85,7 +85,7 @@ Or, with Node installed, `npm install` and `npm run dev` in `apps/web`. See `app
 
 ### Sign-in
 
-The identity provider only says who someone is. From its token defiro reads `iss`, `sub`, `name`, `email` and `email_verified`, and nothing else: roles and groups are in defiro's database. Any OpenID Connect provider works, and changing provider is changing these four variables. Never put their values in the repository.
+The identity provider only says who someone is. From its token defiro reads `iss`, `sub`, `name`, `email` and `email_verified`, and nothing else: roles and groups are in defiro's database. Any OpenID Connect provider works. Never put their values in the repository.
 
 | Variable | Example |
 |---|---|
@@ -109,7 +109,13 @@ The `dev` profile sets all of this for the Keycloak of `deploy/compose.yaml`, wh
 
 **Who someone is in defiro.** The first time an account signs in, it is linked to the person registered in advance with its email, if the provider says the email is verified and that person has no account yet. Otherwise defiro creates a new person, with no roles and no groups. From then on the account is known by its issuer and subject.
 
-**Roles and groups.** There is no administration screen yet: an administrator of the database makes these changes in SQL, and triggers record who joins, leaves or gets what in `identity.audit_log`: people, roles and group members. They count in 60 seconds at most, without signing in again. For example, the first administrator, before they ever sign in:
+**Changing provider.** Keycloak stays in front, always: an institution's own provider, such as Entra ID, is added to its realm as an identity provider (identity brokering), and defiro's four variables don't change. Pointing them at another provider instead would not work for people who have already signed in: the new issuer is unknown to defiro, the person is already linked to the old one, so each of them would become a new person, with no roles and no groups. In the realm:
+
+- **Only the institution's tenant.** The Entra ID provider uses the endpoints of the institution's own tenant (`https://login.microsoftonline.com/<tenant-id>/v2.0`), never `common` or `organizations`, which let an account of any tenant sign in.
+- **Trust Email** on, and only with that one tenant. Entra ID does not send `email_verified`, and Microsoft does not verify the `email` it sends: it is the account's mail address, which the tenant's administrators set. In the institution's own tenant, those are its own administrators. Keycloak then says `email_verified` is true, which is what links a person registered in advance. With another tenant, whoever puts a registered person's email on an account of theirs would sign in as that person, with their roles.
+- **First login flow** that links the provider's account to the Keycloak user who already has that email, so that their `sub` in Keycloak, and so their person in defiro, stays the same. Keycloak's default flow, `first broker login`, does this. It goes by the email too, so the same rule holds: only the institution's tenant.
+
+**Roles and groups.** There is no administration screen yet: an administrator of the database makes these changes in SQL, and triggers record who joins, leaves or gets what in `identity.audit_log`: people, their activation, the accounts they sign in with, roles and group members. They count in 60 seconds at most, without signing in again. For example, the first administrator, before they ever sign in:
 
 ```sql
 insert into identity.app_user (name, email) values ('Ana Dias', 'ana.dias@example.org');

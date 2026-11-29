@@ -77,9 +77,17 @@ begin
                 perform identity.audit('USER_CREATED', jsonb_build_object('user_id', new.id));
             elsif old.active and not new.active then
                 perform identity.audit('USER_DEACTIVATED', jsonb_build_object('user_id', new.id));
+            elsif new.active and not old.active then
+                perform identity.audit('USER_REACTIVATED', jsonb_build_object('user_id', new.id));
             end if;
         when 'external_identity' then
-            perform identity.audit('USER_LINKED', jsonb_build_object('user_id', new.user_id, 'issuer', new.issuer));
+            if tg_op in ('DELETE', 'UPDATE') then
+                perform identity.audit('USER_UNLINKED',
+                    jsonb_build_object('user_id', old.user_id, 'issuer', old.issuer));
+            end if;
+            if tg_op in ('INSERT', 'UPDATE') then
+                perform identity.audit('USER_LINKED', jsonb_build_object('user_id', new.user_id, 'issuer', new.issuer));
+            end if;
         when 'user_role' then
             if tg_op in ('DELETE', 'UPDATE') then
                 perform identity.audit('ROLE_REVOKED', jsonb_build_object('user_id', old.user_id, 'role', old.role));
@@ -104,7 +112,7 @@ $$;
 create trigger audit after insert or update of active on identity.app_user
     for each row execute function identity.audit_people();
 
-create trigger audit after insert on identity.external_identity
+create trigger audit after insert or update or delete on identity.external_identity
     for each row execute function identity.audit_people();
 
 create trigger audit after insert or update or delete on identity.user_role
@@ -122,3 +130,7 @@ $$;
 
 create trigger append_only before update or delete on identity.audit_log
     for each row execute function identity.audit_log_append_only();
+
+-- Also when it would be emptied all at once, alone or with the people it names (cascade).
+create trigger append_only_truncate before truncate on identity.audit_log
+    for each statement execute function identity.audit_log_append_only();

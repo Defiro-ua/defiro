@@ -73,6 +73,8 @@ class IdentitySchemaIT {
         people.revoke(ana, "ADMINISTRATOR");
         people.deactivate(ana);
         people.deactivate(ana); // already inactive: not a second deactivation
+        people.reactivate(ana);
+        people.reactivate(ana); // already active: not a second reactivation
 
         assertThat(people.audit())
                 .containsExactly(
@@ -81,7 +83,32 @@ class IdentitySchemaIT {
                         "GROUP_MEMBER_ADDED",
                         "GROUP_MEMBER_REMOVED",
                         "ROLE_REVOKED",
-                        "USER_DEACTIVATED");
+                        "USER_DEACTIVATED",
+                        "USER_REACTIVATED");
+    }
+
+    @Test
+    void linkingAnAccountAndUnlinkingItAreInTheAuditLog() {
+        // As IT would do in SQL, to give an account to another person
+        UUID ana = people.register("Ana Ferreira", null);
+        UUID rui = people.register("Rui Matos", null);
+        jdbc.sql(
+                        "insert into identity.external_identity (user_id, issuer, subject) values (:ana, 'https://idp.test', 'x')")
+                .param("ana", ana)
+                .update();
+        jdbc.sql("update identity.external_identity set user_id = :rui")
+                .param("rui", rui)
+                .update();
+        jdbc.sql("delete from identity.external_identity").update();
+
+        assertThat(people.audit())
+                .containsExactly(
+                        "USER_CREATED", "USER_CREATED", "USER_LINKED", "USER_UNLINKED", "USER_LINKED", "USER_UNLINKED");
+        assertThat(jdbc.sql(
+                                "select details ->> 'user_id' from identity.audit_log where action like 'USER_%LINKED' order by id")
+                        .query(String.class)
+                        .list())
+                .containsExactly(ana.toString(), ana.toString(), rui.toString(), rui.toString());
     }
 
     @Test
@@ -93,5 +120,10 @@ class IdentitySchemaIT {
         assertThatThrownBy(() ->
                         jdbc.sql("update identity.audit_log set action = 'X'").update())
                 .hasMessageContaining("append-only");
+        assertThatThrownBy(() -> jdbc.sql("truncate identity.audit_log").update())
+                .hasMessageContaining("append-only");
+        assertThatThrownBy(() -> jdbc.sql("truncate identity.app_user cascade").update())
+                .hasMessageContaining("append-only");
+        assertThat(people.audit()).containsExactly("USER_CREATED");
     }
 }

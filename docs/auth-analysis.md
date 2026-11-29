@@ -4,7 +4,7 @@
 
 A migração está feita no ramo `feature/UC01-change-entra-id-to-keycloak`, sobre `develop` (PR 60 a 64). A partir de «[Análise anterior à migração](#análise-anterior-à-migração-2026-11-23)», o documento é a análise que lhe deu origem: descreve código que já não existe, e as suas referências a linhas são as desse código.
 
-**Como ficou.** O IdP só autentica, por OpenID Connect com o registo `oidc`. Do token leem-se `iss`, `sub`, `name`, `email` e `email_verified`, e nada mais. `SignIn` resolve (`iss`, `sub`) para um `identity.app_user`, e o principal tem o UUID da defiro em `getName()`. Papéis e estado leem-se da base de dados em cada pedido (`CurrentAccessFilter`, cache de 60 s). O servidor não tem nada específico do Keycloak: trocar de IdP é mudar quatro variáveis ([README](../README.md#sign-in)). O acesso por bearer foi retirado.
+**Como ficou.** O IdP só autentica, por OpenID Connect com o registo `oidc`. Do token leem-se `iss`, `sub`, `name`, `email` e `email_verified`, e nada mais. `SignIn` resolve (`iss`, `sub`) para um `identity.app_user`, e o principal tem o UUID da defiro em `getName()`. Papéis e estado leem-se da base de dados em cada pedido (`CurrentAccessFilter`, cache de 60 s). O servidor não tem nada específico do Keycloak, mas o Keycloak fica sempre à frente: o IdP de uma instituição, como o Entra ID, entra no realm como fornecedor de identidade (identity brokering), e as quatro variáveis da defiro não mudam ([README](../README.md#sign-in)). Apontá-las para outro IdP não serve a quem já entrou: com outro `iss`, cada pessoa já ligada passava a ser uma pessoa nova, sem papéis. O acesso por bearer foi retirado.
 
 **O que foi confirmado a correr.** `KeycloakIT` importa o realm do `deploy/` num Keycloak 26.8.1 e faz a entrada e a saída completas. À mão, no browser, com o nginx (3000) e o Vite (5173): entrar, ver o menu, terminar a sessão, o IdP pedir credenciais outra vez, e continuar a ser a mesma pessoa depois de recriar o contentor do Keycloak. Não foi testado com outro IdP, nem atrás de um proxy TLS a sério (os cabeçalhos desse proxy são testados em `BehindAProxyIT`).
 
@@ -14,7 +14,7 @@ A migração está feita no ramo `feature/UC01-change-entra-id-to-keycloak`, sob
 |---|---|---|---|
 | 1 | `oid` → `sub` | Resolvido. Nenhuma tabela guarda o `oid` ou o `sub`, só `external_identity`; as outras têm o UUID da defiro | `V2026_11_18_1__identity_people.sql`, `published_by` com chave estrangeira |
 | 2 | Reaparecimento do `oid` | Resolvido. Não se lê; o que o token traga a mais não conta | `DefiroOidcUserServiceTest.onlyTheFiveClaimsReachDefiro` |
-| 3 | `sub` instável ao ligar o Entra ID ao Keycloak | **Por resolver, na configuração do Keycloak**: a conta nova tem de ser associada à existente. Sem isso, a pessoa entra com uma conta nova e sem papéis, porque quem já tem conta não é ligado outra vez pelo email | `SignInIT.aPersonAlreadyLinkedToAnotherAccountIsNotLinkedAgain` |
+| 3 | `sub` instável ao ligar o Entra ID ao Keycloak | **Resolvido na configuração do Keycloak, e documentado no README**: o «first login flow» associa a conta do Entra ID ao utilizador do Keycloak que já tem o email, e o `sub` mantém-se; o «Trust Email» dá o `email_verified`, que o Entra ID não envia. Sem isso, a pessoa entra com uma conta nova e sem papéis, porque quem já tem conta não é ligado outra vez pelo email. As duas coisas guiam-se pelo email, que a Microsoft não verifica (é o endereço que os administradores do tenant põem na conta), por isso o fornecedor usa só o tenant da instituição (`login.microsoftonline.com/<tenant-id>/v2.0`), nunca `common` nem `organizations`: com outro tenant, quem pusesse numa conta sua o email de uma pessoa registada entrava como ela, com os seus papéis | `SignInIT.aPersonAlreadyLinkedToAnotherAccountIsNotLinkedAgain`, `SignInIT.anotherIssuerDoesNotTakeOverSomeoneAlreadyLinked` |
 | 4 | Recriar o realm muda os `sub` | Resolvido em desenvolvimento, com o id da Sofia fixo no realm. Numa instalação, os ids dos utilizadores têm de ser conservados | `defiro-realm.json`, `KeycloakIT.theAccountIsLinkedByIssuerAndSubject` |
 | 5 | `varchar(36)` | Resolvido: `subject` e `issuer` são `text` | `V2026_11_18_1__identity_people.sql` |
 | 6 | `published_by` imutável | Resolvido: guarda o UUID da defiro, que nunca muda | `V2026_11_19_3__engine_specification_versions.sql` |
@@ -58,10 +58,11 @@ O diagrama é o [`defiro-database-mvp.drawio`](defiro-database-mvp.drawio) (15 t
 | Sem schemas | `identity`, `designer`, `engine`, `registry`; `audit_log` fica em `identity` |
 | `email` é UK | Único em `lower(email)`, e só se guarda verificado quando vem do IdP |
 | `email` só serve para ligar quem foi registado antes | Também é atualizado a cada entrada, se vier verificado e não for de outra pessoa |
-| `audit_log` para tudo | Só pessoas, papéis e grupos, por triggers; os pedidos ainda não escrevem. Uma reativação e o nome de um grupo não ficam registados |
+| `audit_log` para tudo | Só pessoas (criação, desativação e reativação), contas ligadas e desligadas, papéis e membros dos grupos, por triggers; os pedidos ainda não escrevem. O nome de um grupo não fica registado |
 | `app_group.name` pode repetir-se | Único: o designer escolhe os grupos pelo nome |
 | `active = false` impede a entrada | Também termina as sessões abertas, em 60 s no máximo |
 | `draft.published_by_name` não existe | Nome no momento da publicação |
+| Mudar ou juntar um IdP junta uma linha a `external_identity` | Só pelo Keycloak, como fornecedor de identidade no realm: o `iss` e o `sub` não mudam. Um `iss` novo não se liga a quem já tem conta |
 
 ---
 

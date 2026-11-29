@@ -27,4 +27,9 @@ class AccessCache {
     Access of(UUID person) {
         return cache.get(person);
     }
+
+    /** The next request reads this person's access from the database again. */
+    void forget(UUID person) {
+        cache.invalidate(person);
+    }
 }

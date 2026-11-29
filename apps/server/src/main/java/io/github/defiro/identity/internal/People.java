@@ -96,10 +96,13 @@ class People {
                 .update();
     }
 
-    Optional<Profile> profile(UUID person) {
+    /**
+     * Their profile, with the menu of these roles: the ones this request has, which may be up to a
+     * minute older than the database (AccessCache), so that the menu offers what the API allows.
+     */
+    Optional<Profile> profile(UUID person, Set<String> roles) {
         return jdbc.sql("""
                         select p.name, p.department, p.job_title, m.name as manager,
-                               array(select role from identity.user_role where user_id = p.id) as roles,
                                array(select g.name
                                      from identity.group_member gm
                                      join identity.app_group g on g.id = gm.group_id
@@ -115,7 +118,7 @@ class People {
                         row.getString("job_title"),
                         row.getString("manager"),
                         names(row, "groups"),
-                        Profile.menuFor(Set.copyOf(names(row, "roles")))))
+                        Profile.menuFor(roles)))
                 .optional();
     }
 
