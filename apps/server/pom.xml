@@ -20,6 +20,7 @@
         <cucumber.version>8.0.4</cucumber.version>
         <rest-assured.version>6.3.0</rest-assured.version>
         <playwright.version>1.64.0</playwright.version>
+        <openhtmltopdf.version>1.2.0</openhtmltopdf.version>
     </properties>
 
     <dependencies>
@@ -65,6 +66,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <!-- Generated documents (UC22): HTML and CSS laid out as PDF, on PDFBox. -->
+        <dependency>
+            <groupId>io.github.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-pdfbox</artifactId>
+            <version>${openhtmltopdf.version}</version>
         </dependency>
         <dependency>
             <groupId>org.flywaydb</groupId>
