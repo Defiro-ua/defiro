@@ -11,6 +11,7 @@ import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,8 +39,9 @@ class KeycloakIT {
 
     private static final String WEB = "http://localhost:3000";
     private static final String REALM_ID_OF_SOFIA = "5f0a1c9e-6a53-4c0e-9d0b-3a7f1e2d4c01";
-    private static final Pattern SIGN_IN_FORM =
-            Pattern.compile("<form[^>]*id=\"kc-form-login\"[^>]*action=\"([^\"]+)\"");
+    // Each form's tag, then the action of the sign-in form's: two patterns that never backtrack
+    private static final Pattern FORM = Pattern.compile("<form\\s[^>]*+>");
+    private static final Pattern ACTION = Pattern.compile("\\saction=\"([^\"]*+)\"");
 
     @Container
     static final KeycloakContainer KEYCLOAK =
@@ -163,15 +165,26 @@ class KeycloakIT {
     private Response signInForm(String password) {
         Response form = keycloak(startSignIn().header("Location"));
         assertThat(form.statusCode()).isEqualTo(200);
-        Matcher action = SIGN_IN_FORM.matcher(form.asString());
-        assertThat(action.find()).as("Keycloak's sign-in form").isTrue();
+        Optional<String> action = signInAction(form.asString());
+        assertThat(action).as("Keycloak's sign-in form").isPresent();
         return rememberKeycloak(given().urlEncodingEnabled(false)
                 .redirects()
                 .follow(false)
                 .cookies(keycloakCookies)
                 .formParam("username", "sofia.almeida")
                 .formParam("password", password)
-                .post(URI.create(action.group(1).replace("&amp;", "&"))));
+                .post(URI.create(action.orElseThrow().replace("&amp;", "&"))));
+    }
+
+    private static Optional<String> signInAction(String page) {
+        Matcher form = FORM.matcher(page);
+        while (form.find()) {
+            Matcher action = ACTION.matcher(form.group());
+            if (form.group().contains("id=\"kc-form-login\"") && action.find()) {
+                return Optional.of(action.group(1));
+            }
+        }
+        return Optional.empty();
     }
 
     private Response startSignIn() {
