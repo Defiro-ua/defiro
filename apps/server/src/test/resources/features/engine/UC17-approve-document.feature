@@ -12,8 +12,7 @@
 #   - UC15 (Dinis): files are kept by a temporary store in the database, behind the Files interface.
 #   - UC20 (Dinis): «Ana corrects and resubmits» is a test step over a resubmit stand-in.
 #   - UC27 (Daniel): the inbox is a minimal list: reference, requester, step and «Rever».
-# @wip until the team has reviewed this draft and its steps exist.
-@UC17 @wip
+@UC17
 Feature: Approve a document
   As a Reviewer,
   I want to approve a request in a couple of clicks from my inbox,

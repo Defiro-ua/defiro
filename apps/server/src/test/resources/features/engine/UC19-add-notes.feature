@@ -8,7 +8,7 @@
 # Criteria 4 and 5 use «Devolver para correção» (UC18).
 # PLACEHOLDER, to revisit: «Mensagem de rejeição» (UC18), and Segunda Chefia, as in UC17.
 # A note is on a question of the request's form (UC04), by its id, or on a file.
-@UC19 @wip
+@UC19
 Feature: Add notes to a document
   As a Reviewer,
   I want to leave a note on the exact field that is wrong,

@@ -11,7 +11,7 @@
 # The dates of criterion 6 are the answers to the form's questions «Partida» and «Regresso»
 #   (date-time), and «Início do certificado» and «Fim do certificado» (date), found by their ids.
 #   Bernardo's automatic checks (UC22) may reuse or replace it.
-@UC18 @wip
+@UC18
 Feature: Reject a document
   As a Reviewer,
   I want to return a request for correction or reject it, choosing one or more reasons,
