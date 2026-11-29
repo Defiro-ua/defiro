@@ -18,12 +18,12 @@ class CandidatesTest {
     static final String HEADS = "id-chefias";
     static final String TRAINING = "id-rh-formacao";
 
-    // Ana makes the request; Rui and Segunda are heads of her unit, Luísa of another
+    // Ana makes the request; Rui and Segunda are heads of her unit, and someone else heads another
     final Person ana = named("ana", "Divisão de Obras Municipais");
     final Person rui = named("rui", "Divisão de Obras Municipais", HEADS);
     final Person segunda = named("segunda", "Divisão de Obras Municipais", HEADS);
-    final Person luisa = named("luisa", "Divisão de Ambiente", HEADS);
-    final List<Person> people = List.of(ana, rui, segunda, luisa);
+    final Person headOfAnotherUnit = named("other", "Modernização Administrativa", HEADS);
+    final List<Person> people = List.of(ana, rui, segunda, headOfAnotherUnit);
 
     final Candidates candidates = new Candidates(
             name -> Optional.ofNullable(
@@ -40,9 +40,10 @@ class CandidatesTest {
 
     @Test
     void aHeadOfAnotherUnitIsNot() {
-        Person luisa = person("Divisão de Ambiente", HEADS);
+        Person headOfAnotherUnit = person("Modernização Administrativa", HEADS);
 
-        assertThat(candidates.canHandle("Chefias da unidade do requerente", "Divisão de Obras Municipais", luisa))
+        assertThat(candidates.canHandle(
+                        "Chefias da unidade do requerente", "Divisão de Obras Municipais", headOfAnotherUnit))
                 .isFalse();
     }
 

@@ -6,7 +6,7 @@
 # UC27 (minimal inbox), UC01 (the directory of accounts). A reviewer's notes are kept in
 # engine.field_note, about the version of the request they saw (as proposed in #65).
 # Criteria 4 and 5 use «Devolver para correção» (UC18).
-# PLACEHOLDER, to revisit: «Mensagem de rejeição» (UC18), and Segunda Chefia, as in UC17.
+# PLACEHOLDER, to revisit: Segunda Chefia, as in UC17. «Mensagem de rejeição» is free text, as in UC18.
 # A note is on a question of the request's form (UC04), by its id, or on a file.
 @UC19
 Feature: Add notes to a document

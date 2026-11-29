@@ -19,8 +19,6 @@ Feature: Approve a document
   so that it moves on without delay.
 
   # People: Ana Ferreira, Rui Matos, Carla Dias and Sofia Almeida are the mockup's personas, as they are.
-  # Luísa Prata is «Chefe de Divisão» in the mockup; her unit and groups are deduced from her
-  #   approving «Validação da chefia» for Pedro Sousa, of the Divisão de Ambiente. Her manager is unknown.
   # Segunda Chefia is a placeholder, not in the mockup: a second «Chefias» member of Ana's unit,
   #   needed for «every candidate sees the task» and «the first to act wins». To be replaced by a
   #   person the team defines.
@@ -32,7 +30,6 @@ Feature: Approve a document
       | Segunda Chefia | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
       | Carla Dias     | Divisão Financeira          | Técnica da Divisão Financeira | Rui Matos    | Todos os trabalhadores, Divisão Financeira                   |
       | Sofia Almeida  | Modernização Administrativa | Gestora de workflows          | Rui Matos    | Todos os trabalhadores                                       |
-      | Luísa Prata    | Divisão de Ambiente         | Chefe de Divisão              |              | Todos os trabalhadores, Chefias, Divisão de Ambiente         |
     And the workflow "Ajudas de custo" has the path
       | step                   | handled by                       | reasons to return         |
       | Pedido                 | Todos os trabalhadores           |                           |
@@ -140,7 +137,6 @@ Feature: Approve a document
         | person         | shown     |
         | Rui Matos      | there     |
         | Segunda Chefia | there     |
-        | Luísa Prata    | not there |
         | Carla Dias     | not there |
 
     Scenario Outline: Nobody is a candidate of their own request
@@ -161,7 +157,7 @@ Feature: Approve a document
       And it is no longer in the inbox of Rui Matos or Segunda Chefia
 
     Scenario: Only a candidate of the step can approve
-      When Luísa Prata approves the request "AC-2026-0147"
+      When Carla Dias approves the request "AC-2026-0147"
       Then she is not allowed to
       And the request is still at "Validação da chefia"
 

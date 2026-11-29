@@ -4,8 +4,8 @@
 #
 # Stand-ins, as in UC17: UC13 (the request is created by a test step), UC15 (temporary file store),
 # UC20 («Ana resubmits» is a test step), UC27 (minimal inbox), UC01 (the directory of accounts).
-# PLACEHOLDER, to revisit: «Mensagem de rejeição» (no rejection message exists in the prototype or the
-#   mockup), and Segunda Chefia, as in UC17.
+# PLACEHOLDER, to revisit: Segunda Chefia, as in UC17. «Mensagem de rejeição» stands for whatever the
+#   reviewer writes: the message is free text.
 # open question (Candeias, UC03): a step can be published with reasons of one kind only. Rejecting is
 #                always possible (Pedro, 2026-11-23): should each step need reasons of both kinds?
 # The dates of criterion 6 are the answers to the form's questions «Partida» and «Regresso»
