@@ -31,11 +31,11 @@ Feature: Approve a document
       | Carla Dias     | Divisão Financeira          | Técnica da Divisão Financeira | Rui Matos    | Todos os trabalhadores, Divisão Financeira                   |
       | Sofia Almeida  | Modernização Administrativa | Gestora de workflows          | Rui Matos    | Todos os trabalhadores                                       |
     And the workflow "Ajudas de custo" has the path
-      | step                   | handled by                       | reasons to return         |
-      | Pedido                 | Todos os trabalhadores           |                           |
-      | Validação da chefia    | Chefias da unidade do requerente | Preenchido incorretamente |
-      | Verificação financeira | Divisão Financeira               |                           |
-      | Validação final        | RH · Formação                    |                           |
+      | step                   | handled by                       | reasons to return                                       | reasons to reject                              |
+      | Pedido                 | Todos os trabalhadores           |                                                         |                                                |
+      | Validação da chefia    | Chefias da unidade do requerente | Preenchido incorretamente; Falta documento comprovativo | Deslocação não autorizada; Fora do prazo legal |
+      | Verificação financeira | Divisão Financeira               |                                                         |                                                |
+      | Validação final        | RH · Formação                    |                                                         |                                                |
     # The mockup gives its dates relative to the day it is opened (Partida 14 days before, at 07:30;
     #   Regresso 12 days before, at 19:40; corrected to 13 days before, at 19:10; the certificate's
     #   dates 14 and 13 days before). They are fixed here from 22/11/2026, the day this draft was
@@ -59,9 +59,8 @@ Feature: Approve a document
     # The history section, closed by default with «Ver histórico», is shown as in the prototype;
     # its own rules (order, entries never change, who sees it) are UC25 (Bernardo).
     # Opening the request in one click from the inbox is checked by the browser journey below.
-    # open question (team): the API answers 403 to someone who takes no part in the request and 404
-    #                to an unknown reference, so it tells them the request exists, and references
-    #                are sequential. The web app shows both alike. Should the API answer 404 to both?
+    # Decision with Pedro (2026-11-29): for someone who takes no part in the request, it does not
+    # exist, as for an unknown reference (references are sequential).
 
     Scenario: The request shows its data and files
       When Rui Matos opens the request "AC-2026-0147"
@@ -82,11 +81,11 @@ Feature: Approve a document
 
     Scenario: Someone who takes no part in the request cannot open it
       When Sofia Almeida opens the request "AC-2026-0147"
-      Then she is not allowed to
+      Then for her there is no such request
 
     Scenario: Someone who takes no part in the request cannot open its files
       When Sofia Almeida opens the file "bilhete_comboio.pdf" of the request "AC-2026-0147"
-      Then she is not allowed to
+      Then for her there is no such request
 
   Rule: On a resubmitted request, the reviewer sees what changed in the new version
     # The whole request is shown. A changed field is marked «Alterado» and shows «Antes: …»;
@@ -123,8 +122,9 @@ Feature: Approve a document
   Rule: Approving sends the request to the next step and its group, and the reviewer returns to the inbox
     # A step is handled by a group or a unit of Entra ID, and its members are the candidates.
     # «Chefias da unidade do requerente» means the members of «Chefias» in the requester's unit.
-    # open question (Candeias, UC05): the Designer keeps the group's name, but Entra ID puts each
-    #                group's id in the token. How does the Engine match the two?
+    # open question (Candeias, UC05; Daniel, UC01): the Designer keeps the group's name, UC13's
+    #                AssigneeRule.Group its id, and the token carries ids. Until they agree, a
+    #                temporary map in identity finds the id from the name.
     # The candidates are chosen when the task is created (UC13), and the requester is never one of
     # them: nobody decides their own request (CPA art. 69).
     # Returning to the inbox is checked by the browser journey below.

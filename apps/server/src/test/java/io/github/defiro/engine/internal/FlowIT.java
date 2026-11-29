@@ -192,7 +192,31 @@ class FlowIT {
                 .containsEntry("rejected", new Requests.Destination("end", null, null));
     }
 
+    @Test
+    void aDecisionThatNeedsReasonsIsNotOfferedWhenTheStepHasNone() {
+        // As the Designer publishes it, a step may have reasons of one kind only (Pedro, 2026-11-29)
+        StepSpecification onlyReturns = new StepSpecification(
+                financeira.id(),
+                financeira.plugin(),
+                financeira.name(),
+                UNIT,
+                null,
+                List.of(INCORRECT),
+                List.of(),
+                List.of());
+        waitingAt(
+                onlyReturns,
+                new Transition(financeira.id(), "returned", request.id()),
+                new Transition(financeira.id(), "rejected", null));
+
+        assertThat(requests.open(reference, rui).orElseThrow().outcomes()).containsOnlyKeys("returned");
+    }
+
     private UUID waitingAtFinanceira(Transition... transitions) {
+        return waitingAt(financeira, transitions);
+    }
+
+    private UUID waitingAt(StepSpecification financeira, Transition... transitions) {
         UUID draft = UUID.randomUUID();
         int version = deployment.deploy(
                 new WorkflowSpecification(

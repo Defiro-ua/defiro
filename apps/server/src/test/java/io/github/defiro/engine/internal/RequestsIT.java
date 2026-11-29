@@ -1,7 +1,6 @@
 package io.github.defiro.engine.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
@@ -122,8 +121,8 @@ class RequestsIT {
     }
 
     @Test
-    void anyoneElseIsNotAllowed() {
-        assertThatThrownBy(() -> requests.open(reference, sofia)).isInstanceOf(NotAllowedException.class);
+    void forAnyoneElseThereIsNoSuchRequest() {
+        assertThat(requests.open(reference, sofia)).isEmpty();
     }
 
     @Test

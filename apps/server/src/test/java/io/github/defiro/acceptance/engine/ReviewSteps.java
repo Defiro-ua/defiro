@@ -108,6 +108,12 @@ public class ReviewSteps {
         assertThat(response.statusCode()).as(person + " undoes").isEqualTo(200);
     }
 
+    // As for a reference that does not exist: nobody outside the request learns that it does
+    @Then("for her there is no such request")
+    public void forHerThereIsNoSuchRequest() {
+        assertThat(response.statusCode()).isEqualTo(404);
+    }
+
     @Then("the request is back at {string}, in the inbox of {person}")
     public void theRequestIsBackAt(String step, String person) {
         assertThat(response.statusCode()).as("the decision is undone").isEqualTo(200);

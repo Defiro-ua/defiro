@@ -6,8 +6,9 @@
 # UC20 («Ana resubmits» is a test step), UC27 (minimal inbox), UC01 (the directory of accounts).
 # PLACEHOLDER, to revisit: Segunda Chefia, as in UC17. «Mensagem de rejeição» stands for whatever the
 #   reviewer writes: the message is free text.
-# open question (Candeias, UC03): a step can be published with reasons of one kind only. Rejecting is
-#                always possible (Pedro, 2026-11-23): should each step need reasons of both kinds?
+# Each decision follows the workflow as the Designer publishes it (Pedro, 2026-11-29): a step may have
+#   reasons of one kind only, and returning or rejecting is offered only where the step has reasons
+#   for it (FlowIT).
 # The dates of criterion 6 are the answers to the form's questions «Partida» and «Regresso»
 #   (date-time), and «Início do certificado» and «Fim do certificado» (date), found by their ids.
 #   Bernardo's automatic checks (UC22) may reuse or replace it.

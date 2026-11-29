@@ -18,7 +18,8 @@ import org.springframework.stereotype.Component;
 /**
  * A request as the people who take part in it see it: its data, its files, its path and its
  * history. Taking part (UC13's engine.participant) means having made it, or having been given one of
- * its tasks. Nobody else may open it, nor its files.
+ * its tasks. For anybody else there is no such request, nor files (Pedro, 2026-11-29): they do not
+ * learn that it exists, as references are sequential.
  */
 @Component
 class Requests {
@@ -112,61 +113,63 @@ class Requests {
             boolean mine,
             Map<String, Destination> outcomes) {}
 
-    /** The request, or empty if there is none with this reference. */
+    /** The request, or empty if there is none with this reference in which the person takes part. */
     Optional<Request> open(String reference, Person person) {
-        return procedures.find(reference).map(procedure -> {
-            UUID me = PersonIds.of(person);
-            mustTakePart(procedure, me);
-            List<RequestData> lastTwo = procedures.lastTwo(procedure.id());
-            RequestData request = lastTwo.getFirst();
-            WorkflowSpecification specification = workflows.of(procedure);
-            List<AuditLog.Entry> entries = auditLog.of(procedure.id());
-            Optional<Tasks.OpenTask> candidateOf = tasks.openOf(procedure.id(), me);
-            // The person decides the task only once they took it («Rever» in the inbox)
-            UUID task = candidateOf
-                    .filter(open -> me.equals(open.takenBy()))
-                    .map(Tasks.OpenTask::id)
-                    .orElse(null);
-            String reviewer = tasks.openOf(procedure.id()).stream()
-                    .filter(open -> open.takenBy() != null)
-                    .findFirst()
-                    .flatMap(open -> decisions.reviewer(open.id()))
-                    .orElse(null);
-            boolean mine = procedure.requester().equals(me);
-            return new Request(
-                    procedure.reference(),
-                    specification.name(),
-                    procedure.state(),
-                    procedure.currentStep(),
-                    specification.steps().stream()
-                            .map(step -> new Step(
-                                    step.id(),
-                                    step.name(),
-                                    step.handledBy(),
-                                    step.returnReasons(),
-                                    step.rejectReasons()))
-                            .toList(),
-                    request.version(),
-                    request.requester(),
-                    answers(specification, lastTwo),
-                    files.of(procedure.id()).stream()
-                            .map(file -> new File(file.id(), file.filename(), file.version()))
-                            .toList(),
-                    entries.stream()
-                            .flatMap(entry -> History.of(entry).stream())
-                            .toList(),
-                    task,
-                    reviewer,
-                    waits.before(procedure.id(), me).orElse(null),
-                    // Their own notes, while they have the task; nobody else sees them (UC19)
-                    task == null ? List.of() : notes.draftOf(task),
-                    candidateOf
-                            .map(open -> notesFrom(entries, open.id()))
-                            .orElseGet(() -> mine ? notesOfTheReturn(procedure, entries) : List.of()),
-                    decision(procedure, entries),
-                    mine,
-                    task == null ? Map.of() : outcomes(specification, procedure.currentStep()));
-        });
+        UUID me = PersonIds.of(person);
+        return procedures
+                .find(reference)
+                .filter(procedure -> takesPart(procedure, me))
+                .map(procedure -> {
+                    List<RequestData> lastTwo = procedures.lastTwo(procedure.id());
+                    RequestData request = lastTwo.getFirst();
+                    WorkflowSpecification specification = workflows.of(procedure);
+                    List<AuditLog.Entry> entries = auditLog.of(procedure.id());
+                    Optional<Tasks.OpenTask> candidateOf = tasks.openOf(procedure.id(), me);
+                    // The person decides the task only once they took it («Rever» in the inbox)
+                    UUID task = candidateOf
+                            .filter(open -> me.equals(open.takenBy()))
+                            .map(Tasks.OpenTask::id)
+                            .orElse(null);
+                    String reviewer = tasks.openOf(procedure.id()).stream()
+                            .filter(open -> open.takenBy() != null)
+                            .findFirst()
+                            .flatMap(open -> decisions.reviewer(open.id()))
+                            .orElse(null);
+                    boolean mine = procedure.requester().equals(me);
+                    return new Request(
+                            procedure.reference(),
+                            specification.name(),
+                            procedure.state(),
+                            procedure.currentStep(),
+                            specification.steps().stream()
+                                    .map(step -> new Step(
+                                            step.id(),
+                                            step.name(),
+                                            step.handledBy(),
+                                            step.returnReasons(),
+                                            step.rejectReasons()))
+                                    .toList(),
+                            request.version(),
+                            request.requester(),
+                            answers(specification, lastTwo),
+                            files.of(procedure.id()).stream()
+                                    .map(file -> new File(file.id(), file.filename(), file.version()))
+                                    .toList(),
+                            entries.stream()
+                                    .flatMap(entry -> History.of(entry).stream())
+                                    .toList(),
+                            task,
+                            reviewer,
+                            waits.before(procedure.id(), me).orElse(null),
+                            // Their own notes, while they have the task; nobody else sees them (UC19)
+                            task == null ? List.of() : notes.draftOf(task),
+                            candidateOf
+                                    .map(open -> notesFrom(entries, open.id()))
+                                    .orElseGet(() -> mine ? notesOfTheReturn(procedure, entries) : List.of()),
+                            decision(procedure, entries),
+                            mine,
+                            task == null ? Map.of() : outcomes(specification, procedure.currentStep()));
+                });
     }
 
     // While the request is with its requester to be corrected, they have the notes of who sent it back,
@@ -208,22 +211,28 @@ class Requests {
         return notes.sentWith(decision.task());
     }
 
-    // By outcome, for whoever may decide; an outcome the workflow has no transition for is not there
+    // By outcome, for whoever may decide, as the workflow was published (Pedro, 2026-11-29): an outcome
+    // it has no transition for is not there, nor one that needs reasons when the step has none of them
     private static Map<String, Destination> outcomes(WorkflowSpecification specification, String step) {
+        StepSpecification current = Workflows.step(specification, step);
         Map<String, Destination> outcomes = new LinkedHashMap<>();
         for (Outcome outcome : Outcome.values()) {
+            if (outcome.hasReasons() && outcome.reasonsAt(current).isEmpty()) {
+                continue;
+            }
             Workflows.destination(specification, step, outcome.code())
                     .ifPresent(destination -> outcomes.put(outcome.code(), Destination.of(destination)));
         }
         return outcomes;
     }
 
-    /** A file of the request, or empty if the request has no such file. */
+    /** A file of the request, or empty if there is no such file, or no such request for the person. */
     Optional<StoredFile> file(String reference, UUID id, Person person) {
-        return procedures.find(reference).flatMap(procedure -> {
-            mustTakePart(procedure, PersonIds.of(person));
-            return files.find(id).filter(file -> file.procedure().equals(procedure.id()));
-        });
+        return procedures
+                .find(reference)
+                .filter(procedure -> takesPart(procedure, PersonIds.of(person)))
+                .flatMap(procedure ->
+                        files.find(id).filter(file -> file.procedure().equals(procedure.id())));
     }
 
     // The questions of the request's form, in its order, with the answers of the current version:
@@ -251,17 +260,14 @@ class Requests {
         return files.content(file);
     }
 
-    /** Anyone who takes no part in the request may not open it. */
-    private void mustTakePart(Procedure procedure, UUID person) {
-        boolean participant = jdbc.sql("""
+    // Only who takes part in the request may open it
+    private boolean takesPart(Procedure procedure, UUID person) {
+        return jdbc.sql("""
                         select exists (select 1 from engine.participant
                                        where procedure = :procedure and person = :person)""")
                 .param("procedure", procedure.id())
                 .param("person", person)
                 .query(Boolean.class)
                 .single();
-        if (!participant) {
-            throw new NotAllowedException();
-        }
     }
 }

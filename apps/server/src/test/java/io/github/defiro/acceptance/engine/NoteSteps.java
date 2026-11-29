@@ -122,7 +122,7 @@ public class NoteSteps {
     public void noLongerSeesIt(String person) {
         Response seen = review.browserOf(person).request().get("/api/engine/procedures/" + requests.reference());
         // With the approval undone she may no longer open the request at all, nor its notes
-        if (seen.statusCode() != 403) {
+        if (seen.statusCode() != 404) {
             assertThat(seen.statusCode()).isEqualTo(200);
             assertThat(seen.jsonPath().getList("notesFrom")).isEmpty();
         }
