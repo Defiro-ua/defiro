@@ -46,14 +46,23 @@ class Decisions {
     private final AuditLog auditLog;
     private final Notes notes;
     private final Waits waits;
+    private final Failures failures;
 
-    Decisions(Tasks tasks, Procedures procedures, Workflows workflows, AuditLog auditLog, Notes notes, Waits waits) {
+    Decisions(
+            Tasks tasks,
+            Procedures procedures,
+            Workflows workflows,
+            AuditLog auditLog,
+            Notes notes,
+            Waits waits,
+            Failures failures) {
         this.tasks = tasks;
         this.procedures = procedures;
         this.workflows = workflows;
         this.auditLog = auditLog;
         this.notes = notes;
         this.waits = waits;
+        this.failures = failures;
     }
 
     /** The task a candidate took, and the request it belongs to. */
@@ -144,7 +153,7 @@ class Decisions {
             details.put(NOTES, sent);
             Destination destination = Workflows.destination(specification, step.id(), outcome.code())
                     .orElseThrow(() -> new NoTransitionException(step.name(), outcome.code()));
-            UUID nextTask = go(procedure, destination, outcome);
+            UUID nextTask = goOrFail(procedure, destination, outcome, details, task.id(), person);
             // The decision keeps the task it opened: undoing it withdraws that task, and no other. Where
             // the request went is part of the decision, as the history shows it.
             details.put(NEXT_TASK, nextTask == null ? null : nextTask.toString());
@@ -159,6 +168,30 @@ class Decisions {
                     ? new Decided(task.id(), procedure.reference(), null, null, null)
                     : new Decided(task.id(), procedure.reference(), next.name(), next.handledBy(), nextTask);
         });
+    }
+
+    // As go, but a step nobody can handle is not reached: the decision rolls back, and the history
+    // keeps the attempt (Pedro, 2026-11-29)
+    private UUID goOrFail(
+            Procedure procedure,
+            Destination destination,
+            Outcome outcome,
+            Map<String, Object> at,
+            UUID task,
+            Person person) {
+        try {
+            return go(procedure, destination, outcome);
+        } catch (NobodyToHandleException nobody) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("name", at.get("name"));
+            details.put("jobTitle", at.get("jobTitle"));
+            details.put("step", at.get("step"));
+            details.put(DECISION, outcome.code());
+            details.put(NEXT_STEP, nobody.step());
+            details.put(HANDLED_BY, nobody.handledBy());
+            failures.record(PersonIds.of(person), AuditLog.REVIEWER, procedure.id(), task, details);
+            throw nobody;
+        }
     }
 
     // Takes the request to its destination, and gives the task opened there, if any

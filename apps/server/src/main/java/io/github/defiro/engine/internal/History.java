@@ -25,7 +25,8 @@ final class History {
     static List<Line> of(AuditLog.Entry entry) {
         Line line = new Line(entry.at(), text(entry), (String) entry.details().get(Decisions.MESSAGE));
         Object next = entry.details().get(Decisions.NEXT_STEP);
-        if (next == null) {
+        // A failed attempt names the step it could not reach, and did not move there
+        if (next == null || Failures.FAILED.equals(entry.action())) {
             return List.of(line);
         }
         String moved = "Passou ao passo «" + next + "», com " + entry.details().get(Decisions.HANDLED_BY);
@@ -66,6 +67,9 @@ final class History {
             case "rejected" -> who + ", rejeitou o pedido: " + reasons(details) + withNotes(details);
             case Decisions.TAKEN -> who + ", aceitou a tarefa «" + details.get("step") + "»";
             case Decisions.RELEASED -> who + ", libertou a tarefa «" + details.get("step") + "»";
+            case Failures.FAILED ->
+                who + ", não conseguiu passar o pedido ao passo «" + details.get(Decisions.NEXT_STEP)
+                        + "»: ninguém o pode tratar (" + details.get(Decisions.HANDLED_BY) + ")";
             case Decisions.UNDONE ->
                 who + ", desfez " + undone(details.get(Decisions.DECISION)) + " do passo «" + details.get("step") + "»";
             default -> who + ", " + entry.action();

@@ -178,6 +178,48 @@ class DecisionsIT {
     }
 
     @Test
+    void aStepNobodyCanHandleIsNotReachedAndTheAttemptIsLogged() {
+        StepSpecification financeira = step("Verificação financeira", "review");
+        ProcedureSeed.Submitted submitted =
+                submit(step("Pedido", "submission"), financeira, nobodysStep("Validação final"));
+        Person carla = person("carla");
+        decisions.take(submitted.task(), carla);
+
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), carla))
+                .isInstanceOf(NobodyToHandleException.class)
+                .hasMessage(
+                        "Não é possível passar ao passo «Validação final»: ninguém o pode tratar (Recursos Humanos)."
+                                + " Comunique o caso a um superior.");
+
+        // Nothing changed: the task is still Carla's to decide, at the same step, and no task was opened
+        assertThat(jdbc.sql("select count(*) from engine.task where procedure = :procedure")
+                        .param("procedure", submitted.procedure())
+                        .query(Integer.class)
+                        .single())
+                .isEqualTo(1);
+        assertThat(jdbc.sql("""
+                        select t.completed_at is null and t.taken_by is not null and p.current_step = t.step
+                        from engine.task t join engine.procedure p on p.id = t.procedure where t.id = :task""")
+                        .param("task", submitted.task())
+                        .query(Boolean.class)
+                        .single())
+                .isTrue();
+        // Only the attempt was kept
+        assertThat(jdbc.sql("select action from engine.audit_entry where procedure = :procedure order by id")
+                        .param("procedure", submitted.procedure())
+                        .query(String.class)
+                        .list())
+                .containsExactly("submitted", "taken", "failed");
+        assertThat(entries("failed", submitted.task())).isEqualTo(1);
+    }
+
+    @Test
+    void aRequestIsNotSubmittedToAStepNobodyCanHandle() {
+        assertThatThrownBy(() -> submit(step("Pedido", "submission"), nobodysStep("Validação final")))
+                .isInstanceOf(NobodyToHandleException.class);
+    }
+
+    @Test
     void thereIsNoDecisionOnAnUnknownTask() {
         assertThat(decisions.approve(UUID.randomUUID(), person("carla"))).isEmpty();
     }
@@ -291,6 +333,19 @@ class DecisionsIT {
                 UUID.fromString(FakeEntraId.idOf("Ana Ferreira")),
                 ANA,
                 Map.of());
+    }
+
+    // A step handled by a unit nobody of the directory is in
+    private static StepSpecification nobodysStep(String name) {
+        return new StepSpecification(
+                UUID.randomUUID().toString(),
+                new PluginRef("final-validation", "0.1.0"),
+                name,
+                "Recursos Humanos",
+                null,
+                List.of(),
+                List.of(),
+                List.of());
     }
 
     private static StepSpecification step(String name, String plugin) {

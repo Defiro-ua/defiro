@@ -131,14 +131,16 @@ class Tasks {
 
     /**
      * Opens the task of a step of this request for its candidates, chosen now: the requester is
-     * never one of them. They take part in the procedure from now on.
+     * never one of them. They take part in the procedure from now on. With nobody to handle it, no
+     * task is opened (Pedro, 2026-11-29): whatever would take the request there is refused, the
+     * submission and the resubmission too (UC13, UC20).
      */
     UUID open(UUID procedure, UUID requester, String requesterUnit, StepSpecification step) {
-        return open(
-                procedure,
-                step,
-                candidates.stored(candidates.ruleOf(step)),
-                candidates.of(step, requesterUnit, requester));
+        List<UUID> people = candidates.of(step, requesterUnit, requester);
+        if (people.isEmpty()) {
+            throw new NobodyToHandleException(step.name(), step.handledBy());
+        }
+        return open(procedure, step, candidates.stored(candidates.ruleOf(step)), people);
     }
 
     private UUID open(UUID procedure, StepSpecification step, Map<String, Object> rule, List<UUID> people) {

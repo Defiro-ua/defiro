@@ -139,6 +139,11 @@ public final class FakeEntraId {
         directory.put(account.name(), account);
     }
 
+    /** Everyone in the group with this name leaves the directory, so the group has nobody. */
+    public void empty(String group) {
+        directory.values().removeIf(account -> account.groups().contains(group));
+    }
+
     /** Everyone in the directory, as defiro would know them (UC01's people, see {@link Members}). */
     public List<Person> people() {
         return directory.values().stream().map(Account::person).toList();

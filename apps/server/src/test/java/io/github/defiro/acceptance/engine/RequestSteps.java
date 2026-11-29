@@ -181,6 +181,12 @@ public class RequestSteps {
         assertThat(refusal).as("the Engine's refusal").isEqualTo(text);
     }
 
+    // The candidates are chosen when a task is created, so this changes the tasks opened from now on
+    @Given("nobody in Entra ID belongs to {string} any more")
+    public void nobodyBelongsTo(String group) {
+        entraId.empty(group);
+    }
+
     @Given("{person} corrected {string} to {string} and attached {string}, resubmitting it as version {int}")
     public void correctedAndResubmittedIt(String person, String field, String answer, String filename, int version) {
         correctedAndResubmitted(person, field, answer, filename, reference, version);

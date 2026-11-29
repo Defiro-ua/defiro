@@ -77,7 +77,8 @@ class TaskController {
         AlreadyDecidedException.class,
         NoLongerUndoableException.class,
         TakenByOtherException.class,
-        WaitException.class
+        WaitException.class,
+        NobodyToHandleException.class
     })
     ProblemDetail tooLate(RuntimeException late) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, late.getMessage());

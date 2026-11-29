@@ -29,6 +29,7 @@ Feature: Approve a document
       | Rui Matos      | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
       | Segunda Chefia | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
       | Carla Dias     | Divisão Financeira          | Técnica da Divisão Financeira | Rui Matos    | Todos os trabalhadores, Divisão Financeira                   |
+      | Joana Pires    | Recursos Humanos            | Técnica de Recursos Humanos   | Rui Matos    | Todos os trabalhadores, Recursos Humanos, RH · Formação      |
       | Sofia Almeida  | Modernização Administrativa | Gestora de workflows          | Rui Matos    | Todos os trabalhadores                                       |
     And the workflow "Ajudas de custo" has the path
       | step                   | handled by                       | reasons to return                                       | reasons to reject                              |
@@ -155,6 +156,16 @@ Feature: Approve a document
       When Rui Matos approves the request "AC-2026-0147"
       Then the request is at "Verificação financeira", in the inbox of Carla Dias
       And it is no longer in the inbox of Rui Matos or Segunda Chefia
+
+    Scenario: A step nobody can handle is not reached, and the attempt is logged
+      # Decision with Pedro (2026-11-29): as UC13 does when a step fails, the decision changes
+      # nothing and the history keeps the attempt. The case is solved outside Defiro, with a superior.
+      Given Rui Matos approved the request "AC-2026-0147"
+      And nobody in Entra ID belongs to "RH · Formação" any more
+      When Carla Dias approves it at "Verificação financeira"
+      Then she is told «Não é possível passar ao passo «Validação final»: ninguém o pode tratar (RH · Formação). Comunique o caso a um superior.»
+      And the request is still at "Verificação financeira"
+      And the newest entry of its history is "Carla Dias, Técnica da Divisão Financeira, não conseguiu passar o pedido ao passo «Validação final»: ninguém o pode tratar (RH · Formação)", with the date and time of the attempt
 
     Scenario: Only a candidate of the step can approve
       When Carla Dias approves the request "AC-2026-0147"

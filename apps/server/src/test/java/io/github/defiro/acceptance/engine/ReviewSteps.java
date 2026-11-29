@@ -191,7 +191,7 @@ public class ReviewSteps {
         assertThat(history()).contains(entry);
     }
 
-    @Then("the newest entry of its history is {string}, with the date and time of the undoing")
+    @Then("the newest entry of its history is {string}, with the date and time of the undoing/attempt")
     public void theNewestEntryOfItsHistoryIs(String entry) {
         theNewestEntriesAre(List.of(entry));
     }
