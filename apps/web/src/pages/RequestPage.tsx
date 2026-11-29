@@ -116,12 +116,12 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
 
   const current = r.path.findIndex((s) => s.id === r.currentStep)
 
-  // «Libertar a tarefa»: back to every candidate, and to the inbox
+  // «Libertar a tarefa»: back to every candidate, and to the inbox. If the step before is being changed, who is changing it.
   async function releaseIt(task: string) {
     setBusy(true)
     try {
-      await release(task)
-      const state: ReviewState = { notice: releasedNotice }
+      const outcome = await release(task)
+      const state: ReviewState = { notice: outcome.done ? releasedNotice : refusedNotice(outcome.reason) }
       navigate(paths.inbox, { state })
     } catch {
       setBusy(false)
@@ -356,8 +356,9 @@ function WhyItEnded({ status, decision, notes }: { status: string; decision: Dec
   )
 }
 
-// For whoever looks without deciding: who has the request in review, or where it is
+// For whoever looks without deciding: who is changing the step before, who has the request in review, or where it is
 function stateText(r: ReviewRequest, current: number) {
+  if (r.waiting) return `Aguarde um momento, ${r.waiting}, está a alterar o passo anterior.`
   if (r.status === 'closed') return 'Concluído.'
   if (r.decision && r.status === 'returned') return `Devolvido para correção por ${r.decision.by}.`
   if (r.decision && r.status === 'rejected') return `Rejeitado por ${r.decision.by}: ${r.decision.reasons.join('; ')}.`

@@ -44,6 +44,8 @@ export type ReviewRequest = {
   task: string | null
   /** Who took the current task, as «Rui Matos, Chefe de Divisão», or null */
   reviewer: string | null
+  /** Who is changing the step before, after undoing its decision, while this person waits after it, or null */
+  waiting: string | null
   /** This person's notes on the task they took, still theirs alone */
   notes: Note[]
   /** The notes the previous reviewer sent with their approval or, for the requester, with the return */
@@ -123,12 +125,20 @@ export const reject = (task: string, why: { reasons: string[]; message: string }
 
 export const undoDecision = (task: string) => decide<Undone>(task, 'undo')
 
+/** The server refused, with the text the person is shown: the step before is being changed */
+export class Refused extends Error {}
+
+async function refused(response: Response) {
+  return new Refused(((await response.json()) as { detail: string }).detail)
+}
+
 const noteUrl = (task: string, field: string) => `/api/engine/tasks/${task}/notes/${encodeURIComponent(field)}`
 
 /** Writes the note on the field, new or changed */
 export async function saveNote(task: string, field: string, text: string): Promise<Note> {
   const url = noteUrl(task, field)
   const response = await send('PUT', url, { text })
+  if (response.status === 409) throw await refused(response)
   if (!response.ok) throw unexpected('PUT', url, response)
   return (await response.json()) as Note
 }
@@ -136,6 +146,7 @@ export async function saveNote(task: string, field: string, text: string): Promi
 export async function deleteNote(task: string, field: string): Promise<void> {
   const url = noteUrl(task, field)
   const response = await send('DELETE', url)
+  if (response.status === 409) throw await refused(response)
   if (!response.ok) throw unexpected('DELETE', url, response)
 }
 

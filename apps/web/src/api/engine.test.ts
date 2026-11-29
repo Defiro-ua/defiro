@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { approve, deleteNote, fileField, fileUrl, listInbox, openRequest, reject, release, sendBack, saveNote, take, undoDecision } from './engine'
+import { approve, deleteNote, fileField, fileUrl, listInbox, openRequest, Refused, reject, release, sendBack, saveNote, take, undoDecision } from './engine'
 
 function answer(status: number, body?: unknown) {
   const fetch = vi.fn().mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), { status }))
@@ -69,10 +69,10 @@ describe('the Engine API', () => {
     await expect(undoDecision('t1')).resolves.toMatchObject({ done: true })
     expect(fetch.mock.calls[0][0]).toBe('/api/engine/tasks/t1/undo')
 
-    answer(409, { detail: 'Já não é possível desfazer: o pedido já foi tratado no passo «Verificação financeira».' })
+    answer(409, { detail: 'Já não é possível desfazer: o pedido já foi tratado no passo «Verificação financeira». Comunique o caso a um superior.' })
     await expect(undoDecision('t1')).resolves.toEqual({
       done: false,
-      reason: 'Já não é possível desfazer: o pedido já foi tratado no passo «Verificação financeira».',
+      reason: 'Já não é possível desfazer: o pedido já foi tratado no passo «Verificação financeira». Comunique o caso a um superior.',
     })
   })
 
@@ -122,6 +122,14 @@ describe('the Engine API', () => {
 
     await expect(deleteNote('t1', 'regresso')).resolves.toBeUndefined()
     expect(fetch.mock.calls[0]).toEqual(['/api/engine/tasks/t1/notes/regresso', expect.objectContaining({ method: 'DELETE' })])
+  })
+
+  it('gives the text the reviewer is shown when the step before is being changed', async () => {
+    const wait = 'Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.'
+    answer(409, { detail: wait })
+    await expect(saveNote('t1', 'regresso', 'x')).rejects.toEqual(new Refused(wait))
+    answer(409, { detail: wait })
+    await expect(deleteNote('t1', 'regresso')).rejects.toBeInstanceOf(Refused)
   })
 
   it('fails when a note is refused', async () => {

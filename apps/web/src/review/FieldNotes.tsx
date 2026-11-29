@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { deleteNote, saveNote, type Note, type NoteFrom as SentNote } from '../api/engine'
+import { deleteNote, Refused, saveNote, type Note, type NoteFrom as SentNote } from '../api/engine'
 import { Button } from '../components/Button'
 import type { Notice } from '../components/Flash'
 import { NoteFrom, Req } from '../components/form'
 import { Icon } from '../components/Icon'
 import { focusSoon } from '../lib/focus'
 import { CountedText } from './CountedText'
-import { failed } from './notices'
+import { failed, refusedNotice } from './notices'
 import { secondarySmall } from './styles'
 
 const emptyNote = 'Escreva a nota antes de guardar. Se já não precisa dela, carregue em «Cancelar».'
@@ -68,8 +68,8 @@ export function FieldNotes({ task, field, label, mine, from, requester, onChange
       onNotice({ tom: 'ok', titulo: mine ? 'Nota alterada' : 'Nota guardada' })
       setEditing(false)
       focusSoon(id('botao'))
-    } catch {
-      onNotice(failed('Não foi possível guardar a nota'))
+    } catch (error) {
+      onNotice(error instanceof Refused ? refusedNotice(error.message) : failed('Não foi possível guardar a nota'))
     } finally {
       setBusy(false)
     }
@@ -84,8 +84,8 @@ export function FieldNotes({ task, field, label, mine, from, requester, onChange
       onNotice({ tom: 'ok', titulo: 'Nota apagada' })
       setConfirming(false)
       focusSoon(id('botao'))
-    } catch {
-      onNotice(failed('Não foi possível apagar a nota'))
+    } catch (error) {
+      onNotice(error instanceof Refused ? refusedNotice(error.message) : failed('Não foi possível apagar a nota'))
     } finally {
       setBusy(false)
     }

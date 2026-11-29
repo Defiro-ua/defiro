@@ -70,6 +70,7 @@ const request: ReviewRequest = {
   history: [{ at: '2026-11-18T16:02:00Z', text: 'Ana Ferreira, Técnica Superior, submeteu o pedido', message: null }],
   task: 't1',
   reviewer: 'Rui Matos, Chefe de Divisão',
+  waiting: null,
   notes: [],
   notesFrom: [],
   decision: null,
@@ -227,7 +228,7 @@ describe('the inbox (until UC27)', () => {
 
   it('when it is too late to undo, says why and offers «Desfazer» no more', async () => {
     vi.mocked(api.listInbox).mockResolvedValue([])
-    const reason = 'Já não é possível desfazer: o pedido já foi tratado no passo «Verificação financeira».'
+    const reason = 'Já não é possível desfazer: o pedido já foi tratado no passo «Verificação financeira». Comunique o caso a um superior.'
     vi.mocked(api.undoDecision).mockResolvedValue({ done: false, reason })
     openAt('/caixa-de-tarefas', { notice: { titulo: 'Pedido aprovado' }, undo: { task: 't1', reference: 'AC-2026-0147' } })
 
@@ -354,6 +355,18 @@ describe('the notes on the fields (UC19)', () => {
     expect(await screen.findByText('Não foi possível apagar a nota')).toBeInTheDocument()
   })
 
+  it('tells who is changing the step before when a note can no longer be saved', async () => {
+    const wait = 'Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.'
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, notes: [{ field: 'regresso', label: 'Regresso', text: note }] } })
+    vi.mocked(api.saveNote).mockRejectedValue(new api.Refused(wait))
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Editar nota/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar nota' }))
+
+    expect(await screen.findByText(wait)).toBeInTheDocument()
+  })
+
   it('takes notes on each file too', async () => {
     vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
     vi.mocked(api.saveNote).mockResolvedValue({ field: 'file:f1', label: 'bilhete_comboio.pdf', text: other })
@@ -471,6 +484,14 @@ describe('«Rever pedido» (UC17)', () => {
     expect(screen.queryByRole('button', { name: 'Aprovar' })).not.toBeInTheDocument()
   })
 
+  it("tells the next step's reviewer to wait while the step before is being changed", async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, task: null, waiting: 'Rui Matos, Chefe de Divisão' } })
+    openAt('/pedidos/AC-2026-0147')
+
+    expect(await screen.findByText('Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Aprovar' })).not.toBeInTheDocument()
+  })
+
   it('shows where the request is to someone who looks while nobody has it in review', async () => {
     vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, task: null, reviewer: null } })
     openAt('/pedidos/AC-2026-0147')
@@ -489,6 +510,19 @@ describe('«Rever pedido» (UC17)', () => {
     expect(api.release).toHaveBeenCalledWith('t1')
     expect(await screen.findByText('Tarefa libertada')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
+  })
+
+  it('tells who is changing the step before when the task can no longer be released', async () => {
+    const wait = 'Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.'
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
+    vi.mocked(api.release).mockResolvedValue({ done: false, reason: wait })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Libertar a tarefa' }))
+
+    expect(await screen.findByText(wait)).toBeInTheDocument()
+    expect(screen.queryByText('Tarefa libertada')).not.toBeInTheDocument()
   })
 
   it('says so when the task cannot be released', async () => {
