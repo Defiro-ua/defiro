@@ -49,7 +49,7 @@ final class History {
 
     // «com 1 nota», «com 2 notas», as in the prototype; nothing with none
     private static String withNotes(Map<String, Object> details) {
-        int n = details.get(Decisions.NOTES) instanceof Number count ? count.intValue() : 0;
+        int n = details.get(Decisions.SENT_NOTES) instanceof Number count ? count.intValue() : 0;
         if (n == 0) {
             return "";
         }

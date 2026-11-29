@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
 class Requests {
 
     // A question of the form whose answer is files: they are shown as the request's files
-    private static final String FILES = "files";
+    private static final String FILES_TYPE = "files";
 
     private final Procedures procedures;
     private final Workflows workflows;
@@ -241,7 +241,7 @@ class Requests {
         Map<String, Object> now = lastTwo.getFirst().answers();
         Map<String, Object> before = lastTwo.size() < 2 ? null : lastTwo.get(1).answers();
         return Workflows.request(specification).fields().stream()
-                .filter(question -> !FILES.equals(question.type()))
+                .filter(question -> !FILES_TYPE.equals(question.type()))
                 .map(question -> {
                     Object value = now.get(question.id());
                     boolean changed = before != null && !Objects.equals(before.get(question.id()), value);

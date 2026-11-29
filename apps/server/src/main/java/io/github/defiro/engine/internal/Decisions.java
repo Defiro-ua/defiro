@@ -35,7 +35,7 @@ class Decisions {
 
     static final String NEXT_STEP = "nextStep";
     static final String HANDLED_BY = "handledBy";
-    static final String NOTES = "notes";
+    static final String SENT_NOTES = "notes";
     static final String DECISION = "decision";
     static final String REASONS = "reasons";
     static final String MESSAGE = "message";
@@ -150,7 +150,7 @@ class Decisions {
             int sent = notes.send(task.id());
             Map<String, Object> details = at(step, person);
             details.putAll(why(outcome, step, reasons, message, sent));
-            details.put(NOTES, sent);
+            details.put(SENT_NOTES, sent);
             Destination destination = Workflows.destination(specification, step.id(), outcome.code())
                     .orElseThrow(() -> new NoTransitionException(step.name(), outcome.code()));
             UUID nextTask = goOrFail(procedure, destination, outcome, details, task.id(), person);

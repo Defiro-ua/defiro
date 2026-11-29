@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 class NoteEditor {
 
     // A question of the form whose answer is files: the notes are on each file
-    private static final String FILES = "files";
+    private static final String FILES_TYPE = "files";
 
     private final Tasks tasks;
     private final Procedures procedures;
@@ -87,7 +87,7 @@ class NoteEditor {
                 .find(task.procedure())
                 .map(procedure -> Workflows.request(procedure.specification()).fields().stream())
                 .orElseGet(Stream::empty)
-                .filter(question -> question.id().equals(field) && !FILES.equals(question.type()))
+                .filter(question -> question.id().equals(field) && !FILES_TYPE.equals(question.type()))
                 .map(FieldSpecification::label)
                 .findFirst()
                 .orElseThrow(() -> new InvalidNoteException("The request has no such field"));
