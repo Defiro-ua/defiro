@@ -24,7 +24,7 @@ import { ProcedureProgress } from '../components/ProcedureProgress'
 import { cx } from '../lib/cx'
 import { useFocusOnArrival } from '../lib/useFocusOnArrival'
 import { useProfile } from '../lib/useProfile'
-import { closedNotice, dateTime, decidedNotice, failedNotice, refusedNotice, releasedNotice, releaseFailed, type ReviewState } from '../review/notices'
+import { closingNotice, dateTime, decidedNotice, failedNotice, refusedNotice, releasedNotice, releaseFailed, type ReviewState } from '../review/notices'
 import { goesTo } from '../review/destination'
 import { EndMenus, type EndOutcome, type Why } from '../review/EndMenus'
 import { FieldNotes } from '../review/FieldNotes'
@@ -141,7 +141,7 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
       const outcome = await deciding
       const state: ReviewState = outcome.done
         ? closed(decision, outcome.result)
-          ? { notice: closedNotice(r.reference, requester), undo: { task, reference: r.reference }, document: r.reference }
+          ? { notice: closingNotice(r.reference, requester), undo: { task, reference: r.reference }, document: r.reference }
           : { notice: decidedNotice(decision, r.reference, r.outcomes[decision], r.requester, reasons), undo: { task, reference: r.reference } }
         : { notice: refusedNotice(outcome.reason) }
       navigate(paths.inbox, { state })

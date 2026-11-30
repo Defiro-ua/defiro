@@ -1,4 +1,4 @@
-import type { Destination } from '../api/engine'
+import type { Closed, Destination } from '../api/engine'
 import type { Notice, Tone } from '../components/Flash'
 import { withJobTitle } from './people'
 
@@ -25,11 +25,18 @@ function where(destination: Destination | undefined, requester: Requester, end?:
 }
 
 /** After the last step: the document is made, and `requester` is «Nome (Cargo)» */
-export const closedNotice = (reference: string, requester: string): Notice => ({
+export const closingNotice = (reference: string, requester: string): Notice => ({
   tom: 'ok',
   titulo: 'Procedimento fechado',
   texto: `${reference}: foi gerado o documento final. ${requester} já o pode transferir.`,
 })
+
+/** The notice of a procedure closed at the final validation (UC22) */
+export const closedNotice = (closed: Closed): Notice =>
+  closingNotice(closed.reference, closed.requesterJobTitle ? `${closed.requesterName} (${closed.requesterJobTitle})` : closed.requesterName)
+
+/** What the inbox gets after closing: the notice and «Ver documento», never «Desfazer» (closing is final) */
+export const closedState = (closed: Closed): ReviewState => ({ notice: closedNotice(closed), document: closed.reference })
 
 /**
  * The prototype's text of any decision: where the request went is read out to screen readers, and
@@ -57,6 +64,7 @@ export const refusedNotice = (reason: string): Notice => ({ tom: 'warn', titulo:
 export const failed = (titulo: string): Notice => ({ tom: 'bad', titulo, texto: 'Tente outra vez daqui a pouco.' })
 
 export const undoFailed = failed('Não foi possível desfazer')
+export const closeFailed = failed('Não foi possível fechar o pedido')
 export const takeFailed = failed('Não foi possível abrir a tarefa')
 export const releaseFailed = failed('Não foi possível libertar a tarefa')
 

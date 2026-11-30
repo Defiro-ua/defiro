@@ -73,6 +73,8 @@ const request: ReviewRequest = {
   task: 't1',
   reviewer: 'Rui Matos, Chefe de Divisão',
   waiting: null,
+  finalValidation: false,
+  checks: [],
   notes: [],
   notesFrom: [],
   decision: null,

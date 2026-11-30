@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   approve,
+  close,
   deleteNote,
   fetchDocument,
   fileField,
@@ -195,5 +196,48 @@ describe('the Engine API', () => {
   it('has no document for someone who takes no part in the request', async () => {
     answer(403)
     await expect(fetchDocument('AC-2026-0098')).rejects.toThrow('answered 403')
+  })
+
+  describe('closing the procedure', () => {
+    const closed = {
+      task: 't1',
+      reference: 'AC-2026-0147',
+      filename: 'ordem_reembolso_AC-2026-0147.pdf',
+      requesterName: 'Pedro Sousa',
+      requesterJobTitle: 'Técnico Superior',
+    }
+
+    it('posts whether the dates were accepted, and gives what was closed', async () => {
+      document.cookie = 'XSRF-TOKEN=token-1'
+      const fetch = answer(200, closed)
+
+      await expect(close('t1', true)).resolves.toEqual({ done: true, result: closed })
+      const [url, init] = fetch.mock.calls[0]
+      expect(url).toBe('/api/engine/tasks/t1/close')
+      expect(init).toMatchObject({ method: 'POST' })
+      expect(JSON.parse(init.body)).toEqual({ datesAccepted: true })
+    })
+
+    it('gives the reason when someone else was first', async () => {
+      answer(409, { detail: 'Este pedido já foi tratado por Segunda Chefia, Chefe de Divisão.' })
+
+      await expect(close('t1', true)).resolves.toEqual({ done: false, reason: 'Este pedido já foi tratado por Segunda Chefia, Chefe de Divisão.' })
+    })
+
+    it('tells apart the dates not being accepted', async () => {
+      answer(422, { detail: 'Para fechar, confirme as datas ou devolva o pedido.' })
+
+      await expect(close('t1', false)).resolves.toEqual({ done: false, invalid: 'Para fechar, confirme as datas ou devolva o pedido.' })
+    })
+
+    it('tells apart the server failing to close', async () => {
+      answer(503, { detail: 'Não foi possível fechar o pedido. Tente outra vez daqui a pouco.' })
+      await expect(close('t1', true)).resolves.toEqual({ done: false, failed: true })
+    })
+
+    it('tells apart the server not answering', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+      await expect(close('t1', true)).resolves.toEqual({ done: false, failed: true })
+    })
   })
 })

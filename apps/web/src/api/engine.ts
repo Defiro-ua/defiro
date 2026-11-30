@@ -56,7 +56,17 @@ export type ReviewRequest = {
   mine: boolean
   /** Where each decision this person may take goes: approved, returned and rejected */
   outcomes: Record<string, Destination>
+  /** Whether the open task is the final validation, where the checks are shown (UC22) */
+  finalValidation: boolean
+  /** What the system checked in the request, for the final validation's candidates; else empty */
+  checks: Check[]
 }
+
+/** A check of the final validation: its message, the detail when it failed, and the fields to mark */
+export type Check = { name: string; passed: boolean; message: string; detail: string | null; fields: string[] }
+
+/** The procedure that was closed, and who may download its document */
+export type Closed = { task: string; reference: string; filename: string; requesterName: string; requesterJobTitle: string | null }
 
 /** One of this person's own requests, in «Os meus pedidos» (GET /api/engine/my-requests) */
 export type MyRequest = {
@@ -165,6 +175,28 @@ export const sendBack = (task: string, why: { reasons: string[]; message: string
 export const reject = (task: string, why: { reasons: string[]; message: string }) => decide<Decided>(task, 'reject', why)
 
 export const undoDecision = (task: string) => decide<Undone>(task, 'undo')
+
+/**
+ * What closing the procedure came to: done, refused (someone acted first), invalid (the dates were not
+ * accepted, shown by the dates box) or failed (the server could not close it, or did not answer).
+ */
+export type CloseOutcome = Outcome<Closed> | { done: false; invalid: string } | { done: false; failed: true }
+
+/** «Validar e fechar»: closes the procedure at the final validation */
+export async function close(task: string, datesAccepted: boolean): Promise<CloseOutcome> {
+  const url = `/api/engine/tasks/${task}/close`
+  let response: Response
+  try {
+    response = await send('POST', url, { datesAccepted })
+  } catch {
+    return { done: false, failed: true }
+  }
+  if (response.status === 409) return { done: false, reason: ((await response.json()) as { detail: string }).detail }
+  if (response.status === 422) return { done: false, invalid: ((await response.json()) as { detail: string }).detail }
+  if (response.status === 503) return { done: false, failed: true }
+  if (!response.ok) throw unexpected('POST', url, response)
+  return { done: true, result: (await response.json()) as Closed }
+}
 
 /** The server refused, with the text the person is shown: the step before is being changed */
 export class Refused extends Error {}
