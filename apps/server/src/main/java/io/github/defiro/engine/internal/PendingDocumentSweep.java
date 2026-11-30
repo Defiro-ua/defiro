@@ -3,6 +3,7 @@ package io.github.defiro.engine.internal;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Component;
  * they are an hour old: by then that closing has failed. See {@link GeneratedDocuments#sweep}.
  */
 @Component
+@ConditionalOnProperty(name = "defiro.engine.sweep.enabled", havingValue = "true", matchIfMissing = true)
 class PendingDocumentSweep {
 
     static final Duration LEFTOVER_AFTER = Duration.ofHours(1);
