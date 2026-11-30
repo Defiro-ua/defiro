@@ -127,6 +127,18 @@ class ReimbursementOrderTest {
     }
 
     @Test
+    void expensesThatAreNotAListAreRefused() {
+        var request = ac0122();
+        for (Object bad : new Object[] {"43.20", Map.of("valor", "1.00"), 12}) {
+            var answers = new LinkedHashMap<>(request.answers());
+            answers.put("despesas", bad);
+            var broken = new RequestData(1, request.requester(), answers);
+            assertThatThrownBy(() -> ReimbursementOrder.of("Ajudas de custo", "AC-1", broken, JOANA, CLOSED))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     void noExpensesIsZero() {
         for (List<String> none : new List[] {null, List.of()}) {
             var d = ReimbursementOrder.of(

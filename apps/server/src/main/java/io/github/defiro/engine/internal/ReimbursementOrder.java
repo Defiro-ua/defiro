@@ -103,7 +103,10 @@ final class ReimbursementOrder {
 
     private static BigDecimal expenses(Object despesas) {
         var sum = BigDecimal.ZERO;
-        if (despesas instanceof List<?> list) {
+        if (despesas != null) {
+            if (!(despesas instanceof List<?> list)) {
+                throw new IllegalArgumentException("«despesas» is not a list: " + despesas);
+            }
             for (var item : list) {
                 var valor = item instanceof Map<?, ?> row ? row.get("valor") : null;
                 if (valor == null) {
