@@ -111,7 +111,9 @@ class Requests {
             List<Notes.NoteFrom> notesFrom,
             Decision decision,
             boolean mine,
-            Map<String, Destination> outcomes) {}
+            Map<String, Destination> outcomes,
+            boolean finalValidation,
+            List<FinalChecks.Check> checks) {}
 
     /** The request, or empty if there is none with this reference in which the person takes part. */
     Optional<Request> open(String reference, Person person) {
@@ -136,6 +138,10 @@ class Requests {
                             .flatMap(open -> decisions.reviewer(open.id()))
                             .orElse(null);
                     boolean mine = procedure.requester().equals(me);
+                    boolean finalValidation = Procedures.IN_PROGRESS.equals(procedure.state())
+                            && Closings.FINAL_VALIDATION.equals(Workflows.step(specification, procedure.currentStep())
+                                    .plugin()
+                                    .name());
                     return new Request(
                             procedure.reference(),
                             specification.name(),
@@ -168,7 +174,10 @@ class Requests {
                                     .orElseGet(() -> mine ? notesOfTheReturn(procedure, entries) : List.of()),
                             decision(procedure, entries),
                             mine,
-                            task == null ? Map.of() : outcomes(specification, procedure.currentStep()));
+                            task == null ? Map.of() : outcomes(specification, procedure.currentStep()),
+                            finalValidation,
+                            // Only a candidate of the open final-validation task sees them
+                            finalValidation && candidateOf.isPresent() ? FinalChecks.of(request.answers()) : List.of());
                 });
     }
 

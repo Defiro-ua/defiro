@@ -155,6 +155,82 @@ class RequestsIT {
         assertThat(requests.file(reference, file, ana)).isEmpty();
     }
 
+    @Test
+    void aCandidateOfTheFinalValidationSeesTheChecks() {
+        String ref = finalValidationRequest();
+
+        assertThat(requests.open(ref, carla)).hasValueSatisfying(opened -> {
+            assertThat(opened.finalValidation()).isTrue();
+            assertThat(opened.checks())
+                    .extracting(FinalChecks.Check::name)
+                    .containsExactly(FinalChecks.DATES, FinalChecks.RECEIPTS, FinalChecks.EARLIER_STEPS);
+            assertThat(opened.checks()).allMatch(FinalChecks.Check::passed);
+        });
+    }
+
+    @Test
+    void theRequesterSeesNoChecks() {
+        String ref = finalValidationRequest();
+
+        assertThat(requests.open(ref, ana)).hasValueSatisfying(opened -> {
+            assertThat(opened.finalValidation()).isTrue();
+            assertThat(opened.checks()).isEmpty();
+        });
+    }
+
+    @Test
+    void noChecksAtAnotherStep() {
+        assertThat(requests.open(reference, carla)).hasValueSatisfying(opened -> {
+            assertThat(opened.finalValidation()).isFalse();
+            assertThat(opened.checks()).isEmpty();
+        });
+    }
+
+    // As AC-2026-0122: the certificate matches the trip and the two expenses have their receipts
+    private String finalValidationRequest() {
+        String ref = "IT-" + UUID.randomUUID().toString().substring(0, 8);
+        StepSpecification last = step("Validação final", "final-validation", "Divisão Financeira");
+        UUID finalDraft = UUID.randomUUID();
+        int finalVersion = deployment.deploy(
+                new WorkflowSpecification(
+                        WorkflowSpecification.SCHEMA_VERSION,
+                        "Ajudas de custo",
+                        List.of(step("Pedido", "submission", "Todos os trabalhadores"), last),
+                        List.of()),
+                new Publication("sofia", finalDraft, 1));
+        seed.submit(
+                ref,
+                finalDraft,
+                finalVersion,
+                last,
+                Staff.id(ana),
+                asAna,
+                Map.of(
+                        "destino",
+                        "Coimbra",
+                        "partida",
+                        "2026-10-23T08:00",
+                        "regresso",
+                        "2026-10-24T18:30",
+                        "certIni",
+                        "2026-10-23",
+                        "certFim",
+                        "2026-10-24",
+                        "despesas",
+                        List.of(
+                                Map.of(
+                                        "valor",
+                                        "43.20",
+                                        "comprovativo",
+                                        UUID.randomUUID().toString()),
+                                Map.of(
+                                        "valor",
+                                        "62.00",
+                                        "comprovativo",
+                                        UUID.randomUUID().toString()))));
+        return ref;
+    }
+
     private static StepSpecification step(String name, String plugin, String handledBy) {
         return new StepSpecification(
                 UUID.randomUUID().toString(),
