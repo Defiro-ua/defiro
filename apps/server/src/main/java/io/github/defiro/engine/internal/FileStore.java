@@ -13,4 +13,7 @@ interface FileStore {
     void put(String key, byte[] content);
 
     Optional<byte[]> get(String key);
+
+    /** Removes the bytes kept by the key, if there are any. */
+    void delete(String key);
 }

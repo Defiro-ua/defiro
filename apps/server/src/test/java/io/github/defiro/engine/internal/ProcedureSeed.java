@@ -9,7 +9,9 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -30,6 +32,7 @@ public class ProcedureSeed {
     private final AuditLog auditLog;
     private final Waits waits;
     private final GeneratedDocuments generatedDocuments;
+    private final TransactionTemplate transaction;
 
     ProcedureSeed(
             JdbcClient jdbc,
@@ -40,7 +43,8 @@ public class ProcedureSeed {
             Procedures procedures,
             AuditLog auditLog,
             Waits waits,
-            GeneratedDocuments generatedDocuments) {
+            GeneratedDocuments generatedDocuments,
+            PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
         this.json = json;
         this.versions = versions;
@@ -50,6 +54,7 @@ public class ProcedureSeed {
         this.auditLog = auditLog;
         this.waits = waits;
         this.generatedDocuments = generatedDocuments;
+        this.transaction = new TransactionTemplate(transactions);
     }
 
     /** The submitted request, and the task of the step it waits at. */
@@ -167,7 +172,12 @@ public class ProcedureSeed {
 
     /** Stands in for UC22: the final document generated when the procedure was closed. */
     public void generated(String reference, String filename, String mediaType, byte[] content) {
-        generatedDocuments.store(procedures.find(reference).orElseThrow().id(), filename, mediaType, content);
+        UUID procedure = procedures.find(reference).orElseThrow().id();
+        transaction.executeWithoutResult(status -> {
+            String key = generatedDocuments.reserve();
+            generatedDocuments.put(key, content);
+            generatedDocuments.record(procedure, filename, mediaType, key, Digests.sha256(content));
+        });
     }
 
     private void addVersion(UUID procedure, int version, RequestData.Requester as, Map<String, Object> answers) {

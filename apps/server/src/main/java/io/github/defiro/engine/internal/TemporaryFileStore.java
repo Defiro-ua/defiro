@@ -33,4 +33,11 @@ class TemporaryFileStore implements FileStore {
                 .query(byte[].class)
                 .optional();
     }
+
+    @Override
+    public void delete(String key) {
+        jdbc.sql("delete from engine.file_content where storage_key = :key")
+                .param("key", key)
+                .update();
+    }
 }
