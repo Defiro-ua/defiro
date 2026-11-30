@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import {
   approve,
+  close,
   fileField,
   fileUrl,
   openRequest,
@@ -24,11 +25,22 @@ import { ProcedureProgress } from '../components/ProcedureProgress'
 import { cx } from '../lib/cx'
 import { useFocusOnArrival } from '../lib/useFocusOnArrival'
 import { useProfile } from '../lib/useProfile'
-import { closingNotice, dateTime, decidedNotice, failedNotice, refusedNotice, releasedNotice, releaseFailed, type ReviewState } from '../review/notices'
+import {
+  closedState,
+  closeFailed,
+  dateTime,
+  decidedNotice,
+  failedNotice,
+  refusedNotice,
+  releasedNotice,
+  releaseFailed,
+  type ReviewState,
+} from '../review/notices'
 import { goesTo } from '../review/destination'
 import { EndMenus, type EndOutcome, type Why } from '../review/EndMenus'
 import { FieldNotes } from '../review/FieldNotes'
 import { datesFailed, failedFields } from '../review/checks'
+import { CloseDialog } from '../review/CloseDialog'
 import { DatesConfirmation, FinalChecks, MismatchLabel } from '../review/FinalChecks'
 import { firstName } from '../review/people'
 import { secondarySmall } from '../review/styles'
@@ -137,20 +149,13 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
     }
   }
 
-  // Approving the last step closes the procedure: «Ver documento» opens its document from the inbox,
-  // and the notice names the requester as «Nome (Cargo)»
-  const closed = (decision: string, to: Decided) => decision === 'approved' && to.nextStep === null
-  const requester = r.requester.jobTitle ? `${r.requester.name} (${r.requester.jobTitle})` : r.requester.name
-
   // Decides, and goes to the inbox with the notice and «Desfazer». If someone acted first, with who.
   async function decide(decision: string, task: string, deciding: Promise<Outcome<Decided>>, reasons?: string[]) {
     setBusy(true)
     try {
       const outcome = await deciding
       const state: ReviewState = outcome.done
-        ? closed(decision, outcome.result)
-          ? { notice: closingNotice(r.reference, requester), undo: { task, reference: r.reference }, document: r.reference }
-          : { notice: decidedNotice(decision, r.reference, r.outcomes[decision], r.requester, reasons), undo: { task, reference: r.reference } }
+        ? { notice: decidedNotice(decision, r.reference, r.outcomes[decision], r.requester, reasons), undo: { task, reference: r.reference } }
         : { notice: refusedNotice(outcome.reason) }
       navigate(paths.inbox, { state })
     } catch {
@@ -160,6 +165,48 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
   }
 
   const approveIt = (task: string) => decide('approved', task, approve(task))
+
+  // «Validar e fechar»: asks first, since closing cannot be undone, and only when the dates are settled
+  const [confirming, setConfirming] = useState(false)
+  // The box takes the focus when it has an error, once the dialog (if any) has gone and given it back to its opener
+  useEffect(() => {
+    if (datesError) datesRef.current?.focus()
+  }, [datesError])
+  const closing = useRef(false)
+
+  function startClosing() {
+    if (confirmDates && !datesAccepted) {
+      setDatesError(datesRequired)
+      return
+    }
+    setConfirming(true)
+  }
+
+  async function closeIt(task: string) {
+    if (closing.current) return
+    closing.current = true
+    setBusy(true)
+    try {
+      const outcome = await close(task, datesAccepted)
+      if (outcome.done) navigate(paths.inbox, { state: closedState(outcome.result) satisfies ReviewState })
+      else if ('invalid' in outcome) {
+        setBusy(false)
+        setConfirming(false)
+        setDatesError(outcome.invalid)
+      } else if ('reason' in outcome) navigate(paths.inbox, { state: { notice: refusedNotice(outcome.reason) } satisfies ReviewState })
+      else {
+        setBusy(false)
+        setConfirming(false)
+        onRefused(closeFailed)
+      }
+    } catch {
+      setBusy(false)
+      setConfirming(false)
+      onRefused(closeFailed)
+    } finally {
+      closing.current = false
+    }
+  }
 
   const endIt = (task: string, outcome: EndOutcome, why: Why) => decide(outcome, task, send[outcome](task, why), why.reasons)
 
@@ -331,12 +378,20 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
                   busy={busy}
                   onDecide={(outcome, why) => endIt(r.task as string, outcome, why)}
                 />
-                <Button id="btn-aprovar" size="l" icon="check" iconSize={20} disabled={busy} onClick={() => approveIt(r.task as string)}>
-                  Aprovar
-                </Button>
+                {r.finalValidation ? (
+                  <Button id="btn-fechar" size="l" icon="check" iconSize={20} disabled={busy} onClick={startClosing}>
+                    Validar e fechar
+                  </Button>
+                ) : (
+                  <Button id="btn-aprovar" size="l" icon="check" iconSize={20} disabled={busy} onClick={() => approveIt(r.task as string)}>
+                    Aprovar
+                  </Button>
+                )}
               </div>
               <p className="-mt-1.5 mb-0 text-center text-label-sm leading-[19px] text-ink-2">
-                {goesTo(r.outcomes.approved, firstName(r.requester.name), 'Fecha o procedimento.')}
+                {r.finalValidation
+                  ? 'Fecha o procedimento e gera a ordem de reembolso.'
+                  : goesTo(r.outcomes.approved, firstName(r.requester.name), 'Fecha o procedimento.')}
               </p>
               <Button variant="secondary" icon="reset" className="w-full" disabled={busy} onClick={() => releaseIt(r.task as string)}>
                 Libertar a tarefa
@@ -352,9 +407,12 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
           )}
         </div>
       </div>
+      {confirming && <CloseDialog reference={r.reference} busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => closeIt(r.task as string)} />}
     </>
   )
 }
+
+const datesRequired = 'Para fechar, confirme as datas ou devolva o pedido.'
 
 // The progress line's name for each status of the request; none while it goes on
 const progress: Record<string, 'devolvido' | 'rejeitado' | 'fechado' | undefined> = { returned: 'devolvido', rejected: 'rejeitado', closed: 'fechado' }
