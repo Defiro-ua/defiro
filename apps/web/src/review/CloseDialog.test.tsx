@@ -16,7 +16,7 @@ beforeEach(() => {
 
 describe('CloseDialog', () => {
   it('asks the question, says it cannot be undone, and starts on «Cancelar»', async () => {
-    render(<CloseDialog reference="AC-2026-0147" busy={false} onCancel={vi.fn()} onConfirm={vi.fn()} />)
+    render(<CloseDialog reference="AC-2026-0147" busy={false} returnFocusTo="opener" onCancel={vi.fn()} onConfirm={vi.fn()} />)
 
     const dialog = await screen.findByRole('dialog', { name: 'Validar e fechar o procedimento?' })
     expect(dialog).toHaveTextContent('AC-2026-0147 fica fechado e é gerada a ordem de reembolso. Um procedimento fechado não pode ser reaberto.')
@@ -26,7 +26,7 @@ describe('CloseDialog', () => {
   it('cancels with the button and with Escape, and confirms with the other button', async () => {
     const onCancel = vi.fn()
     const onConfirm = vi.fn()
-    render(<CloseDialog reference="AC-2026-0147" busy={false} onCancel={onCancel} onConfirm={onConfirm} />)
+    render(<CloseDialog reference="AC-2026-0147" busy={false} returnFocusTo="opener" onCancel={onCancel} onConfirm={onConfirm} />)
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
     await userEvent.keyboard('{Escape}')
@@ -39,7 +39,7 @@ describe('CloseDialog', () => {
 
   it("disables both buttons and ignores Escape and the browser's cancel while it is closing", () => {
     const onCancel = vi.fn()
-    render(<CloseDialog reference="AC-2026-0147" busy onCancel={onCancel} onConfirm={vi.fn()} />)
+    render(<CloseDialog reference="AC-2026-0147" busy returnFocusTo="opener" onCancel={onCancel} onConfirm={vi.fn()} />)
 
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Validar e fechar' })).toBeDisabled()
