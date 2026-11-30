@@ -1221,6 +1221,19 @@ describe('«Validar e fechar» (UC22)', () => {
     await waitFor(() => expect(screen.getByRole('checkbox', { name: /Verifiquei o certificado/ })).toHaveFocus())
   })
 
+  it('shows the closing-failed message for a 422 that is not about the dates', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })
+    vi.mocked(api.close).mockResolvedValue({ done: false, invalid: 'Este passo não fecha o procedimento.' })
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await closeButton())
+    await userEvent.click(inDialog().getByRole('button', { name: 'Validar e fechar' }))
+
+    expect(await screen.findByText('Não foi possível fechar o pedido')).toBeInTheDocument()
+    expect(screen.queryByText('Este passo não fecha o procedimento.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('goes to the inbox with the refusal when someone acted first', async () => {
     const reason = 'Este pedido já foi tratado por Segunda Chefia, Chefe de Divisão.'
     vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })

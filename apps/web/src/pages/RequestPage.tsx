@@ -190,10 +190,10 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
     try {
       const outcome = await close(task, datesAccepted)
       if (outcome.done) navigate(paths.inbox, { state: closedState(outcome.result) satisfies ReviewState })
-      else if ('invalid' in outcome) {
+      else if ('invalid' in outcome && outcome.invalid === datesRequired) {
         setBusy(false)
         setConfirming(false)
-        setDatesError(outcome.invalid)
+        setDatesError(datesRequired)
       } else if ('reason' in outcome) navigate(paths.inbox, { state: { notice: refusedNotice(outcome.reason) } satisfies ReviewState })
       else {
         setBusy(false)
