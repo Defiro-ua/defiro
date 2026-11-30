@@ -141,7 +141,7 @@ class Closings {
                             + request.version() + ", and the request is at version " + newest);
                 }
                 int sent = notes.send(task.id());
-                documents.record(procedure.id(), filename, PDF, key, sha256);
+                documents.record(procedure.id(), filename, PDF, key, sha256, now);
                 procedures.close(procedure.id(), now);
                 Map<String, Object> closing = Decisions.at(step, person);
                 closing.put(Decisions.SENT_NOTES, sent);

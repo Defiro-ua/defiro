@@ -8,6 +8,7 @@ import io.github.defiro.engine.internal.Files.StoredFile;
 import io.github.defiro.engine.internal.GeneratedDocuments.Document;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -90,7 +91,8 @@ class GeneratedDocumentsIT {
     void recordingTakesPartInTheCallersTransaction() {
         String key = documents.reserve();
 
-        assertThatThrownBy(() -> documents.record(procedure, FILENAME, PDF, key, Digests.sha256(pdf)))
+        assertThatThrownBy(() ->
+                        documents.record(procedure, FILENAME, PDF, key, Digests.sha256(pdf), OffsetDateTime.now()))
                 .isInstanceOf(IllegalTransactionStateException.class);
         assertThat(documents.of(procedure)).isEmpty();
         assertThat(pending(key)).isTrue();
@@ -194,7 +196,8 @@ class GeneratedDocumentsIT {
 
     private Document record(UUID procedure, String key) {
         return new TransactionTemplate(transactions)
-                .execute(status -> documents.record(procedure, FILENAME, PDF, key, Digests.sha256(pdf)));
+                .execute(status ->
+                        documents.record(procedure, FILENAME, PDF, key, Digests.sha256(pdf), OffsetDateTime.now()));
     }
 
     private boolean pending(String key) {

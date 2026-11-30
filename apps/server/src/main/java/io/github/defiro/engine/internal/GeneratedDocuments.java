@@ -1,6 +1,7 @@
 package io.github.defiro.engine.internal;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,10 +51,11 @@ class GeneratedDocuments {
 
     /**
      * Records the document of the procedure, whose bytes are already kept by the reserved key, in
-     * the caller's transaction. A second one for the same procedure is a DuplicateKeyException.
+     * the caller's transaction, generated at the given instant (the closing's). A second one for the same procedure is a DuplicateKeyException.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    Document record(UUID procedure, String filename, String mediaType, String key, String sha256) {
+    Document record(
+            UUID procedure, String filename, String mediaType, String key, String sha256, OffsetDateTime generatedAt) {
         // Taking the reservation first: the sweep skips it while this transaction holds it, and if
         // the sweep took it first its bytes are gone.
         int reserved = jdbc.sql("delete from engine.pending_document where storage_key = :key")
@@ -63,13 +65,14 @@ class GeneratedDocuments {
             throw new IllegalStateException("The key " + key + " is not reserved for a document");
         }
         jdbc.sql("""
-                        insert into engine.generated_document (procedure, filename, media_type, storage_key, sha256)
-                        values (:procedure, :filename, :mediaType, :key, :sha256)""")
+                        insert into engine.generated_document (procedure, filename, media_type, storage_key, sha256, generated_at)
+                        values (:procedure, :filename, :mediaType, :key, :sha256, :generatedAt)""")
                 .param("procedure", procedure)
                 .param("filename", filename)
                 .param("mediaType", mediaType)
                 .param("key", key)
                 .param("sha256", sha256)
+                .param("generatedAt", generatedAt)
                 .update();
         return new Document(procedure, filename, mediaType, key, sha256);
     }

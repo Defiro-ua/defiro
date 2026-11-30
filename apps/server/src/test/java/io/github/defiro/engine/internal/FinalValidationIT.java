@@ -166,6 +166,7 @@ class FinalValidationIT {
                 .isEqualTo(new Closed(submitted.task(), reference, filename, "Pedro Sousa", "Técnico Superior"));
         assertThat(state(submitted.procedure())).isEqualTo("closed");
         assertThat(closedAt(submitted.procedure())).isEqualTo(NOW);
+        assertThat(generatedAt(submitted.procedure())).isEqualTo(NOW);
         Document document = documents.of(submitted.procedure()).orElseThrow();
         assertThat(document.filename()).isEqualTo(filename);
         assertThat(document.mediaType()).isEqualTo(PDF);
@@ -606,6 +607,14 @@ class FinalValidationIT {
         return jdbc.sql("select state from engine.procedure where id = :id")
                 .param("id", procedure)
                 .query(String.class)
+                .single();
+    }
+
+    private Instant generatedAt(UUID procedure) {
+        return jdbc.sql("select generated_at from engine.generated_document where procedure = :id")
+                .param("id", procedure)
+                .query((row, n) ->
+                        row.getObject("generated_at", OffsetDateTime.class).toInstant())
                 .single();
     }
 

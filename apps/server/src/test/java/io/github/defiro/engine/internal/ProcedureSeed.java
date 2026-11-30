@@ -240,7 +240,8 @@ public class ProcedureSeed {
         transaction.executeWithoutResult(status -> {
             String key = generatedDocuments.reserve();
             generatedDocuments.put(key, content);
-            generatedDocuments.record(procedure, filename, mediaType, key, Digests.sha256(content));
+            generatedDocuments.record(
+                    procedure, filename, mediaType, key, Digests.sha256(content), OffsetDateTime.now());
         });
     }
 
