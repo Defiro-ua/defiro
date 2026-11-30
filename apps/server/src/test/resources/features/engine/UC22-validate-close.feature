@@ -254,7 +254,7 @@ Funcionalidade: Validar e fechar um procedimento
     Cenário: Depois do fecho, a decisão do passo anterior já não se desfaz
       Dado que Joana Pires validou e fechou o pedido "AC-2026-0122"
       Quando Carla Dias desfaz a sua aprovação
-      Então é-lhe dito «Já não é possível desfazer: o pedido já foi tratado no passo «Validação final».»
+      Então é-lhe dito «Já não é possível desfazer: o pedido já foi tratado no passo «Validação final». Comunique o caso a um superior.»
       E o procedimento continua fechado, com o mesmo documento
 
     Cenário: Se a aprovação anterior foi desfeita entretanto, o pedido não fecha
