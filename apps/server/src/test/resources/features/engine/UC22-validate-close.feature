@@ -7,8 +7,7 @@
 # Substitutos, como em UC17 e UC18: UC13 (o pedido é criado por um passo de teste), UC15 (as despesas e
 #   o certificado são escritos pelo passo de teste, na forma que o desenho define; ficheiros num
 #   armazenamento temporário), UC27 (caixa de tarefas mínima), UC01 (o diretório de contas do teste).
-# @wip até a equipa rever este rascunho e os passos existirem.
-@UC22 @wip
+@UC22
 Funcionalidade: Validar e fechar um procedimento
   Como revisor no passo de validação final,
   quero verificações automáticas antes de fechar um pedido,

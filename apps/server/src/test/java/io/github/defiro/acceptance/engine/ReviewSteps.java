@@ -363,6 +363,11 @@ public class ReviewSteps {
         return taskOf(requests.waitingAt());
     }
 
+    /** The task of a step, as the request reached it with the scenario's approvals. */
+    UUID taskAt(String step) {
+        return taskOf(step);
+    }
+
     /** The task taken last, whose notes the scenario writes, or the one the request waits at. */
     UUID notesTask() {
         return taken != null ? taken : waitingTask();

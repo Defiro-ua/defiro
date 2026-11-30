@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -116,6 +117,40 @@ public class ProcedureSeed {
     public UUID attach(Submitted request, String filename, byte[] content) {
         return attach(
                 request.procedure(), procedures.request(request.procedure()).version(), filename, content);
+    }
+
+    /**
+     * A file attached to the request as it is now, with the id its answers already name: UC15's
+     * expenses and certificate are answers that hold the ids of their files (UC22's design).
+     */
+    public void attach(Submitted request, UUID id, String filename, byte[] content) {
+        files.store(
+                id, request.procedure(), procedures.request(request.procedure()).version(), filename, content);
+    }
+
+    /**
+     * Stands in for UC15 and UC20 (Dinis): the request's next version of the data has the same
+     * answers but no expenses. Seeded as is: no history entry, no task changes, as only the data a
+     * reviewer opens is under test.
+     */
+    @Transactional
+    public void withoutExpenses(String reference) {
+        UUID procedure = procedures.find(reference).orElseThrow().id();
+        RequestData request = procedures.request(procedure);
+        Map<String, Object> answers = new LinkedHashMap<>(request.answers());
+        answers.remove("despesas");
+        addVersion(procedure, request.version() + 1, request.requester(), answers);
+    }
+
+    /** The final document of a procedure, as it was stored: its filename and its bytes. */
+    public record StoredDocument(String filename, byte[] content) {}
+
+    /** The final document of the procedure, read from the File store, if it has one. */
+    public Optional<StoredDocument> document(String reference) {
+        UUID procedure = procedures.find(reference).orElseThrow().id();
+        return generatedDocuments
+                .of(procedure)
+                .map(document -> new StoredDocument(document.filename(), generatedDocuments.content(document)));
     }
 
     private UUID attach(UUID procedure, int version, String filename, byte[] content) {

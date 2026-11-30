@@ -11,6 +11,8 @@ import io.github.defiro.acceptance.AccessSteps;
 import io.github.defiro.acceptance.Browser;
 import io.github.defiro.acceptance.identity.IdentitySteps;
 import io.github.defiro.engine.internal.ProcedureSeed;
+import io.github.defiro.engine.internal.TestClosings;
+import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,14 +27,15 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 
 /**
  * UC23, in Portuguese: the final document of a closed procedure. The Background goes through the
- * same seed, Entra ID and API calls as the review stories (UC17), in the steps of those stories;
- * until UC22 generates the document, a test fixture stands in for it. Each scenario gets a new
+ * same seed, Entra ID and API calls as the review stories (UC17), in the steps of those stories,
+ * and closes the procedure as UC22 does, which generates its document. Each scenario gets a new
  * instance.
  */
 public class DocumentoSteps {
@@ -43,9 +46,22 @@ public class DocumentoSteps {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final Map<String, String> ACCOUNT_COLUMNS =
             Map.of("nome", "name", "unidade", "unit", "cargo", "job title", "chefia", "manager", "grupos", "groups");
-    private static final Map<String, String> PATH_COLUMNS = Map.of("passo", "step", "tratado por", "handled by");
-    // The request form is UC13's; these steps only need a request, so it has one answer.
-    private static final List<Map<String, String>> ANSWERS = List.of(Map.of("field", "Motivo", "answer", "Formação"));
+    private static final String TASKS = "/api/engine/tasks/";
+    private static final Map<String, String> PATH_COLUMNS = Map.of(
+            "passo",
+            "step",
+            "tratado por",
+            "handled by",
+            "motivos para devolver",
+            "reasons to return",
+            "motivos para rejeitar",
+            "reasons to reject");
+    // The request form is UC13's; these steps only need a request that closes, and the order a closing
+    // generates needs the trip's dates (UC22).
+    private static final List<Map<String, String>> ANSWERS = List.of(
+            Map.of("field", "Motivo", "answer", "Formação"),
+            Map.of("field", "Partida", "answer", "13/10/2026 08:00"),
+            Map.of("field", "Regresso", "answer", "14/10/2026 18:00"));
 
     // Who handles the steps of «Ajudas de custo» before the last one, as the Background has them.
     private static final Map<String, String> APPROVERS =
@@ -70,6 +86,9 @@ public class DocumentoSteps {
     @Autowired
     ProcedureSeed seed;
 
+    @Autowired
+    TestClosings.SettableClock clock;
+
     @Dado("que o Entra ID da organização tem estas contas")
     public void oEntraIdTemEstasContas(DataTable accounts) {
         identity.theOrganizationsEntraIdHasTheseAccounts(withColumns(accounts, ACCOUNT_COLUMNS));
@@ -88,17 +107,26 @@ public class DocumentoSteps {
         reviews.approvedItAt(second, requests.path(workflow).get(2));
     }
 
-    // The date and time are as the prototype shows them: «17/10/2026 às 15:30», in Lisbon.
-    // UC22 stand-in: the last step is approved, and the closing is recorded as UC22 does
+    // The date and time are as the prototype shows them: «17/10/2026 às 15:30», in Lisbon. As UC22's
+    // «Validar e fechar» does: «Rever», then closing, at that time on the Engine's clock.
     @E("{person} validou-o e fechou-o a {} às {}")
     public void validouEFechou(String person, String date, String time) {
-        reviews.approvedItAt(person, requests.path(workflow).getLast());
-        seed.closedAt(
-                requests.reference(),
-                LocalDate.parse(date, DATE)
-                        .atTime(LocalTime.parse(time))
-                        .atZone(LISBON)
-                        .toOffsetDateTime());
+        clock.setTo(LocalDate.parse(date, DATE)
+                .atTime(LocalTime.parse(time))
+                .atZone(LISBON)
+                .toInstant());
+        UUID task = reviews.taskAt(requests.path(workflow).getLast());
+        Browser browser = reviews.browserOf(person);
+        assertThat(browser.request().post(TASKS + task + "/take").statusCode())
+                .as(person + " takes the task")
+                .isEqualTo(200);
+        assertThat(browser.request()
+                        .contentType(ContentType.JSON)
+                        .body(Map.of("datesAccepted", false))
+                        .post(TASKS + task + "/close")
+                        .statusCode())
+                .as(person + " closes")
+                .isEqualTo(200);
     }
 
     // UC22's stand-in for a browser scenario: the document made when the procedure closed
@@ -107,10 +135,13 @@ public class DocumentoSteps {
         seed.generated(reference, filename, PDF, fixture("ordem_reembolso_AC-2026-0098.pdf"));
     }
 
+    // As it was stored when the procedure closed: what the scenarios then compare the download with
     @E("ao fechar foi gerada a ordem de reembolso {string}")
     public void aoFecharFoiGerada(String filename) {
-        generated = fixture(filename);
-        seed.generated(requests.reference(), filename, PDF, generated);
+        ProcedureSeed.StoredDocument document =
+                seed.document(requests.reference()).orElseThrow(() -> new AssertionError("no document was generated"));
+        assertThat(document.filename()).isEqualTo(filename);
+        generated = document.content();
     }
 
     // Another request of the same workflow, waiting at that step: whoever handles each step before it
