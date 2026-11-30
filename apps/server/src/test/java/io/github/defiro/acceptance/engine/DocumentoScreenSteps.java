@@ -41,9 +41,6 @@ public class DocumentoScreenSteps {
     private String person;
 
     @Autowired
-    DocumentoSteps documents;
-
-    @Autowired
     RequestSteps requests;
 
     // The port of the server under test, which also serves the web app
@@ -209,7 +206,7 @@ public class DocumentoScreenSteps {
                 .isEqualTo(true);
     }
 
-    // As UC17's «approves the request from his inbox»: «Rever», then «Aprovar», back on the inbox
+    // As UC22's «Validar e fechar»: «Rever», then the button, its confirmation, and back on the inbox
     @Quando("{person} o valida e fecha")
     public void validaEFecha(String person) {
         String reference = requests.reference();
@@ -218,13 +215,14 @@ public class DocumentoScreenSteps {
                         AriaRole.BUTTON,
                         new Page.GetByRoleOptions().setName(Pattern.compile("^Rever\\s*o pedido " + reference + " ")))
                 .click();
-        page.getByRole(
+        page.locator("#btn-fechar").click();
+        dialog().getByRole(
                         AriaRole.BUTTON,
-                        new Page.GetByRoleOptions().setName("Aprovar").setExact(true))
+                        new Locator.GetByRoleOptions()
+                                .setName("Validar e fechar")
+                                .setExact(true))
                 .click();
         page.waitForURL("**/caixa-de-tarefas");
-        // Until UC22 makes the document when the procedure closes
-        documents.storeFixtureFor(reference);
         this.reference = reference;
     }
 

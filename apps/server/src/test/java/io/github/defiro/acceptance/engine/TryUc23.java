@@ -18,10 +18,6 @@ import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -33,16 +29,14 @@ import org.springframework.context.ConfigurableApplicationContext;
  * TEST ONLY. Starts defiro on http://localhost:8080 to try UC23 by hand, with the data of its
  * feature file: the fake Entra ID with a sign-in screen to pick who signs in, the «Ajudas de custo»
  * workflow, the closed AC-2026-0098 with its «Ordem de reembolso», and AC-2026-0147 waiting for Joana
- * Pires at «Validação final». Until UC22 exists nothing generates the PDF, so this stores it: the test
- * fixture, or the file given with {@code --pdf=<path>}. AC-2026-0147 gets it too, ready for when Joana
- * closes it. Needs Docker (PostgreSQL in Testcontainers) and the web app built ({@code npm run build}
+ * Pires at «Validação final». Closing a procedure generates its PDF (UC22): AC-2026-0098 is closed here
+ * for real, and AC-2026-0147 gets its PDF when Joana closes it. Needs Docker (PostgreSQL in Testcontainers) and the web app built ({@code npm run build}
  * in apps/web). The working directory is apps/server.
  */
 public final class TryUc23 {
 
     private static final String WORKFLOW = "Ajudas de custo";
     private static final String TASKS = "/api/engine/tasks/";
-    private static final String PDF = "application/pdf";
     private static final String PLUGIN_VERSION = "0.1.0";
 
     // The accounts of the feature file's Background
@@ -90,16 +84,22 @@ public final class TryUc23 {
             new String[] {"Validação final", "RH · Formação"});
 
     // By the id of the form's question, as UC13 keeps them
-    private static final Map<String, Object> ANSWERS = Map.of(
-            "motivo", "Formação",
-            "destino", "Lisboa",
-            "desc", "Formação em contratação pública",
-            "transporte", "Transportes públicos");
+    // With the trip's dates and the payment details that the order of reimbursement needs (UC22)
+    private static final Map<String, Object> ANSWERS = Map.ofEntries(
+            Map.entry("motivo", "Formação"),
+            Map.entry("destino", "Lisboa"),
+            Map.entry("desc", "Formação em contratação pública"),
+            Map.entry("transporte", "Transportes públicos"),
+            Map.entry("partida", "2026-10-13T08:00"),
+            Map.entry("regresso", "2026-10-14T18:00"),
+            Map.entry("certIni", "2026-10-13"),
+            Map.entry("certFim", "2026-10-14"),
+            Map.entry("nif", "211908374"),
+            Map.entry("iban", "PT50001800033456123409871"));
 
     private TryUc23() {}
 
-    public static void main(String[] args) throws IOException {
-        byte[] pdf = pdf(args);
+    public static void main(String[] args) {
         FakeEntraId entraId = FakeEntraId.instance();
         entraId.directory(ACCOUNTS);
 
@@ -133,11 +133,10 @@ public final class TryUc23 {
         task = approve("Carla Dias", task);
         close("Joana Pires", task);
 
-        // AC-2026-0147: waits for Joana Pires at «Validação final»; its PDF is ready for when she closes it
+        // AC-2026-0147: waits for Joana Pires at «Validação final»; closing it makes its PDF
         task = submit(seed, workflow, draft, version, "AC-2026-0147");
         task = approve("Rui Matos", task);
         approve("Carla Dias", task);
-        seed.generated("AC-2026-0147", "ordem_reembolso_AC-2026-0147.pdf", PDF, pdf);
 
         entraId.showSignInScreen();
         System.out.println("""
@@ -152,17 +151,6 @@ public final class TryUc23 {
                 """);
     }
 
-    private static byte[] pdf(String[] args) throws IOException {
-        for (String arg : args) {
-            if (arg.startsWith("--pdf=")) {
-                return Files.readAllBytes(Path.of(arg.substring("--pdf=".length())));
-            }
-        }
-        try (InputStream in = TryUc23.class.getResourceAsStream("/fixtures/ordem_reembolso_AC-2026-0098.pdf")) {
-            return in.readAllBytes();
-        }
-    }
-
     private static UUID submit(
             ProcedureSeed seed, WorkflowSpecification workflow, UUID draft, int version, String ref) {
         Account ana = FakeEntraId.instance().account("Ana Ferreira");
@@ -172,8 +160,7 @@ public final class TryUc23 {
         return submitted.task();
     }
 
-    // As the inbox does: take the task, then approve it. The next step's task, or null once closed.
-    // UC22 closes it, and generates its order then
+    // As the inbox does: take the task, then close it, which generates its order
     private static void close(String person, UUID task) {
         Browser browser = new Browser();
         browser.signIn(person);

@@ -68,6 +68,7 @@ public class ValidacaoFinalSteps {
     private Pedido current;
     private Response response;
     private Response secondResponse;
+    private Response received;
     private String closer;
     private byte[] documentAtClosing;
     private Instant actedFrom;
@@ -167,6 +168,11 @@ public class ValidacaoFinalSteps {
                     .as(person + " takes " + pedido.reference)
                     .isEqualTo(200);
         }
+    }
+
+    /** For the screen steps, which act in a browser: the request the scenario is about. */
+    void focusOn(String reference) {
+        current = pedido(reference);
     }
 
     // What the request is like
@@ -415,7 +421,7 @@ public class ValidacaoFinalSteps {
     // Each row is the label of a line of the order and its value, read from the PDF's text
     @E("o documento mostra")
     public void oDocumentoMostra(DataTable lines) {
-        String text = documentText(current);
+        String text = documentText(documentResponse(current));
         for (Map<String, String> row : lines.asMaps()) {
             assertThat(text).contains(row.get("linha") + " " + row.get("valor"));
         }
@@ -427,9 +433,17 @@ public class ValidacaoFinalSteps {
         mostra(line, value);
     }
 
+    // UC23: the document as the person receives it, whoever asks for it
+    @Quando("{person} recebe o documento de {string}")
+    public void recebeODocumento(String person, String reference) {
+        received = browserOf(person).request().get(PROCEDURES + reference + "/document");
+        current = null;
+    }
+
     @E("mostra {string} como {string}")
     public void mostra(String line, String value) {
-        assertThat(documentText(current)).contains(line + " " + value);
+        assertThat(documentText(received != null && current == null ? received : documentResponse(current)))
+                .contains(line + " " + value);
     }
 
     // The history (UC25)
@@ -612,8 +626,7 @@ public class ValidacaoFinalSteps {
     }
 
     // The order's text, its lines in the order they are laid out, spaces made single
-    private String documentText(Pedido pedido) {
-        Response document = documentResponse(pedido);
+    private String documentText(Response document) {
         assertThat(document.statusCode()).as("the document is there").isEqualTo(200);
         try (PDDocument pdf = Loader.loadPDF(document.asByteArray())) {
             PDFTextStripper stripper = new PDFTextStripper();

@@ -7,6 +7,7 @@ import io.cucumber.java.pt.Dado;
 import io.cucumber.java.pt.E;
 import io.cucumber.java.pt.Então;
 import io.cucumber.java.pt.Quando;
+import io.github.defiro.FakeEntraId;
 import io.github.defiro.acceptance.AccessSteps;
 import io.github.defiro.acceptance.Browser;
 import io.github.defiro.acceptance.identity.IdentitySteps;
@@ -14,9 +15,6 @@ import io.github.defiro.engine.internal.ProcedureSeed;
 import io.github.defiro.engine.internal.TestClosings;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
@@ -41,7 +39,6 @@ import org.springframework.http.HttpHeaders;
 public class DocumentoSteps {
 
     private static final String PROCEDURES = "/api/engine/procedures/";
-    private static final String PDF = "application/pdf";
     private static final ZoneId LISBON = ZoneId.of("Europe/Lisbon");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final Map<String, String> ACCOUNT_COLUMNS =
@@ -129,12 +126,6 @@ public class DocumentoSteps {
                 .isEqualTo(200);
     }
 
-    // UC22's stand-in for a browser scenario: the document made when the procedure closed
-    void storeFixtureFor(String reference) {
-        String filename = "ordem_reembolso_" + reference + ".pdf";
-        seed.generated(reference, filename, PDF, fixture("ordem_reembolso_AC-2026-0098.pdf"));
-    }
-
     // As it was stored when the procedure closed: what the scenarios then compare the download with
     @E("ao fechar foi gerada a ordem de reembolso {string}")
     public void aoFecharFoiGerada(String filename) {
@@ -161,6 +152,20 @@ public class DocumentoSteps {
                 reviews.approvedItAt(approver, path.get(k));
             }
         }
+    }
+
+    // Directly in the directory, after the procedure closed: what the document says does not follow it
+    @Dado("que o cargo de {person} passou a {string}")
+    public void oCargoPassouA(String person, String jobTitle) {
+        FakeEntraId.Account account = FakeEntraId.instance().account(person);
+        FakeEntraId.instance()
+                .save(new FakeEntraId.Account(
+                        account.name(),
+                        account.unit(),
+                        jobTitle,
+                        account.manager(),
+                        account.appRole(),
+                        account.groups()));
     }
 
     @Quando("{person} pede o documento de {string}")
@@ -226,15 +231,6 @@ public class DocumentoSteps {
                         })
                         .toList());
         return DataTable.create(rows, table.getTableConverter());
-    }
-
-    private static byte[] fixture(String filename) {
-        try (InputStream in = DocumentoSteps.class.getResourceAsStream("/fixtures/" + filename)) {
-            assertThat(in).as("the fixture " + filename).isNotNull();
-            return in.readAllBytes();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     private static String sha256(byte[] content) {
