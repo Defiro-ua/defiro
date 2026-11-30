@@ -651,6 +651,78 @@ describe('«Rever pedido» (UC17)', () => {
   })
 })
 
+describe('the final validation (UC22)', () => {
+  const check = (name: string, message: string, extra: Partial<api.Check> = {}): api.Check => ({
+    name,
+    passed: true,
+    message,
+    detail: null,
+    fields: [],
+    ...extra,
+  })
+  const datesOk = check('certificate-dates', 'As datas do certificado coincidem com a deslocação.')
+  const datesBad = check('certificate-dates', 'As datas do certificado não coincidem com a deslocação.', {
+    passed: false,
+    detail: 'O certificado indica 09/11/2026 a 11/11/2026 e a deslocação foi de 09/11/2026 a 10/11/2026.',
+    fields: ['certFim'],
+  })
+  const receipts = check('receipts', '1 comprovativo junto.')
+  const previous = check('previous-steps', 'Aprovado em todos os passos anteriores.')
+  const final = (checks: api.Check[]): ReviewRequest => ({
+    ...request,
+    reference: 'AC-2026-0122',
+    currentStep: 's4',
+    finalValidation: true,
+    checks,
+    answers: [
+      { field: 'certIni', label: 'Início do certificado', type: 'date', value: '2026-11-09', changed: false, previous: null },
+      { field: 'certFim', label: 'Fim do certificado', type: 'date', value: '2026-11-11', changed: false, previous: null },
+    ],
+  })
+
+  it('lists the passed checks with «Confirmado:», no label and no confirmation', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final([datesOk, receipts, previous]) })
+    openAt('/pedidos/AC-2026-0122')
+
+    const list = await screen.findByRole('list', { name: 'Verificações automáticas' })
+    expect(within(list).getAllByText(/Confirmado:/)).toHaveLength(3)
+    expect(list).toHaveTextContent('Confirmado: 1 comprovativo junto.')
+    expect(screen.queryByText('Não coincide com a deslocação')).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /aceito as datas/ })).not.toBeInTheDocument()
+  })
+
+  it('shows a failed check in bold red with its detail, labels the field and asks to confirm the dates', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final([datesBad, receipts, previous]) })
+    openAt('/pedidos/AC-2026-0122')
+
+    const list = await screen.findByRole('list', { name: 'Verificações automáticas' })
+    expect(within(list).getByText(/Atenção:/)).toBeInTheDocument()
+    expect(
+      within(list)
+        .getByText(/não coincidem/)
+        .closest('.font-bold'),
+    ).toHaveClass('text-error')
+    expect(list).toHaveTextContent('O certificado indica 09/11/2026 a 11/11/2026')
+
+    const data = screen.getByRole('region', { name: 'Dados do pedido' })
+    const end = within(data).getByText('Fim do certificado').closest('div') as HTMLElement
+    const start = within(data).getByText('Início do certificado').closest('div') as HTMLElement
+    expect(within(end).getByText('Não coincide com a deslocação')).toBeInTheDocument()
+    expect(within(start).queryByText('Não coincide com a deslocação')).not.toBeInTheDocument()
+
+    expect(screen.getByRole('checkbox', { name: /Verifiquei o certificado e aceito as datas como estão/ })).toBeRequired()
+    expect(screen.getByText(/Obrigatório para validar e fechar/)).toBeInTheDocument()
+  })
+
+  it('has no checks section at another step', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
+    openAt('/pedidos/AC-2026-0147')
+
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryByRole('list', { name: 'Verificações automáticas' })).not.toBeInTheDocument()
+  })
+})
+
 describe('returning and rejecting (UC18)', () => {
   const message = 'Corrija a data de regresso e junte o certificado, por favor.'
   const note = { field: 'regresso', label: 'Regresso', text: 'Indicou 10/11/2026; o certificado de presença diz 09/11/2026.' }

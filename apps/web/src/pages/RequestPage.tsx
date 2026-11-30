@@ -28,6 +28,8 @@ import { closingNotice, dateTime, decidedNotice, failedNotice, refusedNotice, re
 import { goesTo } from '../review/destination'
 import { EndMenus, type EndOutcome, type Why } from '../review/EndMenus'
 import { FieldNotes } from '../review/FieldNotes'
+import { datesFailed, failedFields } from '../review/checks'
+import { DatesConfirmation, FinalChecks, MismatchLabel } from '../review/FinalChecks'
 import { firstName } from '../review/people'
 import { secondarySmall } from '../review/styles'
 import { shown } from '../review/answers'
@@ -113,6 +115,12 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
     />
   )
   const [busy, setBusy] = useState(false)
+  // The final validation (UC22): the checks, and the confirmation of the certificate's dates that «Validar e fechar» needs
+  const [datesAccepted, setDatesAccepted] = useState(false)
+  const [datesError, setDatesError] = useState<string | null>(null)
+  const datesRef = useRef<HTMLInputElement>(null)
+  const mismatched = failedFields(r.checks)
+  const confirmDates = r.task !== null && r.finalValidation && datesFailed(r.checks)
 
   const current = r.path.findIndex((s) => s.id === r.currentStep)
 
@@ -214,6 +222,7 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
                   <dd className="m-0 flex min-w-0 flex-[1_1_320px] flex-col gap-1">
                     <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
                       <span className="flex-[1_1_200px] text-[16px] leading-6 tabular-nums [overflow-wrap:anywhere]">{shown(a.type, a.value)}</span>
+                      {mismatched.has(a.field) && <MismatchLabel />}
                       {a.changed && (
                         <Chip tone="info" icon="pen">
                           Alterado
@@ -300,6 +309,18 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
                 <Icon name="message" size={16} className="mt-px text-accent-ink" />
                 <span>{notesSummary(Object.keys(notes).length, r)}</span>
               </p>
+              {r.finalValidation && r.checks.length > 0 && <FinalChecks checks={r.checks} />}
+              {confirmDates && (
+                <DatesConfirmation
+                  checked={datesAccepted}
+                  onChange={(accepted) => {
+                    setDatesAccepted(accepted)
+                    setDatesError(null)
+                  }}
+                  error={datesError}
+                  inputRef={datesRef}
+                />
+              )}
               <div className="flex flex-col gap-2.5" role="group" aria-label="Decisão">
                 <EndMenus
                   requester={r.requester}
