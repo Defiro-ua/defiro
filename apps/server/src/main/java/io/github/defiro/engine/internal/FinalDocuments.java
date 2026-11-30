@@ -2,6 +2,7 @@ package io.github.defiro.engine.internal;
 
 import io.github.defiro.identity.Person;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
@@ -10,8 +11,6 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class FinalDocuments {
-
-    private static final String CLOSED = "closed";
 
     private final Procedures procedures;
     private final GeneratedDocuments generatedDocuments;
@@ -33,11 +32,12 @@ class FinalDocuments {
      * about the procedure, so that they can't learn whether it is closed.
      */
     Optional<Opened> open(String reference, Person person) {
+        UUID me = PersonIds.of(person);
         return procedures.find(reference).flatMap(procedure -> {
-            if (!procedure.requester().equals(person.id()) && !closedBy(procedure, person)) {
+            if (!procedure.requester().equals(me) && !closedBy(procedure, me)) {
                 throw new NotAllowedException();
             }
-            if (!CLOSED.equals(procedure.status())) {
+            if (!Procedures.CLOSED.equals(procedure.state())) {
                 return Optional.empty();
             }
             return generatedDocuments
@@ -48,10 +48,10 @@ class FinalDocuments {
 
     // The closing is the newest approval of a procedure that is closed now: an approval that was
     // undone, or an earlier one, closed nothing.
-    private boolean closedBy(Procedures.Procedure procedure, Person person) {
-        return CLOSED.equals(procedure.status())
-                && auditLog.latest(procedure.id(), Decisions.APPROVED)
-                        .map(entry -> person.id().equals(entry.actor()))
+    private boolean closedBy(Procedures.Procedure procedure, UUID person) {
+        return Procedures.CLOSED.equals(procedure.state())
+                && auditLog.latest(procedure.id(), Outcome.APPROVED.code())
+                        .map(entry -> person.equals(entry.actor()))
                         .orElse(false);
     }
 }

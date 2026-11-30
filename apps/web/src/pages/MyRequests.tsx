@@ -7,7 +7,7 @@ import type { IconName } from '../components/Icon'
 import { date } from '../review/notices'
 
 const states: Record<string, { tone: Tone; icon: IconName; text: string }> = {
-  in_progress: { tone: 'info', icon: 'clock', text: 'Em curso' },
+  'in-progress': { tone: 'info', icon: 'clock', text: 'Em curso' },
   returned: { tone: 'warn', icon: 'alertTriangle', text: 'Devolvido' },
   rejected: { tone: 'bad', icon: 'x', text: 'Rejeitado' },
   closed: { tone: 'ok', icon: 'check', text: 'Fechado' },

@@ -95,16 +95,23 @@ class LetterheadPdf {
 
         h.append("<h1>").append(esc(document.title())).append("</h1>");
         if (document.reference() != null && !document.reference().isBlank()) {
-            h.append("<p class=\"reference\">").append(esc(document.reference())).append("</p>");
+            h.append("<p class=\"reference\">")
+                    .append(esc(document.reference()))
+                    .append("</p>");
         }
         int n = 0;
         for (Section section : document.sections()) {
-            h.append("<div class=\"section\"><h2>").append(++n).append(". ")
+            h.append("<div class=\"section\"><h2>")
+                    .append(++n)
+                    .append(". ")
                     .append(esc(section.heading()))
                     .append("</h2><table class=\"rows\">");
             for (Row row : section.rows()) {
-                h.append("<tr><th>").append(esc(row.label())).append("</th><td>")
-                        .append(esc(row.value())).append("</td></tr>");
+                h.append("<tr><th>")
+                        .append(esc(row.label()))
+                        .append("</th><td>")
+                        .append(esc(row.value()))
+                        .append("</td></tr>");
             }
             h.append("</table></div>");
         }

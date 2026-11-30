@@ -20,23 +20,31 @@ class LetterheadPdfTest {
     /** An «Ordem de reembolso» as UC22 will fill it in, with the prototype's closed request AC-2026-0098. */
     static Document ordemDeReembolso(int extraSections) {
         var sections = new ArrayList<>(List.of(
-                new Section("Requerente", List.of(
-                        new Row("Nome", "Ana Ferreira, Técnica Superior"),
-                        new Row("Unidade orgânica", "Divisão de Recursos Humanos"),
-                        new Row("NIF", "123 456 789"),
-                        new Row("IBAN", "PT50 0035 0000 1234 5678 9015 4"))),
-                new Section("Deslocação", List.of(
-                        new Row("Destino e motivo", "Lisboa · Formação em contratação pública"),
-                        new Row("Período", "14/10/2026 08:00 a 15/10/2026 19:30"))),
-                new Section("Valores a reembolsar", List.of(
-                        new Row("Ajudas de custo · 2 dias", "100,40 €"),
-                        new Row("Despesas com fatura", "62,15 €"),
-                        new Row("Total a reembolsar", "162,55 €"))),
-                new Section("Validação", List.of(
-                        new Row("Validado por", "Joana Pires, Técnica de Recursos Humanos, a 19/10/2026")))));
+                new Section(
+                        "Requerente",
+                        List.of(
+                                new Row("Nome", "Ana Ferreira, Técnica Superior"),
+                                new Row("Unidade orgânica", "Divisão de Recursos Humanos"),
+                                new Row("NIF", "123 456 789"),
+                                new Row("IBAN", "PT50 0035 0000 1234 5678 9015 4"))),
+                new Section(
+                        "Deslocação",
+                        List.of(
+                                new Row("Destino e motivo", "Lisboa · Formação em contratação pública"),
+                                new Row("Período", "14/10/2026 08:00 a 15/10/2026 19:30"))),
+                new Section(
+                        "Valores a reembolsar",
+                        List.of(
+                                new Row("Ajudas de custo · 2 dias", "100,40 €"),
+                                new Row("Despesas com fatura", "62,15 €"),
+                                new Row("Total a reembolsar", "162,55 €"))),
+                new Section(
+                        "Validação",
+                        List.of(new Row("Validado por", "Joana Pires, Técnica de Recursos Humanos, a 19/10/2026")))));
         for (int i = 0; i < extraSections; i++) {
-            sections.add(new Section("Despesa " + (i + 1), List.of(
-                    new Row("Descrição", "Bilhete de comboio Aveiro – Lisboa"), new Row("Valor", "31,10 €"))));
+            sections.add(new Section(
+                    "Despesa " + (i + 1),
+                    List.of(new Row("Descrição", "Bilhete de comboio Aveiro – Lisboa"), new Row("Valor", "31,10 €"))));
         }
         return new Document(
                 "Ordem de reembolso",
@@ -82,8 +90,8 @@ class LetterheadPdfTest {
 
     @Test
     void repeats_header_and_footer_and_counts_pages_on_a_long_document() throws Exception {
-        byte[] pdf = new LetterheadPdf(Letterhead.CMA.withUnit("Divisão de Recursos Humanos"))
-                .render(ordemDeReembolso(14));
+        byte[] pdf =
+                new LetterheadPdf(Letterhead.CMA.withUnit("Divisão de Recursos Humanos")).render(ordemDeReembolso(14));
         keep(pdf, "letterhead-sample-long.pdf");
 
         try (PDDocument doc = Loader.loadPDF(pdf)) {
@@ -104,7 +112,8 @@ class LetterheadPdfTest {
 
     @Test
     void escapes_what_the_requester_typed() {
-        var document = new Document("Ordem <b>", null, List.of(new Section("A & B", List.of(new Row("x", "<script>")))), null);
+        var document =
+                new Document("Ordem <b>", null, List.of(new Section("A & B", List.of(new Row("x", "<script>")))), null);
         String html = new LetterheadPdf(Letterhead.CMA).html(document);
         assertThat(html).doesNotContain("<script>").contains("&lt;script&gt;").contains("A &amp; B");
     }

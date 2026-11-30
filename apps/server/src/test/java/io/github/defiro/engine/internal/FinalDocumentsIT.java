@@ -16,12 +16,12 @@ import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
-import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,12 +63,12 @@ class FinalDocumentsIT {
     @Autowired
     MockMvc mvc;
 
-    final Person ana = new Person("ana", "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", List.of());
-    final Person rui = new Person("rui", "Rui Matos", "Chefe de Divisão", HEADS_UNIT, List.of());
-    final Person carla = new Person("carla", "Carla Dias", "Técnica da Divisão Financeira", FINANCE_UNIT, List.of());
-    final Person sofia =
-            new Person("sofia", "Sofia Almeida", "Gestora de workflows", "Modernização Administrativa", List.of());
-    final Person joana = new Person("joana", "Joana Pires", "Técnica de Recursos Humanos", UNIT, List.of());
+    // The candidates of a task are the people defiro knows when it is created (Members)
+    final Person ana = Staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+    final Person rui = Staff.join("Rui Matos", HEADS_UNIT, "Chefe de Divisão");
+    final Person carla = Staff.join("Carla Dias", FINANCE_UNIT, "Técnica da Divisão Financeira");
+    final Person sofia = Staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
+    final Person joana = Staff.join("Joana Pires", UNIT, "Técnica de Recursos Humanos");
 
     byte[] pdf;
     UUID draft;
@@ -77,7 +77,7 @@ class FinalDocumentsIT {
     StepSpecification first;
     StepSpecification second;
     StepSpecification last;
-    Decisions.Approved closing;
+    Decisions.Decided closing;
 
     @BeforeEach
     void joanaClosedAnasRequest() throws IOException {
@@ -86,20 +86,14 @@ class FinalDocumentsIT {
         second = step("Verificação financeira", "review", FINANCE_UNIT);
         last = step("Validação final", "final-validation", UNIT);
         draft = UUID.randomUUID();
+        List<StepSpecification> steps = List.of(request, first, second, last);
         version = deployment.deploy(
                 new WorkflowSpecification(
-                        WorkflowSpecification.SCHEMA_VERSION,
-                        "Ajudas de custo",
-                        List.of(request, first, second, last),
-                        List.of(
-                                new Transition(request.id(), "submitted", first.id()),
-                                new Transition(first.id(), Decisions.APPROVED, second.id()),
-                                new Transition(second.id(), Decisions.APPROVED, last.id()),
-                                new Transition(last.id(), Decisions.APPROVED, null))),
+                        WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
                 new Publication("sofia", draft, 1));
         ProcedureSeed.Submitted submitted = submit(REFERENCE);
-        Decisions.Approved byRui = approve(submitted.task(), rui);
-        Decisions.Approved byCarla = approve(byRui.nextTask(), carla);
+        Decisions.Decided byRui = approve(submitted.task(), rui);
+        Decisions.Decided byCarla = approve(byRui.nextTask(), carla);
         closing = approve(byCarla.nextTask(), joana);
         seed.closedAt(REFERENCE, OffsetDateTime.parse("2026-10-17T15:30:00+01:00"));
         pdf = fixture();
@@ -134,9 +128,9 @@ class FinalDocumentsIT {
     // Whatever else is stored is never shown inline: only a PDF of defiro's own making is.
     @Test
     void aStoredTypeThatIsNotPdfIsNotServed() throws Exception {
-        String other = "AC-2026-0148";
-        Decisions.Approved byRui = approve(submit(other).task(), rui);
-        Decisions.Approved byCarla = approve(byRui.nextTask(), carla);
+        String other = "IT-" + UUID.randomUUID().toString().substring(0, 8);
+        Decisions.Decided byRui = approve(submit(other).task(), rui);
+        Decisions.Decided byCarla = approve(byRui.nextTask(), carla);
         approve(byCarla.nextTask(), joana);
         seed.closedAt(other, OffsetDateTime.parse("2026-10-17T15:30:00+01:00"));
         seed.generated(other, "pagina.html", "text/html", "<script>alert(1)</script>".getBytes());
@@ -149,9 +143,9 @@ class FinalDocumentsIT {
     // Not closed yet: waiting at the last step, with a stored document all the same.
     @Test
     void notClosedHasNoDocument() {
-        String open = "AC-2026-0147";
+        String open = "IT-" + UUID.randomUUID().toString().substring(0, 8);
         approve(submit(open).task(), rui);
-        seed.generated(open, "ordem_reembolso_AC-2026-0147.pdf", "application/pdf", pdf);
+        seed.generated(open, "ordem_reembolso_" + open + ".pdf", "application/pdf", pdf);
 
         assertThat(finalDocuments.open(open, ana)).isEmpty();
     }
@@ -188,7 +182,7 @@ class FinalDocumentsIT {
         assertThat(finalDocuments.open("AC-2026-9999", sofia)).isEmpty();
     }
 
-    private Decisions.Approved approve(UUID task, Person person) {
+    private Decisions.Decided approve(UUID task, Person person) {
         decisions.take(task, person);
         return decisions.approve(task, person).orElseThrow();
     }
@@ -198,10 +192,10 @@ class FinalDocumentsIT {
                 reference,
                 draft,
                 version,
-                request.id(),
                 first,
-                new RequestData.Requester(ana.id(), ana.name(), ana.jobTitle(), ana.unit(), "Rui Matos"),
-                List.of());
+                Staff.id(ana),
+                new RequestData.Requester(ana.name(), ana.jobTitle(), ana.unit(), "Rui Matos"),
+                Map.of());
     }
 
     private static byte[] fixture() throws IOException {
@@ -222,6 +216,7 @@ class FinalDocumentsIT {
                 name,
                 handledBy,
                 null,
+                List.of(),
                 List.of(),
                 List.of());
     }

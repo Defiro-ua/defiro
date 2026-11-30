@@ -2,7 +2,7 @@
 -- engine.file, the bytes are in the File store, found by storage_key, and sha256 tells if they
 -- changed.
 create table engine.generated_document (
-    procedure_id uuid         primary key references engine.procedure,
+    procedure    uuid         primary key references engine.procedure (id),
     filename     varchar(255) not null,
     media_type   varchar(100) not null,
     storage_key  varchar(255) not null unique,

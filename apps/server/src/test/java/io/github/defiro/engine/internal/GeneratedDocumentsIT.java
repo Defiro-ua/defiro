@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.defiro.TestcontainersConfiguration;
-import io.github.defiro.engine.deployment.Deployment;
-import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.GeneratedDocuments.Document;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -25,9 +23,6 @@ class GeneratedDocumentsIT {
     GeneratedDocuments documents;
 
     @Autowired
-    Deployment deployment;
-
-    @Autowired
     JdbcClient jdbc;
 
     final byte[] pdf = "%PDF-1.7 ordem de reembolso".getBytes(StandardCharsets.UTF_8);
@@ -36,18 +31,16 @@ class GeneratedDocumentsIT {
 
     @BeforeEach
     void aProcedureIsRunning() {
-        UUID draft = UUID.randomUUID();
-        int version = deployment.deploy(
-                SpecificationVersionsIT.specification("Ajudas de custo"), new Publication("sofia.almeida", draft, 1));
         procedure = UUID.randomUUID();
         jdbc.sql("""
-                        insert into engine.procedure (id, reference, draft, version, requester_id, current_step_id, status)
-                        values (:id, :reference, :draft, :version, :requester, 'pedido', 'running')""")
+                        insert into engine.procedure
+                            (id, draft, version, specification, reference, current_step, requester)
+                        values (:id, :draft, 1, cast(:specification as jsonb), :reference, 'pedido', :requester)""")
                 .param("id", procedure)
-                .param("reference", procedure.toString().substring(0, 20))
-                .param("draft", draft)
-                .param("version", version)
-                .param("requester", UUID.randomUUID().toString())
+                .param("draft", UUID.randomUUID())
+                .param("specification", ProcedureTablesIT.SPECIFICATION)
+                .param("reference", "IT-" + procedure.toString().substring(0, 8))
+                .param("requester", UUID.randomUUID())
                 .update();
     }
 

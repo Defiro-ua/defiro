@@ -9,13 +9,12 @@ import io.github.defiro.acceptance.Browser;
 import io.github.defiro.acceptance.WebApp;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
+import io.github.defiro.engine.internal.Flows;
 import io.github.defiro.engine.internal.ProcedureSeed;
 import io.github.defiro.engine.internal.ProcedureSeed.Submitted;
-import io.github.defiro.engine.internal.RequestData.Answer;
 import io.github.defiro.engine.internal.RequestData.Requester;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
-import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
@@ -27,6 +26,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -91,11 +91,12 @@ public final class TryUc23 {
             new String[] {"Verificação financeira", "Divisão Financeira"},
             new String[] {"Validação final", "RH · Formação"});
 
-    private static final List<Answer> ANSWERS = List.of(
-            new Answer("motivo", "Motivo", "Formação"),
-            new Answer("destino", "Destino", "Lisboa"),
-            new Answer("desc", "Descrição", "Formação em contratação pública"),
-            new Answer("transporte", "Transporte", "Comboio"));
+    // By the id of the form's question, as UC13 keeps them
+    private static final Map<String, Object> ANSWERS = Map.of(
+            "motivo", "Formação",
+            "destino", "Lisboa",
+            "desc", "Formação em contratação pública",
+            "transporte", "Transportes públicos");
 
     private TryUc23() {}
 
@@ -173,15 +174,9 @@ public final class TryUc23 {
     private static UUID submit(
             ProcedureSeed seed, WorkflowSpecification workflow, UUID draft, int version, String ref) {
         Account ana = FakeEntraId.instance().account("Ana Ferreira");
-        Requester requester = new Requester(ana.id(), ana.name(), ana.jobTitle(), ana.unit(), ana.manager());
+        Requester requester = new Requester(ana.name(), ana.jobTitle(), ana.unit(), ana.manager());
         Submitted submitted = seed.submit(
-                ref,
-                draft,
-                version,
-                workflow.steps().getFirst().id(),
-                workflow.steps().get(1),
-                requester,
-                ANSWERS);
+                ref, draft, version, workflow.steps().get(1), UUID.fromString(ana.id()), requester, ANSWERS);
         return submitted.task();
     }
 
@@ -211,20 +206,10 @@ public final class TryUc23 {
                     PATH.get(k)[1],
                     null,
                     List.of(),
-                    List.of()));
+                    List.of(),
+                    k == 0 ? RequestSteps.FORM : List.of()));
         }
-        List<Transition> transitions = new ArrayList<>();
-        for (int k = 0; k < steps.size(); k++) {
-            String from = steps.get(k).id();
-            String next = k + 1 < steps.size() ? steps.get(k + 1).id() : null;
-            if (k == 0) {
-                transitions.add(new Transition(from, "submitted", next));
-                continue;
-            }
-            transitions.add(new Transition(from, "approved", next));
-            transitions.add(new Transition(from, "returned", steps.getFirst().id()));
-            transitions.add(new Transition(from, "rejected", null));
-        }
-        return new WorkflowSpecification(WorkflowSpecification.SCHEMA_VERSION, WORKFLOW, steps, transitions);
+        return new WorkflowSpecification(
+                WorkflowSpecification.SCHEMA_VERSION, WORKFLOW, steps, Flows.asTheDesigner(steps));
     }
 }

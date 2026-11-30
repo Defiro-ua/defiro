@@ -19,6 +19,6 @@ class MyRequestsController {
 
     @GetMapping("/api/engine/my-requests")
     List<Procedures.Mine> myRequests(@AuthenticationPrincipal ClaimAccessor user) {
-        return procedures.of(Person.of(user).id());
+        return procedures.of(PersonIds.of(Person.of(user)));
     }
 }

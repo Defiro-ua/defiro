@@ -30,7 +30,7 @@ class GeneratedDocuments {
         Document document = new Document(procedure, filename, mediaType, Digests.sha256(content));
         String key = storageKey(procedure);
         jdbc.sql("""
-                        insert into engine.generated_document (procedure_id, filename, media_type, storage_key, sha256)
+                        insert into engine.generated_document (procedure, filename, media_type, storage_key, sha256)
                         values (:procedure, :filename, :mediaType, :key, :sha256)""")
                 .param("procedure", procedure)
                 .param("filename", filename)
@@ -45,11 +45,11 @@ class GeneratedDocuments {
     /** The document of the procedure, once it has one. */
     Optional<Document> of(UUID procedure) {
         return jdbc.sql("""
-                        select procedure_id, filename, media_type, sha256
-                        from engine.generated_document where procedure_id = :procedure""")
+                        select procedure, filename, media_type, sha256
+                        from engine.generated_document where procedure = :procedure""")
                 .param("procedure", procedure)
                 .query((row, n) -> new Document(
-                        row.getObject("procedure_id", UUID.class),
+                        row.getObject("procedure", UUID.class),
                         row.getString("filename"),
                         row.getString("media_type"),
                         row.getString("sha256")))

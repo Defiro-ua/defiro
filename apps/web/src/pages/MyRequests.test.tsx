@@ -20,7 +20,7 @@ const closed: MyRequest = {
 const inProgress: MyRequest = {
   reference: 'AC-2026-0147',
   workflow: 'Ajudas de custo',
-  status: 'in_progress',
+  status: 'in-progress',
   currentStep: 'Verificação financeira',
   closedAt: null,
   hasDocument: false,
