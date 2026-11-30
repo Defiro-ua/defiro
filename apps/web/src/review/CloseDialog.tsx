@@ -5,6 +5,8 @@ type Props = {
   reference: string
   /** While the server closes the procedure: nothing can be chosen */
   busy: boolean
+  /** The id of the button that opened the dialog, which gets the focus back (a click does not focus a button in every browser) */
+  returnFocusTo: string
   onCancel: () => void
   onConfirm: () => void
 }
@@ -13,19 +15,18 @@ type Props = {
  * Asks before closing the procedure (UC22), since closing cannot be undone. It is open while it is
  * rendered, starts on «Cancelar», and gives the focus back to whatever opened it when it goes.
  */
-export function CloseDialog({ reference, busy, onCancel, onConfirm }: Props) {
+export function CloseDialog({ reference, busy, returnFocusTo, onCancel, onConfirm }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null
     const d = ref.current
     if (d && !d.open) d.showModal()
     document.getElementById('fechar-cancelar')?.focus()
     return () => {
       if (d?.open) d.close()
-      if (opener && opener !== document.body && document.contains(opener)) opener.focus()
+      document.getElementById(returnFocusTo)?.focus()
     }
-  }, [])
+  }, [returnFocusTo])
 
   const cancel = () => {
     if (!busy) onCancel()

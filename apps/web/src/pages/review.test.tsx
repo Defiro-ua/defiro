@@ -516,6 +516,20 @@ describe('«Rever pedido» (UC17)', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 
+  it('approving a last step that is not a final validation keeps the ordinary notice, with «Desfazer» and no «Ver documento»', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
+    vi.mocked(api.approve).mockResolvedValue({ done: true, result: ended })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Aprovar' }))
+
+    expect(await screen.findByText('Pedido aprovado')).toBeInTheDocument()
+    expect(screen.queryByText('Procedimento fechado')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ver documento' })).not.toBeInTheDocument()
+  })
+
   const closing = { notice: { titulo: 'Procedimento fechado' }, undo: { task: 't1', reference: 'AC-2026-0147' }, document: 'AC-2026-0147' }
 
   it('«PDF guardado» never carries «Desfazer»: saving the closing PDF leaves no undo of the approval', async () => {
@@ -1164,6 +1178,21 @@ describe('«Validar e fechar» (UC22)', () => {
 
     await screen.findByText('Procedimento fechado')
     expect(api.close).toHaveBeenCalledWith('t1', true)
+  })
+
+  it('focuses the box again on every click, even when the error is already showing', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: wrongDates })
+    openAt('/pedidos/AC-2026-0147')
+    const box = await screen.findByRole('checkbox', { name: /Verifiquei o certificado/ })
+
+    await userEvent.click(await closeButton())
+    expect(box).toHaveFocus()
+    ;(await closeButton()).focus()
+    expect(box).not.toHaveFocus()
+    await userEvent.click(await closeButton())
+
+    expect(box).toHaveFocus()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('with the dates in conflict and not accepted, shows the error and focuses the box instead of asking', async () => {

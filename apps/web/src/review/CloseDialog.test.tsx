@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CloseDialog } from './CloseDialog'
@@ -37,13 +37,33 @@ describe('CloseDialog', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1)
   })
 
-  it('disables both buttons and ignores Escape while it is closing', async () => {
+  it("disables both buttons and ignores Escape and the browser's cancel while it is closing", () => {
     const onCancel = vi.fn()
     render(<CloseDialog reference="AC-2026-0147" busy onCancel={onCancel} onConfirm={vi.fn()} />)
 
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Validar e fechar' })).toBeDisabled()
-    await userEvent.keyboard('{Escape}')
+    const dialog = screen.getByRole('dialog')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    const notPrevented = fireEvent(dialog, new Event('cancel', { cancelable: true }))
+    expect(notPrevented).toBe(false)
     expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  it('gives the focus back to the button that opened it, even when a click did not focus that button', () => {
+    function Page({ open }: { open: boolean }) {
+      return (
+        <>
+          <button id="opener">Validar e fechar</button>
+          {open && <CloseDialog reference="AC-2026-0147" busy={false} returnFocusTo="opener" onCancel={vi.fn()} onConfirm={vi.fn()} />}
+        </>
+      )
+    }
+    const { rerender } = render(<Page open />)
+    expect(document.getElementById('opener')).not.toHaveFocus()
+
+    rerender(<Page open={false} />)
+
+    expect(document.getElementById('opener')).toHaveFocus()
   })
 })

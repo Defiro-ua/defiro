@@ -177,6 +177,7 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
   function startClosing() {
     if (confirmDates && !datesAccepted) {
       setDatesError(datesRequired)
+      datesRef.current?.focus()
       return
     }
     setConfirming(true)
@@ -407,7 +408,15 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
           )}
         </div>
       </div>
-      {confirming && <CloseDialog reference={r.reference} busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => closeIt(r.task as string)} />}
+      {confirming && (
+        <CloseDialog
+          reference={r.reference}
+          busy={busy}
+          returnFocusTo="btn-fechar"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => closeIt(r.task as string)}
+        />
+      )}
     </>
   )
 }
