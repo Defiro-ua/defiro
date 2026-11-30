@@ -64,6 +64,28 @@ class AuditLog {
                 .update();
     }
 
+    /** As the other append, at the given time rather than now: the one instant of a closing (UC22). */
+    void append(
+            UUID actor,
+            String role,
+            UUID procedure,
+            String action,
+            UUID task,
+            Map<String, Object> details,
+            OffsetDateTime at) {
+        jdbc.sql("""
+                        insert into engine.audit_entry (procedure, actor, actor_role, action, task, details, at)
+                        values (:procedure, :actor, :role, :action, :task, cast(:details as jsonb), :at)""")
+                .param("procedure", procedure)
+                .param("actor", actor)
+                .param("role", role)
+                .param("action", action)
+                .param("task", task)
+                .param("details", json.writeValueAsString(details))
+                .param("at", at)
+                .update();
+    }
+
     /** The newest entry with this action about this task, such as the decision on it. */
     Optional<Entry> last(String action, UUID task) {
         return jdbc.sql("""

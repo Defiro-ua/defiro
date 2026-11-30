@@ -24,9 +24,11 @@ import org.springframework.web.bind.annotation.RestController;
 class TaskController {
 
     private final Decisions decisions;
+    private final Closings closings;
 
-    TaskController(Decisions decisions) {
+    TaskController(Decisions decisions, Closings closings) {
         this.decisions = decisions;
+        this.closings = closings;
     }
 
     /** «Rever» in the inbox: the candidate takes the task, so nobody else reviews it meanwhile. */
@@ -61,13 +63,29 @@ class TaskController {
         return ResponseEntity.of(decisions.reject(id, why.reasons(), why.message(), Person.of(user)));
     }
 
+    /** Whether whoever closes accepts the certificate's dates as they are. With no body, they do not. */
+    record Closing(boolean datesAccepted) {}
+
+    /** «Validar e fechar» (UC22): closes the procedure, and its reimbursement order is generated. */
+    @PostMapping("/close")
+    ResponseEntity<Closings.Closed> close(
+            @PathVariable UUID id,
+            @RequestBody(required = false) Closing closing,
+            @AuthenticationPrincipal ClaimAccessor user) {
+        boolean datesAccepted = closing != null && closing.datesAccepted();
+        return ResponseEntity.of(closings.close(id, datesAccepted, Person.of(user)));
+    }
+
     @PostMapping("/undo")
     ResponseEntity<Decisions.Undone> undo(@PathVariable UUID id, @AuthenticationPrincipal ClaimAccessor user) {
         return ResponseEntity.of(decisions.undo(id, Person.of(user)));
     }
 
-    /** 422: the reasons, the message, or a workflow with no such transition. The web app shows its own texts. */
-    @ExceptionHandler({InvalidDecisionException.class, NoTransitionException.class})
+    /**
+     * 422: the reasons, the message, a workflow with no such transition, a closing of a step that is
+     * no final validation, or dates not accepted. The web app shows its own texts.
+     */
+    @ExceptionHandler({InvalidDecisionException.class, NoTransitionException.class, DatesNotAcceptedException.class})
     ProblemDetail invalid(RuntimeException invalid) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, invalid.getMessage());
     }
@@ -82,5 +100,11 @@ class TaskController {
     })
     ProblemDetail tooLate(RuntimeException late) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, late.getMessage());
+    }
+
+    /** 503: the final document could not be generated or stored; nothing changed, and it may be tried again. */
+    @ExceptionHandler(ClosingFailedException.class)
+    ProblemDetail failed(ClosingFailedException failed) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, failed.getMessage());
     }
 }

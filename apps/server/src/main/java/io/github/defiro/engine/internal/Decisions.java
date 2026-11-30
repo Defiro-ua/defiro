@@ -336,7 +336,7 @@ class Decisions {
 
     // Who acted first: who decided the task, or, when its task was withdrawn meanwhile, who undid
     // the approval that had opened it, and who is changing it now, if they still are.
-    private RuntimeException alreadyDecided(Task task, Person person) {
+    RuntimeException alreadyDecided(Task task, Person person) {
         // Read again: the task may have been open when this request started. An undone decision is no
         // longer the task's.
         Task now = tasks.find(task.id()).orElse(task);
@@ -352,7 +352,7 @@ class Decisions {
     }
 
     // The step, and the name and job title of the person at the time, as the history shows them.
-    private static Map<String, Object> at(StepSpecification step, Person person) {
+    static Map<String, Object> at(StepSpecification step, Person person) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("name", person.name());
         details.put("jobTitle", person.jobTitle());

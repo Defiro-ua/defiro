@@ -140,6 +140,15 @@ class Procedures {
                 .update();
     }
 
+    /** The procedure is closed by its final validation (UC22), at the closing's own instant. */
+    void close(UUID procedure, OffsetDateTime at) {
+        jdbc.sql("update engine.procedure set state = :closed, closed_at = :at where id = :id")
+                .param("closed", CLOSED)
+                .param("at", at)
+                .param("id", procedure)
+                .update();
+    }
+
     private void waitAt(UUID procedure, String step, String state) {
         jdbc.sql("""
                         update engine.procedure set current_step = :step, state = :state, closed_at = null
