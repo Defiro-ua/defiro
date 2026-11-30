@@ -46,11 +46,10 @@ class FinalDocuments {
         });
     }
 
-    // The closing is the newest approval of a procedure that is closed now: an approval that was
-    // undone, or an earlier one, closed nothing.
+    // The closing entry of a procedure that is closed now: a closing is final, and the only one
     private boolean closedBy(Procedures.Procedure procedure, UUID person) {
         return Procedures.CLOSED.equals(procedure.state())
-                && auditLog.latest(procedure.id(), Outcome.APPROVED.code())
+                && auditLog.latest(procedure.id(), Closings.CLOSED)
                         .map(entry -> person.equals(entry.actor()))
                         .orElse(false);
     }

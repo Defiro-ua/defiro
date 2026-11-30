@@ -264,12 +264,10 @@ public class RequestSteps {
         return cell == null || cell.isBlank() ? List.of() : List.of(cell.split("; "));
     }
 
-    // A path the Designer accepts: it starts with the request and ends with the final validation.
+    // A path of the request and then reviews, every one approved here: a final validation is closed
+    // (UC22), never approved.
     private static String plugin(int step, int steps) {
-        if (step == 0) {
-            return "submission";
-        }
-        return step == steps - 1 ? "final-validation" : "review";
+        return step == 0 ? "submission" : "review";
     }
 
     /** The key of a field of the request, by its label; «Unidade orgânica» is Entra ID's unit. */

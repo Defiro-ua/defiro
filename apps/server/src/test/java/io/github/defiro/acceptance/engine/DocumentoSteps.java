@@ -89,6 +89,7 @@ public class DocumentoSteps {
     }
 
     // The date and time are as the prototype shows them: «17/10/2026 às 15:30», in Lisbon.
+    // UC22 stand-in: the last step is approved, and the closing is recorded as UC22 does
     @E("{person} validou-o e fechou-o a {} às {}")
     public void validouEFechou(String person, String date, String time) {
         reviews.approvedItAt(person, requests.path(workflow).getLast());

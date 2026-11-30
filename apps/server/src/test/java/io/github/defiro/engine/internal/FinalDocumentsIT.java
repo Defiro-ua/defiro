@@ -77,7 +77,7 @@ class FinalDocumentsIT {
     StepSpecification first;
     StepSpecification second;
     StepSpecification last;
-    Decisions.Decided closing;
+    UUID closing;
 
     @BeforeEach
     void joanaClosedAnasRequest() throws IOException {
@@ -94,8 +94,7 @@ class FinalDocumentsIT {
         ProcedureSeed.Submitted submitted = submit(REFERENCE);
         Decisions.Decided byRui = approve(submitted.task(), rui);
         Decisions.Decided byCarla = approve(byRui.nextTask(), carla);
-        closing = approve(byCarla.nextTask(), joana);
-        seed.closedAt(REFERENCE, OffsetDateTime.parse("2026-10-17T15:30:00+01:00"));
+        closing = close(byCarla.nextTask(), joana, REFERENCE);
         pdf = fixture();
         seed.generated(REFERENCE, FILENAME, "application/pdf", pdf);
     }
@@ -131,8 +130,7 @@ class FinalDocumentsIT {
         String other = "IT-" + UUID.randomUUID().toString().substring(0, 8);
         Decisions.Decided byRui = approve(submit(other).task(), rui);
         Decisions.Decided byCarla = approve(byRui.nextTask(), carla);
-        approve(byCarla.nextTask(), joana);
-        seed.closedAt(other, OffsetDateTime.parse("2026-10-17T15:30:00+01:00"));
+        close(byCarla.nextTask(), joana, other);
         seed.generated(other, "pagina.html", "text/html", "<script>alert(1)</script>".getBytes());
 
         mvc.perform(get("/api/engine/procedures/" + other + "/document")
@@ -150,11 +148,12 @@ class FinalDocumentsIT {
         assertThat(finalDocuments.open(open, ana)).isEmpty();
     }
 
+    // A closing is final: it can't be undone, so the document stays
     @Test
-    void undoneClosingHasNoDocument() {
-        decisions.undo(closing.task(), joana).orElseThrow();
+    void aClosingCannotBeUndoneAndTheDocumentStays() {
+        assertThatThrownBy(() -> decisions.undo(closing, joana)).isInstanceOf(ClosedForGoodException.class);
 
-        assertThat(finalDocuments.open(REFERENCE, ana)).isEmpty();
+        assertThat(finalDocuments.open(REFERENCE, ana)).isPresent();
     }
 
     @Test
@@ -185,6 +184,13 @@ class FinalDocumentsIT {
     private Decisions.Decided approve(UUID task, Person person) {
         decisions.take(task, person);
         return decisions.approve(task, person).orElseThrow();
+    }
+
+    // Joana takes the final validation and closes the procedure, as UC22 does
+    private UUID close(UUID task, Person person, String reference) {
+        decisions.take(task, person);
+        seed.closed(task, person, OffsetDateTime.parse("2026-10-17T15:30:00+01:00"));
+        return task;
     }
 
     private ProcedureSeed.Submitted submit(String reference) {

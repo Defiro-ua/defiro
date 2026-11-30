@@ -1,5 +1,6 @@
 package io.github.defiro.engine.internal;
 
+import io.github.defiro.identity.Person;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.time.OffsetDateTime;
@@ -159,7 +160,8 @@ public class ProcedureSeed {
 
     /**
      * The closed procedure was closed at this time, not now. Its history only ever grows (UC13), so
-     * the approval that closed it keeps the time it was made.
+     * the approval that closed it keeps the time it was made. The closing entry UC22 writes is added
+     * for whoever approved last, as the seed's stand-in for a closing.
      */
     @Transactional
     public void closedAt(String reference, OffsetDateTime at) {
@@ -168,6 +170,33 @@ public class ProcedureSeed {
                 .param("reference", reference)
                 .param("closed", Procedures.CLOSED)
                 .update();
+        UUID procedure = procedures.find(reference).orElseThrow().id();
+        auditLog.latest(procedure, Outcome.APPROVED.code()).ifPresent(approved -> {
+            Map<String, Object> details = new LinkedHashMap<>(approved.details());
+            details.put(Closings.DATES_ACCEPTED, false);
+            auditLog.append(
+                    approved.actor(), AuditLog.REVIEWER, procedure, Closings.CLOSED, approved.task(), details, at);
+        });
+    }
+
+    /**
+     * Stands in for UC22: the task is decided as approved, and the procedure closed, by this person
+     * (who took the task), with the entries a closing writes.
+     */
+    public void closed(UUID task, Person person, OffsetDateTime at) {
+        UUID me = PersonIds.of(person);
+        Tasks.Task closing = tasks.find(task).orElseThrow();
+        transaction.executeWithoutResult(status -> {
+            tasks.decide(task, Outcome.APPROVED.code(), me);
+            procedures.close(closing.procedure(), at);
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("name", person.name());
+            details.put("jobTitle", person.jobTitle());
+            details.put("step", closing.step());
+            details.put(Decisions.SENT_NOTES, 0);
+            details.put(Closings.DATES_ACCEPTED, false);
+            auditLog.append(me, AuditLog.REVIEWER, closing.procedure(), Closings.CLOSED, task, details, at);
+        });
     }
 
     /** Stands in for UC22: the final document generated when the procedure was closed. */

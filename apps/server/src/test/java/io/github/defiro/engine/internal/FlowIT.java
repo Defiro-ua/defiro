@@ -63,7 +63,7 @@ class FlowIT {
     final StepSpecification request = step("Pedido", "submission");
     final StepSpecification chefia = step("Validação da chefia", "review");
     final StepSpecification financeira = step("Verificação financeira", "review");
-    final StepSpecification end = step("Validação final", "final-validation");
+    final StepSpecification end = step("Validação final", "review");
 
     @Test
     void aReturnToAReviewStepGoesOnThereWithItsTaskAndTheNotes() {

@@ -311,6 +311,76 @@ class FinalValidationIT {
     }
 
     @Test
+    void aClosingCannotBeUndone() {
+        ProcedureSeed.Submitted submitted = twoSteps(answers("2026-10-24"));
+        decisions.take(submitted.task(), joana);
+        closings.close(submitted.task(), false, joana).orElseThrow();
+        Document before = documents.of(submitted.procedure()).orElseThrow();
+
+        assertThatThrownBy(() -> decisions.undo(submitted.task(), joana))
+                .isInstanceOf(ClosedForGoodException.class)
+                .hasMessage("Um procedimento fechado não pode ser reaberto.");
+
+        assertThat(state(submitted.procedure())).isEqualTo("closed");
+        assertThat(outcome(submitted.task())).isEqualTo("approved");
+        assertThat(documents.of(submitted.procedure())).contains(before);
+    }
+
+    @Test
+    void theDecisionBeforeCannotBeUndoneOnceClosed() {
+        ProcedureSeed.Submitted submitted = threeSteps(answers("2026-10-24"));
+        decisions.take(submitted.task(), carla);
+        UUID finalTask =
+                decisions.approve(submitted.task(), carla).orElseThrow().nextTask();
+        decisions.take(finalTask, joana);
+        closings.close(finalTask, false, joana).orElseThrow();
+
+        assertThatThrownBy(() -> decisions.undo(submitted.task(), carla))
+                .isInstanceOf(NoLongerUndoableException.class)
+                .hasMessageStartingWith(
+                        "Já não é possível desfazer: o pedido já foi tratado no passo «Validação final».");
+        assertThat(state(submitted.procedure())).isEqualTo("closed");
+    }
+
+    @Test
+    void whoComesLateIsToldWhoClosed() {
+        ProcedureSeed.Submitted submitted = twoSteps(answers("2026-10-24"));
+        decisions.take(submitted.task(), joana);
+        closings.close(submitted.task(), false, joana).orElseThrow();
+
+        assertThatThrownBy(() -> closings.close(submitted.task(), false, marta))
+                .isInstanceOf(AlreadyDecidedException.class)
+                .hasMessage("Este pedido já foi tratado por Joana Pires, Técnica de Recursos Humanos.");
+    }
+
+    // The task was given back while the order rendered: it is still open, and nobody has decided it
+    @Test
+    void aTaskReleasedWhileRenderingIsNotSaidToBeDecided() {
+        ProcedureSeed.Submitted submitted = twoSteps(answers("2026-10-24"));
+        decisions.take(submitted.task(), joana);
+        renderer.meanwhile = () -> decisions.release(submitted.task(), joana);
+
+        assertThatThrownBy(() -> closings.close(submitted.task(), false, joana))
+                .isInstanceOf(NotAllowedException.class);
+        assertThat(state(submitted.procedure())).isEqualTo("in-progress");
+    }
+
+    @Test
+    void aTaskTakenByAnotherWhileRenderingNamesThem() {
+        ProcedureSeed.Submitted submitted = twoSteps(answers("2026-10-24"));
+        decisions.take(submitted.task(), joana);
+        renderer.meanwhile = () -> {
+            decisions.release(submitted.task(), joana);
+            decisions.take(submitted.task(), marta);
+        };
+
+        assertThatThrownBy(() -> closings.close(submitted.task(), false, joana))
+                .isInstanceOf(TakenByOtherException.class)
+                .hasMessage("Em revisão por Marta Lopes, Técnica de Recursos Humanos.");
+        assertThat(state(submitted.procedure())).isEqualTo("in-progress");
+    }
+
+    @Test
     void closingTwiceGivesOneDocument() throws Exception {
         ProcedureSeed.Submitted submitted = twoSteps(answers("2026-10-24"));
         decisions.take(submitted.task(), joana);

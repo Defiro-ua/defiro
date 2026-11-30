@@ -146,6 +146,11 @@ class Decisions {
             Procedure procedure = procedures.find(task.procedure()).orElseThrow();
             WorkflowSpecification specification = workflows.of(procedure);
             StepSpecification step = mustBeCandidate(task, specification, person);
+            if (outcome == Outcome.APPROVED
+                    && Closings.FINAL_VALIDATION.equals(step.plugin().name())) {
+                throw new InvalidDecisionException(
+                        "The final validation «" + step.name() + "» is closed, not approved");
+            }
             mustHave(task, outcome, person);
             int sent = notes.send(task.id());
             Map<String, Object> details = at(step, person);
@@ -275,6 +280,10 @@ class Decisions {
     }
 
     private Undone undo(Task task, Person person) {
+        // A closing is final, whoever asks
+        if (auditLog.last(Closings.CLOSED, task.id()).isPresent()) {
+            throw new ClosedForGoodException();
+        }
         String decision = task.outcome();
         UUID me = PersonIds.of(person);
         AuditLog.Entry decided = Optional.ofNullable(decision)
@@ -344,8 +353,15 @@ class Decisions {
         if (changing.isPresent()) {
             return new WaitException(changing.get());
         }
+        // Still open: nobody decided it, it was given back or taken meanwhile
+        if (now.isOpen()) {
+            return now.takenBy() == null ? new NotAllowedException() : takenByOther(now.id());
+        }
+        // A closing is the decision, with its own entry
         return new AlreadyDecidedException(Optional.ofNullable(now.outcome())
-                .flatMap(decision -> auditLog.last(decision, task.id()))
+                .flatMap(decision -> Outcome.APPROVED.code().equals(decision)
+                        ? auditLog.last(Closings.CLOSED, task.id()).or(() -> auditLog.last(decision, task.id()))
+                        : auditLog.last(decision, task.id()))
                 .or(() -> auditLog.latest(task.procedure(), UNDONE))
                 .map(AuditLog.Entry::who)
                 .orElse(""));

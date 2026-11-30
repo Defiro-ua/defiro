@@ -65,6 +65,12 @@ final class History {
             case "approved" -> who + ", aprovou o passo «" + details.get("step") + "»" + withNotes(details);
             case "returned" -> who + ", devolveu para correção: " + reasons(details) + withNotes(details);
             case "rejected" -> who + ", rejeitou o pedido: " + reasons(details) + withNotes(details);
+            case Closings.CLOSED ->
+                who + ", validou e fechou o procedimento" + withNotes(details)
+                        + (Boolean.TRUE.equals(details.get(Closings.DATES_ACCEPTED))
+                                ? ", aceitando as datas do certificado como estão"
+                                : "");
+            case Closings.GENERATED -> "Documento gerado: " + details.get(Closings.DOCUMENT);
             case Decisions.TAKEN -> who + ", aceitou a tarefa «" + details.get("step") + "»";
             case Decisions.RELEASED -> who + ", libertou a tarefa «" + details.get("step") + "»";
             case Failures.FAILED ->

@@ -93,6 +93,7 @@ class TaskController {
     /** 409, with the text the reviewer is shown. */
     @ExceptionHandler({
         AlreadyDecidedException.class,
+        ClosedForGoodException.class,
         NoLongerUndoableException.class,
         TakenByOtherException.class,
         WaitException.class,

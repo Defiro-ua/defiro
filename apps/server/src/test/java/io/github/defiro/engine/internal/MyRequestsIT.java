@@ -76,7 +76,7 @@ class MyRequestsIT {
         request = step("Pedido", "submission", UNIT);
         first = step("Validação da chefia", "review", HEADS_UNIT);
         StepSpecification second = step("Verificação financeira", "review", FINANCE_UNIT);
-        StepSpecification last = step("Validação final", "final-validation", UNIT);
+        StepSpecification last = step("Validação final", "review", UNIT);
         draft = UUID.randomUUID();
         List<StepSpecification> steps = List.of(request, first, second, last);
         version = deployment.deploy(

@@ -22,8 +22,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -133,13 +131,7 @@ public final class TryUc23 {
         UUID task = submit(seed, workflow, draft, version, "AC-2026-0098");
         task = approve("Rui Matos", task);
         task = approve("Carla Dias", task);
-        approve("Joana Pires", task);
-        seed.closedAt(
-                "AC-2026-0098",
-                LocalDateTime.of(2026, 10, 17, 15, 30)
-                        .atZone(ZoneId.of("Europe/Lisbon"))
-                        .toOffsetDateTime());
-        seed.generated("AC-2026-0098", "ordem_reembolso_AC-2026-0098.pdf", PDF, pdf);
+        close("Joana Pires", task);
 
         // AC-2026-0147: waits for Joana Pires at «Validação final»; its PDF is ready for when she closes it
         task = submit(seed, workflow, draft, version, "AC-2026-0147");
@@ -181,6 +173,21 @@ public final class TryUc23 {
     }
 
     // As the inbox does: take the task, then approve it. The next step's task, or null once closed.
+    // UC22 closes it, and generates its order then
+    private static void close(String person, UUID task) {
+        Browser browser = new Browser();
+        browser.signIn(person);
+        browser.request().post(TASKS + task + "/take");
+        Response closed = browser.request()
+                .contentType("application/json")
+                .body("{\"datesAccepted\": true}")
+                .post(TASKS + task + "/close");
+        if (closed.statusCode() != 200) {
+            throw new IllegalStateException(person + " could not close: " + closed.statusCode() + " "
+                    + closed.body().asString());
+        }
+    }
+
     private static UUID approve(String person, UUID task) {
         Browser browser = new Browser();
         browser.signIn(person);

@@ -71,7 +71,7 @@ class ReturnAndRejectIT {
     @BeforeEach
     void ruiTookTheRequestAnaSubmitted() {
         request = step("Pedido", "submission", List.of(), List.of());
-        review = step("Validação da chefia", "final-validation", List.of(INCORRECT, MISSING), List.of(LATE));
+        review = step("Validação da chefia", "review", List.of(INCORRECT, MISSING), List.of(LATE));
         UUID draft = UUID.randomUUID();
         int version = deployment.deploy(
                 new WorkflowSpecification(

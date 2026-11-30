@@ -64,7 +64,7 @@ class NotesIT {
     void ruiTookTheRequestAnaSubmitted() {
         StepSpecification request = step("Pedido", "submission", "Todos os trabalhadores");
         review = step("Validação da chefia", "review", "Divisão de Obras Municipais");
-        StepSpecification finance = step("Verificação financeira", "final-validation", "Divisão Financeira");
+        StepSpecification finance = step("Verificação financeira", "review", "Divisão Financeira");
         List<StepSpecification> steps = List.of(request, review, finance);
         UUID draft = UUID.randomUUID();
         int version = deployment.deploy(
