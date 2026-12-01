@@ -206,7 +206,7 @@ update engine.task set completed_at = now(), outcome = :outcome, completed_by = 
 where id = :task and completed_at is null
   and exists (select 1 from engine.task_candidate where task = :task and person = :me);
 ```
-If it changes 0 rows, someone else already acted or this person is not a candidate: your `TakenByOtherException` and `NotAllowedException`.
+If it changes 0 rows, someone else already acted or this person is not a candidate.
 
 **The current answers, and the ones before**
 ```sql
@@ -214,21 +214,15 @@ select version, answers, requester from engine.request_data
 where procedure = :procedure order by version desc limit 2;
 ```
 
-**After the decision**, in the same transaction:
-- **Approve:** an `approved` entry with the task. The procedure moves to the next step, which gets its own task. After the last step: `state = 'closed'`, `closed_at = now()`, and a `closed` entry.
-- **Return:** `state = 'returned'`, `current_step` back to the request step, and a `returned` entry with the task, the reasons and the message in `details`. Whether the requester gets a task is still open (see [Still open](#still-open)).
+**After the decision**, in the same transaction (`Decisions`):
+- **Approve:** an `approved` entry with the task, and with the next step in its `details`. The procedure moves to the next step, which gets its own task. After the last step: `state = 'closed'`, `closed_at = now()`, and a `closed` entry.
+- **Return:** `state = 'returned'`, `current_step` back to the request step, and a `returned` entry with the task, the reasons and the message in `details`. **The requester gets no task:** UC20 and UC27 find returned requests by their state.
 - **Reject:** `state = 'rejected'`, `closed_at = now()`, and a `rejected` entry with the task, the reasons and the message.
-- **Undo:**
-  ```sql
-  update engine.task set completed_at = null, outcome = null, completed_by = null where id = :task;
-  update engine.procedure set state = 'in-progress', closed_at = null, current_step = :step where id = :procedure;
-  insert into engine.audit_entry (procedure, actor, actor_role, action, task)
-  values (:procedure, :me, 'reviewer', 'undone', :task);
-  ```
+- **Undo** (`Decisions.undo`), possible until the next step is decided: the task the decision opened is completed as `withdrawn` and its notes are deleted; the decided task opens again; the procedure goes back to that step, `in-progress`, with `closed_at` empty; and an `undone` entry names the task, with the withdrawn task in `details.withdrew`.
 
 ## A request, from start to submission
 
-What UC13 will write, and what `ProcedureSeed.submit` can write until then, in one transaction:
+What UC13 will write, and what `ProcedureSeed.submit` writes until then, in one transaction:
 
 ```sql
 -- started: the procedure, its reference and its requester
@@ -242,6 +236,7 @@ values (:procedure, 1, cast(:answers as jsonb), cast(:requesterAsTheyAre as json
 update engine.procedure set state = 'in-progress', current_step = :nextStep, submitted_at = now()
 where id = :procedure;
 
+-- the first review task, its candidates and participants: Tasks.open does this
 insert into engine.task (id, procedure, step, assignee_rule, due_on)
 values (:task, :procedure, :nextStep, cast(:rule as jsonb), :dueOn);
 -- for each candidate of the next step, never the requester
@@ -253,26 +248,18 @@ values (:procedure, :requester, 'requester', 'submitted', cast(:details as jsonb
 -- details: {"version": 1, "name": "Ana Ferreira", "jobTitle": "Técnica Superior"}
 ```
 
+In code, `Tasks.open(procedure, requester, requesterUnit, step)` already opens the task, chooses its candidates and adds them as participants. With nobody to handle the step, it opens nothing and throws `NobodyToHandleException` (409).
+
 **`assignee_rule`**, one per `AssigneeRule`:
-- `{"type": "group", "groupId": "<identity.app_group id>"}`
+- `{"type": "group", "groupId": "<the group's id>"}`
 - `{"type": "managers-of-requester-unit"}`
 - `{"type": "requester"}`
-
-UC13's submit will give back the procedure's id, its reference and the first task's id. Tell me if your tests need anything else.
 
 ## The plugin contract (`packages/plugin-sdk`)
 
 `StepPlugin`: `descriptor()`, `enter(context)`, `open(context)`, `check(context, data)`, `complete(context, decision)`. Plugins never read or write the database and never call the Engine. The Engine stores what they return. If a plugin throws, the Engine records a `failed` entry and changes nothing.
 
-As a `review` plugin, a review step would be:
-- **`descriptor`:** outcomes `approved`, `returned` and `rejected`.
-- **`enter`:** `new Entry.Wait(new AssigneeRule.Group(groupId))`, or `new AssigneeRule.ManagersOfRequesterUnit()`.
-- **`open`:** a `StepView` with the request's fields locked, the automatic checks (for example the certificate dates against the trip, UC18) and the field notes.
-- **`complete`:** gives the outcome from the `Decision`:
-  - `action`: `approve`, `return` or `reject`
-  - `reasons`
-  - `message`: what was written to the requester
-  - `notes`: a list of `FieldNote(field, text, author)`
+**For the MVP, the review is Engine code** (`Decisions`), not a `review` plugin. `Decision` and `FieldNote` hold what the decisions of UC17–UC19 need (reasons, message, notes with their author), so the review can become a plugin later. Undoing, taking a task and draft notes stay in the Engine.
 
 ## Still open
 
