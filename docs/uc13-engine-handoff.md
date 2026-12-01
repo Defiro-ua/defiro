@@ -1,6 +1,6 @@
 # Procedures, tasks and history: what UC13 and the review stories share
 
-**For UC13, UC15, UC17–UC20 and UC25.** These are the Engine's tables and the plugin contract on `feature/UC13-step-contracts` (#65), as the architecture design gives them (2026-10-19, §5 and §7.1), with the decisions below. Pedro confirmed decisions 1 to 8 on #65 (2026-11-29).
+**For UC13, UC15, UC17–UC20 and UC25.** These are the Engine's tables and the plugin contract on `feature/UC13-step-contracts` (#65), as the architecture design gives them (2026-10-19, §5 and §7.1), with the decisions below. Pedro confirmed decisions 1 to 8 on #65 (2026-11-29). Decision 9 came after his questions on #74 (2026-12-01).
 
 **Where things are.** The review stories (UC17, UC18 and UC19, #74) moved onto these tables and were merged into this branch on 2026-11-30. #65 takes UC13's foundation and the review stories to `develop` together. Until UC13's start and submit exist, a test seed (`ProcedureSeed`) submits requests for the review stories' tests.
 
@@ -49,7 +49,7 @@
 
 ### 3. A task goes to specific people, chosen when it is created
 
-**Decided.** When a request reaches a step that waits, the Engine turns the step's rule (a group, the managers of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
+**Decided.** When a request reaches a step that waits, the Engine turns the step's rule (a group, a unit, the managers of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
 
 **Why.** It is the architecture's decision 5: the inbox is "tasks where I'm a candidate". If someone changes group later, the task stays with the people it was given to. And the rule that nobody decides their own request is applied once, when the task is created, instead of in every query.
 
@@ -90,6 +90,14 @@
 **Decided.** `procedure.closed_at` is the moment the procedure was rejected or closed, and is empty while it goes on. The database keeps the two together: a `rejected` or `closed` procedure has a `closed_at`, and no other has. There is no `is_overdue` column.
 
 **Why.** It is the date retention periods will count from. A stored «overdue» flag would need a job to keep it right: an open task is overdue when its `due_on` is before today.
+
+### 9. A step handled by a unit goes to the unit
+
+**Decided** (2026-12-01). The plugin contract has a rule for a unit: `AssigneeRule.Unit(unitId)`, kept in `task.assignee_rule` as `{"type": "unit", "unitId": "Divisão Financeira"}`. Until defiro keeps units with an id (#73 keeps a person's unit as text), the unit's id is its name. «Chefias da unidade do requerente» is `AssigneeRule.ManagersOfRequesterUnit`: the people in the «Chefias» group who work in the requester's unit, as `Candidates` already chose them.
+
+**Why.** Before, a unit was given as `AssigneeRule.Group` with the unit's name where a group's id goes (Pedro's question on #74). A group's id and a unit's name are different things, so the rule says which one it holds.
+
+**What it changed.** `Candidates.ruleOf` gives a `Unit` rule for a name the directory does not know as a group, and `Candidates.stored` keeps it as `{"type": "unit", …}`. Who the candidates are does not change.
 
 ## What the review stories added
 
@@ -134,7 +142,7 @@
 | Column | What it is |
 |---|---|
 | `id`, `procedure`, `step` | |
-| `assignee_rule` | The rule the candidates were chosen by, only to show it (decision 3) |
+| `assignee_rule` | The rule the candidates were chosen by, only to show it (decisions 3 and 9) |
 | `due_on` | A date, from the step's deadline in working days |
 | `created_at` | |
 | `taken_by` | The candidate reviewing it now, or empty (UC17) |
@@ -226,6 +234,7 @@ In code, `Tasks.open(procedure, requester, requesterUnit, step)` already opens t
 
 **`assignee_rule`**, one per `AssigneeRule`:
 - `{"type": "group", "groupId": "<the group's id>"}`
+- `{"type": "unit", "unitId": "Divisão Financeira"}`
 - `{"type": "managers-of-requester-unit"}`
 - `{"type": "requester"}`
 
