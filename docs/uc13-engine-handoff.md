@@ -94,6 +94,20 @@
 
 **What it changes for UC17–UC19.** Nothing for `closed_at`. Drop `is_overdue`, and ask the open task's `due_on` instead.
 
+## What the review stories added
+
+`V2026_11_28_1__engine_review.sql` (#74) adds to UC13's tables, which stay as they are:
+
+- **Taking a task (UC17).** «Rever» gives the task to one of its candidates (`task.taken_by`), so the others see «Em revisão por …» and cannot decide it meanwhile. «Libertar a tarefa» gives it back. The history records both, as `taken` and `released`, with `actor_role = 'reviewer'`.
+- **Field notes (UC19).** `engine.field_note`: the procedure, the data version the reviewer saw, the task, the field (an answer's id, or `file:` and a file's id), the text (1 to 1000 characters), the author with their name and job title at the time, and `sent`: whether it went with the decision. One note per field and task.
+- **Files.** `engine.file`: each file with the data version it came with (`«Novo na versão 2»` in UC17), its `storage_key` in the File store and its `sha256`. **`engine.file_content` is temporary:** it keeps the bytes until UC15's File store replaces `TemporaryFileStore`, behind the `FileStore` interface.
+
+**Values the review stories use, with no schema change:**
+- A task's `outcome` can be `withdrawn`: the task a decision opened, taken away when that decision is undone or the request is resubmitted. It is kept, not deleted, because history entries may point at it.
+- An `undone` entry keeps the withdrawn task's id in `details.withdrew`.
+- «Passou ao passo X» is not an entry of its own: it goes in the `details` of the decision (`nextTask`, `nextStep`, `handledBy`), so `actor` is never empty.
+- While an undone step is being changed, the candidates of the withdrawn task, and the requester of an undone return, get 409 «Aguarde um momento, …, está a alterar o passo anterior.» (`Waits`).
+
 ## The tables
 
 ### `engine.procedure`: one request, from the moment it is started
@@ -126,7 +140,8 @@
 | `assignee_rule` | The rule the candidates were chosen by, only to show it |
 | `due_on` | A date, from the step's deadline in working days |
 | `created_at` | |
-| `completed_at`, `outcome`, `completed_by` | **All empty while the task is open, all set once someone acts.** The database refuses anything in between. |
+| `taken_by` | The candidate reviewing it now, or empty (UC17) |
+| `completed_at`, `outcome`, `completed_by` | **All empty while the task is open, all set once someone acts.** The database refuses anything in between. `outcome` is a decision (`approved`, `returned`, `rejected`, …) or `withdrawn`. |
 
 `engine.task_candidate (task, person)`: the people who may act, chosen when the task is created (proposal 3). The first of them to act completes the task for everyone.
 
@@ -137,11 +152,15 @@
 | `id` | Increasing; gives the order |
 | `procedure`, `at` | |
 | `actor`, `actor_role` | `requester` · `reviewer` (a final validator counts as a reviewer) |
-| `action` | `submitted` · `approved` · `returned` · `rejected` · `resubmitted` · `closed` · `failed` · `undone` |
+| `action` | `submitted` · `approved` · `returned` · `rejected` · `resubmitted` · `closed` · `failed` · `undone` · `taken` · `released` |
 | `task` | The task the entry is about, if any (proposal 7) |
 | `details` | jsonb: the actor's name and job title at the time, reasons, message, version, … **Never the value of a protected field** (NIF, IBAN). |
 
 **Entries are only ever added**: the database refuses updates and deletes.
+
+### `engine.field_note`, `engine.file` and `engine.file_content`
+
+See [What the review stories added](#what-the-review-stories-added).
 
 ## From `feature/UC17-approve-document` to these tables
 
