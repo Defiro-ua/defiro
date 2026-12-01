@@ -244,10 +244,25 @@ In code, `Tasks.open(procedure, requester, requesterUnit, step)` already opens t
 
 **For the MVP, the review is Engine code** (`Decisions`), not a `review` plugin. `Decision` and `FieldNote` hold what the decisions of UC17–UC19 need (reasons, message, notes with their author), so the review can become a plugin later. Undoing, taking a task and draft notes stay in the Engine.
 
+## Answered on #65
+
+Pedro's answers to the open points of the first draft (2026-11-29):
+
+1. **Field notes:** `engine.field_note`, in the review stories' migration.
+2. **A return gives the requester no task.** The request is `returned` at the request step, and UC20 and UC27 find it by its state.
+3. **The review is Engine code for the MVP** (see [The plugin contract](#the-plugin-contract-packagesplugin-sdk)).
+4. **Files:** `engine.file` and the temporary `engine.file_content`, behind `FileStore`. UC15 replaces the temporary store.
+5. **Merge order:** the review stories into this branch first (done, #74), then #65 takes both to `develop`.
+
 ## Still open
 
-1. **Field notes (UC19).** Where are they stored, now that there is no `document` row for them? It's UC19's table to design, for example `engine.field_note` with the procedure, the data version, the field id, the text, the author and the task. The architecture gives them to the Instance Runtime.
-2. **A return and the requester's task.** Does a return give the requester a task (the request step is entered again, with `AssigneeRule.Requester`, and the returned request is in their inbox as a task), or no task (the UC18 draft: the returned request in Ana's inbox is UC20 and UC27)? It decides how UC20 finds the requests to correct.
-3. **The review as a plugin** behind `StepPlugin` now, or Engine code for the MVP. Either way, check that `Decision`, `FieldNote` and `AssigneeRule` hold everything UC17–UC19 need.
-4. **The file table (UC15).** `engine.file` and the File store come with UC15, behind the `FileStore` interface of the UC17 branch, replacing `TemporaryFileStore`.
-5. **Merge order.** #65 first (tables and contract only), then UC17 rebased onto it.
+1. **A group's name or id** (Candeias, Daniel). The Designer keeps a step's group by its name, `AssigneeRule.Group` holds an id, and #73 keeps groups by name. Until they agree, a temporary map in identity finds the id from the name.
+2. **Units with an id.** #73 keeps a person's unit as text, so `AssigneeRule.Unit` holds the unit's name for now (decision 9).
+3. **Files attached before submitting.** `engine.file` points at a data version, which exists only once the request is submitted. A file attached while the form is being filled in (UC13, UC15) has to be kept until the submission and linked then.
+4. **Merge order with #73 (UC01).** Both change `application.properties`, `FakeOidcProvider`, `CreateWorkflowSteps` and `IdentitySteps`, and #73 replaces the identity stand-ins the review stories use (`identity.Directory`, `identity.Members`). Whichever merges second has to adapt.
+
+## Still to do
+
+- **UC13 · submit.** Open the first review task through `Tasks.open`. When it throws `NobodyToHandleException`, refuse the submission and record a `failed` entry. Then the acceptance tests submit through UC13, and `ProcedureSeed.submit` goes away.
+- **UC20 · resubmit.** First call `Waits.forRequester(procedure)`, and refuse with `WaitException` (409) while a reviewer is still changing an undone return. Then add the next data version, withdraw any task still open (`Tasks.withdraw`), move the procedure back to its first review step, open that step's task through `Tasks.open`, and record a `resubmitted` entry with the version. That is what `ProcedureSeed.resubmit` does today, and it then goes away.
+- **UC15 · files.** The File store replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`.
