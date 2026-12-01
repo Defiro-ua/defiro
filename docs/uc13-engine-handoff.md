@@ -159,32 +159,6 @@
 
 See [What the review stories added](#what-the-review-stories-added).
 
-## From `feature/UC17-approve-document` to these tables
-
-| Your branch | These tables | Decision |
-|---|---|---|
-| `procedure.requester_id` (Entra ID, text) | `procedure.requester` (`app_user` id) | 4 |
-| `procedure.current_step_id` | `current_step` | |
-| `procedure.status` `in_progress` | `state` `in-progress` | 6 |
-| `procedure.reference`, set when created | the same | 5 |
-| `procedure.created_at` | `started_at`, plus `submitted_at` | |
-| `procedure.closed_at` | the same | 8 |
-| `procedure.is_overdue` | dropped: the open task's `due_on` before today | 8 |
-| foreign key `(draft, version)` → `specification_version` | `specification`, its own copy; `draft` and `version` are kept | |
-| `document` of the request step, `data` = `RequestData` | `request_data`: `answers` by field id, plus `requester` | 1, 2 |
-| `document` of a review step (notes) | its own table, to define (UC19) | 1 |
-| `Resubmission.previousAnswers` | the version before, in `request_data` | 1 |
-| `task.group_id` / `assigned_user_id` | `task_candidate`, one row per person; the rule in `assignee_rule` | 3 |
-| `Candidates.canHandle` | a row in `task_candidate` | 3 |
-| `task.status` | open while `completed_at` is empty | |
-| `task.decision`, `decided_at` | `outcome`, `completed_at`, plus `completed_by` | |
-| `task.notes` | the message, in the `details` of the `returned` or `rejected` entry | |
-| `task.due_at` (timestamp) | `due_on` (date) | |
-| `audit_log.actor_id` (text) | `audit_entry.actor` (`app_user` id), plus `actor_role` | 4 |
-| `audit_log.entity_type`, `entity_id` | `audit_entry.task` | 7 |
-| `audit_log.occurred_at` | `at` | |
-| `file`, `file_content` | not on this branch: keep yours. UC15 replaces `file_content` with the File store. | |
-
 ## Common operations
 
 **Inbox: the open tasks I may act on**
