@@ -11,6 +11,8 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.github.defiro.identity.Members;
+import io.github.defiro.identity.Person;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -41,6 +43,10 @@ public final class FakeEntraId {
     public static final String CLIENT_SECRET = "fake-entra-id-test-secret";
     public static final String REGISTRATION_ID = "entra";
 
+    // The Entra ID groups a step can be handled by, as the Designer lists them
+    // (apps/web/src/designer/groups.ts); the others there are units, or a rule.
+    private static final List<String> GROUPS = List.of("Todos os trabalhadores", "Chefias", "RH · Formação");
+
     private static final FakeEntraId INSTANCE = new FakeEntraId();
 
     private final RSAKey key = TestTokens.newKey();
@@ -64,8 +70,19 @@ public final class FakeEntraId {
             this(name, unit, jobTitle, manager, appRole, List.of());
         }
 
-        String id() {
-            return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString();
+        /** The person's object id, which tokens carry as {@code oid} and {@code sub}. */
+        public String id() {
+            return idOf(name);
+        }
+
+        /** The person as defiro reads them from their token. */
+        public Person person() {
+            return new Person(
+                    id(),
+                    name,
+                    jobTitle,
+                    unit,
+                    groups.stream().map(FakeEntraId::groupId).toList());
         }
     }
 
@@ -96,6 +113,12 @@ public final class FakeEntraId {
         registry.add(prefix + "registration." + REGISTRATION_ID + ".client-secret", () -> CLIENT_SECRET);
         registry.add(prefix + "registration." + REGISTRATION_ID + ".scope", () -> "openid,profile");
         registry.add(prefix + "provider." + REGISTRATION_ID + ".issuer-uri", INSTANCE::issuer);
+        // Until UC05 keeps the group's id in the specification, defiro finds it from the name.
+        for (int k = 0; k < GROUPS.size(); k++) {
+            String name = GROUPS.get(k);
+            registry.add("defiro.identity.groups[" + k + "].name", () -> name);
+            registry.add("defiro.identity.groups[" + k + "].id", () -> groupId(name));
+        }
     }
 
     public String issuer() {
@@ -116,12 +139,27 @@ public final class FakeEntraId {
         directory.put(account.name(), account);
     }
 
+    /** Everyone in the group with this name leaves the directory, so the group has nobody. */
+    public void empty(String group) {
+        directory.values().removeIf(account -> account.groups().contains(group));
+    }
+
+    /** Everyone in the directory, as defiro would know them (UC01's people, see {@link Members}). */
+    public List<Person> people() {
+        return directory.values().stream().map(Account::person).toList();
+    }
+
     public Account account(String name) {
         Account account = directory.get(name);
         if (account == null) {
             throw new IllegalArgumentException("No account in the fake Entra ID for " + name);
         }
         return account;
+    }
+
+    /** The object id of the person with this name, whether or not the directory has them now. */
+    public static String idOf(String name) {
+        return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     /** The object id Entra ID gives the group with this name; tokens carry it, not the name. */
