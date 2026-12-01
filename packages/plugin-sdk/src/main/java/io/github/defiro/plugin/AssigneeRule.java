@@ -16,7 +16,7 @@ public sealed interface AssigneeRule {
     record ManagersOfRequesterUnit() implements AssigneeRule {}
 
     /**
-     * Everyone in a group or unit of the organization.
+     * Everyone in a group of the organization.
      *
      * @param groupId the group's id in defiro
      */
@@ -24,6 +24,18 @@ public sealed interface AssigneeRule {
 
         public Group {
             Require.text(groupId, "A group rule needs the group's id");
+        }
+    }
+
+    /**
+     * Everyone who works in a unit of the organization, for example «Divisão Financeira».
+     *
+     * @param unitId the unit's id in defiro; its name until defiro keeps units with an id
+     */
+    record Unit(String unitId) implements AssigneeRule {
+
+        public Unit {
+            Require.text(unitId, "A unit rule needs the unit's id");
         }
     }
 }

@@ -25,6 +25,20 @@ class AssigneeRuleTest {
     }
 
     @Test
+    void aUnitRuleNamesTheUnit() {
+        assertThat(new AssigneeRule.Unit("Divisão Financeira").unitId()).isEqualTo("Divisão Financeira");
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = " ")
+    void aUnitRuleNeedsTheUnit(String unitId) {
+        assertThatThrownBy(() -> new AssigneeRule.Unit(unitId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("unit");
+    }
+
+    @Test
     void theRulesThatDependOnTheRequesterNeedNothingElse() {
         assertThat(new AssigneeRule.Requester()).isEqualTo(new AssigneeRule.Requester());
         assertThat(new AssigneeRule.ManagersOfRequesterUnit()).isEqualTo(new AssigneeRule.ManagersOfRequesterUnit());

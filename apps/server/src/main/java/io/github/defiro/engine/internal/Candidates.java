@@ -51,6 +51,10 @@ class Candidates {
                 stored.put("type", "group");
                 stored.put("groupId", groupId);
             }
+            case AssigneeRule.Unit(String unitId) -> {
+                stored.put("type", "unit");
+                stored.put("unitId", unitId);
+            }
             case AssigneeRule.ManagersOfRequesterUnit managers -> stored.put("type", "managers-of-requester-unit");
             case AssigneeRule.Requester requester -> stored.put("type", "requester");
         }
