@@ -1,29 +1,29 @@
-# Procedures, tasks and history: what the review stories build on
+# Procedures, tasks and history: what UC13 and the review stories share
 
-**For UC17–UC20, from UC13.** These are the Engine's tables and the plugin contract on `feature/UC13-step-contracts` (#65), as the architecture design gives them (2026-10-19, §5 and §7.1), with the proposals below. **They are proposals until UC17 confirms them.** `feature/UC17-approve-document` also creates `engine.procedure` and `engine.task`, and only one of the two can merge: this document says what changes for UC17–UC19 when they move onto these tables.
+**For UC13, UC15, UC17–UC20 and UC25.** These are the Engine's tables and the plugin contract on `feature/UC13-step-contracts` (#65), as the architecture design gives them (2026-10-19, §5 and §7.1), with the decisions below. Pedro confirmed decisions 1 to 8 on #65 (2026-11-29).
 
-**The plan.** Once the proposals are confirmed and #65 merges, `ProcedureSeed` writes these tables instead (see [A request, from start to submission](#a-request-from-start-to-submission)). When UC13's start and submit land, the acceptance tests submit through them and the seed goes away.
+**Where things are.** The review stories (UC17, UC18 and UC19, #74) moved onto these tables and were merged into this branch on 2026-11-30. #65 takes UC13's foundation and the review stories to `develop` together. Until UC13's start and submit exist, a test seed (`ProcedureSeed`) submits requests for the review stories' tests.
 
-`ProcedureTablesIT` shows every rule below working against Postgres.
+`ProcedureTablesIT` shows UC13's table rules working against Postgres, and the review stories' tests show the rest.
 
-## What is proposed, and what it changes
+## The decisions
 
 ### 1. The answers are versions that never change
 
-**Proposed.** Each submission of a request is a new row of `engine.request_data`: version 1 when it is submitted, version 2 when it is corrected and sent again (UC20), and so on. A version is never changed or deleted: the database refuses it.
+**Decided.** Each submission of a request is a new row of `engine.request_data`: version 1 when it is submitted, version 2 when it is corrected and sent again (UC20), and so on. A version is never changed or deleted: the database refuses it.
 
 **Why.** UC20 #5 says *"Resubmitting creates a new version of the request"*, and UC17 #2 needs *"what changed in the new version"*. With versions, the current answers are the highest version, and what changed is version N compared with N−1. A submitted request is also a record: no code, and no one with SQL access, can change it afterwards.
 
-**What it changes for UC17–UC19.**
-- Read the answers from `request_data` (the highest version), not from `engine.document`.
-- What changed on a resubmitted request is the comparison of the last two versions, not `Resubmission.previousAnswers` in the history. `Resubmission` and the `document` table are not needed.
-- The reviewers' notes (UC19) no longer have a `document` row to live in: they need their own table (see [Still open](#still-open)).
+**What it changed for UC17–UC19** (done in #74):
+- The answers are read from `request_data` (the highest version), not from an `engine.document` table.
+- What changed on a resubmitted request is the comparison of the last two versions. `Resubmission.previousAnswers` and the `document` table are gone.
+- The reviewers' notes have their own table, `engine.field_note` (see [What the review stories added](#what-the-review-stories-added)).
 
 **For UC20.** Correcting a request adds the next version. Nothing is overwritten.
 
 ### 2. Answers by field id, with typed values; the requester as they were
 
-**Proposed.** `request_data.answers` is an object with one entry per field, by the field's id in the specification. The values keep their type: text, numbers, dates and times as ISO 8601, lists. Next to it, `request_data.requester` keeps the requester as they were at that submission. The database refuses anything that is not an object.
+**Decided.** `request_data.answers` is an object with one entry per field, by the field's id in the specification. The values keep their type: text, numbers, dates and times as ISO 8601, lists. Next to it, `request_data.requester` keeps the requester as they were at that submission. The database refuses anything that is not an object.
 
 ```json
 "answers":   { "motivo": "Formação", "destino": "Lisboa", "partida": "2026-11-08T07:30",
@@ -38,61 +38,58 @@
 - **The plugin contract** already passes answers this way: `check(context, Map<String, Object> data)` and `StepContext.data`.
 - **The requester as they were**: UC25 shows the requester's job title at that moment, and someone can change unit later. A new version takes a new copy, so a correction shows the requester as they are when they correct it.
 
-**What it changes for UC17–UC19.**
-- `RequestData(requester, List<Answer>)` becomes the `answers` object plus the `requester` object.
-- To show an answer, take its label from the specification's field with the same id.
+**What it changed for UC17–UC19** (done in #74):
+- `RequestData` is now `(version, requester, answers)`, with the answers as a map by field id.
+- An answer's label comes from the specification's field with the same id.
 - Dates arrive as `2026-11-08T07:30`: the web writes them as `08/11/2026 07:30`.
+
+**Still to know.**
 - Until the form fields of «Ajudas de custo» are in the specification (UC04, Candeias), the field ids are the prototype's keys: `motivo`, `destino`, `desc`, `partida`, `regresso`, `nif`, `iban`, and so on.
 - NIF and IBAN are protected fields (legal requirements §7.2): later in UC13 their values are kept encrypted, so read them through the Engine, never straight from the JSON.
 
 ### 3. A task goes to specific people, chosen when it is created
 
-**Proposed** (unchanged from the first draft). When a request reaches a step that waits, the Engine turns the step's rule (a group, the heads of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
+**Decided.** When a request reaches a step that waits, the Engine turns the step's rule (a group, the managers of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
 
 **Why.** It is the architecture's decision 5: the inbox is "tasks where I'm a candidate". If someone changes group later, the task stays with the people it was given to. And the rule that nobody decides their own request is applied once, when the task is created, instead of in every query.
 
-**What it changes for UC17–UC19.**
-- `Candidates.canHandle` becomes a lookup: is this person a candidate of this task? See [Common operations](#common-operations).
-- The inbox is the open tasks where the person is a candidate. `task.group_id` and `assigned_user_id` are not needed. The rule the people were chosen by stays in `task.assignee_rule`, only to show it.
-- Who may open a request is a row in `engine.participant`: the requester, and every candidate of every task it had.
-- `Candidates.canHandle` does not exclude the requester today. Here, the requester is never in `task_candidate` for a review task.
+**What it changed for UC17–UC19** (done in #74):
+- `Tasks.open` chooses the candidates (`Candidates.of`, never the requester) and stores them in `task_candidate`. The rule they were chosen by stays in `task.assignee_rule`, only to show it.
+- The inbox is the open tasks where the person is a candidate.
+- Who may open a request is a row in `engine.participant`. For anyone else the API answers 404, as for an unknown reference, so nobody learns that a request exists.
 
 ### 4. People are defiro's internal ids
 
-**Proposed.** Every column that names a person holds the `id` (uuid) of `identity.app_user`, which UC01 adds (`feature/UC01-change-entra-id-to-keycloak`, Daniel). It is never an Entra ID or another identity-provider account. There is no foreign key to it, because each module owns its own schema.
+**Decided.** Every column that names a person holds the `id` (uuid) of `identity.app_user`, which UC01 adds (#73, Daniel). It is never an Entra ID or another identity-provider account. There is no foreign key to it, because each module owns its own schema.
 
-**What it changes for UC17–UC19.** `requester_id`, `actor_id` and the task's people stop being Entra IDs as text: they are uuids. A name and job title come from `app_user`, or, as they were at that moment, from the `requester` of the data version and the `details` of the history entry.
+**What it changed for UC17–UC19** (done in #74): the requester, the actor and the task's people are uuids. A name and job title come from `app_user`, or, as they were at that moment, from the `requester` of the data version and the `details` of the history entry.
+
+**Until #73 merges**, a person is the uuid in the sign-in token, and the members of a group come from a stand-in in identity (`identity.Members`), marked for Daniel.
 
 ### 5. The reference is given when the request is started
 
-**Proposed.** `procedure.reference` is set when the procedure is created, and can never be empty. It is the workflow's code, the year and a counter per workflow that starts again every year: `AC-2026-0147`. UC13 gives it (the counter comes with UC13's start and submit).
+**Decided.** `procedure.reference` is set when the procedure is created, and can never be empty. It is the workflow's code, the year and a counter per workflow that starts again every year: `AC-2026-0147`. UC13 gives it (the counter comes with UC13's start and submit).
 
 **What it means.** A request that is started and never submitted keeps its number, so the numbering can have gaps: `AC-2026-0146`, then `AC-2026-0148`.
 
-**What it changes for UC17–UC19.** Nothing: `ProcedureSeed` already sets the reference when it creates the procedure.
-
 ### 6. The states
 
-**Proposed.** `procedure.state` is one of `started` (not submitted yet) · `in-progress` · `returned` · `rejected` · `closed`, written with a hyphen.
-
-**What it changes for UC17–UC19.** `status` is called `state`, and `in_progress` is written `in-progress`. A procedure in `started` was never submitted: no reviewer sees it.
+**Decided.** `procedure.state` is one of `started` (not submitted yet) · `in-progress` · `returned` · `rejected` · `closed`, written with a hyphen. A procedure in `started` was never submitted: no reviewer sees it.
 
 ### 7. The history records undoing a decision, and the task an entry is about
 
-**Proposed.** `audit_entry.action` also takes `undone`, and `audit_entry.task` says which task an entry is about. The database refuses a task that does not exist. Entries are still only ever added.
+**Decided.** `audit_entry.action` also takes `undone`, and `audit_entry.task` says which task an entry is about. The database refuses a task that does not exist. Entries are still only ever added.
 
-**What it changes for UC17–UC19.**
-- `entity_type` and `entity_id` become `task`: a decision (`approved`, `returned`, `rejected`) and its undoing (`undone`) name the task. `AuditLog.last(action, entity)` becomes a query on `task`.
-- Undoing a decision does not change or remove its entry: it adds an `undone` entry for the same task, and reopens the task (see [Common operations](#common-operations)).
-- The `submitted` and `resubmitted` entries are about the request, not a task: put the version in `details`, for example `{"version": 2, "name": "Ana Ferreira", "jobTitle": "Técnica Superior"}`.
+**What it changed for UC17–UC19** (done in #74):
+- A decision (`approved`, `returned`, `rejected`) and its undoing (`undone`) name their task in `audit_entry.task`.
+- Undoing a decision never changes or removes its entry: it adds an `undone` entry (see [Common operations](#common-operations)).
+- The `submitted` and `resubmitted` entries are about the request, not a task: they keep the version in `details`, for example `{"version": 2, "name": "Ana Ferreira", "jobTitle": "Técnica Superior"}`.
 
 ### 8. When a procedure ended; nothing stored about being overdue
 
-**Proposed.** `procedure.closed_at` is the moment the procedure was rejected or closed, and is empty while it goes on. The database keeps the two together: a `rejected` or `closed` procedure has a `closed_at`, and no other has. There is no `is_overdue` column.
+**Decided.** `procedure.closed_at` is the moment the procedure was rejected or closed, and is empty while it goes on. The database keeps the two together: a `rejected` or `closed` procedure has a `closed_at`, and no other has. There is no `is_overdue` column.
 
-**Why.** `ProcedureSeed` and `Procedures` already set `closed_at` when they close or reject, and clear it when that is undone. It is also the date retention periods will count from. `is_overdue` is only in the UC17 migration, and nothing reads it. A stored flag would need a job to keep it right: an open task is overdue when its `due_on` is before today.
-
-**What it changes for UC17–UC19.** Nothing for `closed_at`. Drop `is_overdue`, and ask the open task's `due_on` instead.
+**Why.** It is the date retention periods will count from. A stored «overdue» flag would need a job to keep it right: an open task is overdue when its `due_on` is before today.
 
 ## What the review stories added
 
@@ -117,33 +114,33 @@
 | `id` | uuid |
 | `draft`, `version` | The workflow version it started on |
 | `specification` | **Its own copy** of that version. Read the steps, fields, reasons and transitions from here, not from `engine.specification_version`. |
-| `reference` | Unique and never empty, for example `AC-2026-0147` (proposal 5) |
-| `state` | `started` · `in-progress` · `returned` · `rejected` · `closed` (proposal 6) |
+| `reference` | Unique and never empty, for example `AC-2026-0147` (decision 5) |
+| `state` | `started` · `in-progress` · `returned` · `rejected` · `closed` (decision 6) |
 | `current_step` | A step id of the specification |
 | `requester` | `app_user` id |
 | `started_at`, `submitted_at` | |
-| `closed_at` | Set exactly when `rejected` or `closed` (proposal 8) |
+| `closed_at` | Set exactly when `rejected` or `closed` (decision 8) |
 
 ### `engine.participant`: who may open a procedure
 
-`(procedure, person)`: the requester and every candidate of every task the procedure had (proposal 3).
+`(procedure, person)`: the requester and every candidate of every task the procedure had (decision 3).
 
 ### `engine.request_data`: the answers, one version per submission
 
-`(procedure, version)`, `answers` (an object, by field id), `requester` (an object: name, job title, unit, manager), `submitted_at`. Never changed or deleted (proposals 1 and 2).
+`(procedure, version)`, `answers` (an object, by field id), `requester` (an object: name, job title, unit, manager), `submitted_at`. Never changed or deleted (decisions 1 and 2).
 
 ### `engine.task` and `engine.task_candidate`: a step waiting for people
 
 | Column | What it is |
 |---|---|
 | `id`, `procedure`, `step` | |
-| `assignee_rule` | The rule the candidates were chosen by, only to show it |
+| `assignee_rule` | The rule the candidates were chosen by, only to show it (decision 3) |
 | `due_on` | A date, from the step's deadline in working days |
 | `created_at` | |
 | `taken_by` | The candidate reviewing it now, or empty (UC17) |
 | `completed_at`, `outcome`, `completed_by` | **All empty while the task is open, all set once someone acts.** The database refuses anything in between. `outcome` is a decision (`approved`, `returned`, `rejected`, …) or `withdrawn`. |
 
-`engine.task_candidate (task, person)`: the people who may act, chosen when the task is created (proposal 3). The first of them to act completes the task for everyone.
+`engine.task_candidate (task, person)`: the people who may act, chosen when the task is created (decision 3). The first of them to act completes the task for everyone.
 
 ### `engine.audit_entry`: the history (UC25)
 
@@ -153,7 +150,7 @@
 | `procedure`, `at` | |
 | `actor`, `actor_role` | `requester` · `reviewer` (a final validator counts as a reviewer) |
 | `action` | `submitted` · `approved` · `returned` · `rejected` · `resubmitted` · `closed` · `failed` · `undone` · `taken` · `released` |
-| `task` | The task the entry is about, if any (proposal 7) |
+| `task` | The task the entry is about, if any (decision 7) |
 | `details` | jsonb: the actor's name and job title at the time, reasons, message, version, … **Never the value of a protected field** (NIF, IBAN). |
 
 **Entries are only ever added**: the database refuses updates and deletes.
@@ -164,7 +161,7 @@ See [What the review stories added](#what-the-review-stories-added).
 
 ## From `feature/UC17-approve-document` to these tables
 
-| Your branch | These tables | Proposal |
+| Your branch | These tables | Decision |
 |---|---|---|
 | `procedure.requester_id` (Entra ID, text) | `procedure.requester` (`app_user` id) | 4 |
 | `procedure.current_step_id` | `current_step` | |
