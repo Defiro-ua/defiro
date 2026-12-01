@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
 import io.github.defiro.identity.Person;
+import io.github.defiro.plugin.AssigneeRule;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import java.nio.charset.StandardCharsets;
@@ -86,7 +87,14 @@ class CandidatesTest {
         assertThat(candidates.stored(candidates.ruleOf(step("RH · Formação"))))
                 .containsExactly(entry("type", "group"), entry("groupId", TRAINING));
         assertThat(candidates.stored(candidates.ruleOf(step("Divisão Financeira"))))
-                .containsExactly(entry("type", "group"), entry("groupId", "Divisão Financeira"));
+                .containsExactly(entry("type", "unit"), entry("unitId", "Divisão Financeira"));
+    }
+
+    @Test
+    void aStepHandledByAUnitIsGivenToTheUnit() {
+        assertThat(candidates.ruleOf(step("Divisão Financeira")))
+                .isEqualTo(new AssigneeRule.Unit("Divisão Financeira"));
+        assertThat(candidates.ruleOf(step("RH · Formação"))).isEqualTo(new AssigneeRule.Group(TRAINING));
     }
 
     @Test

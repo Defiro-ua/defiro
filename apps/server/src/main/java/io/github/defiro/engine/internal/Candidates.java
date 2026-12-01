@@ -38,9 +38,13 @@ class Candidates {
 
     /** The rule the candidates of the step are chosen by, as the plugin contract has it. */
     AssigneeRule ruleOf(StepSpecification step) {
-        return HEADS_OF_THE_REQUESTERS_UNIT.equals(step.handledBy())
-                ? new AssigneeRule.ManagersOfRequesterUnit()
-                : new AssigneeRule.Group(directory.groupId(step.handledBy()).orElse(step.handledBy()));
+        if (HEADS_OF_THE_REQUESTERS_UNIT.equals(step.handledBy())) {
+            return new AssigneeRule.ManagersOfRequesterUnit();
+        }
+        return directory
+                .groupId(step.handledBy())
+                .<AssigneeRule>map(AssigneeRule.Group::new)
+                .orElseGet(() -> new AssigneeRule.Unit(step.handledBy()));
     }
 
     /** The rule, as a task keeps it (UC13's assignee_rule), only to show it. */
