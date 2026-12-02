@@ -303,13 +303,13 @@ Pedro's answers to the open points of the first draft (2026-11-29):
 
 **Proposed for UC13 (2026-12-02), for the team to confirm:**
 - **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
-- **NIF and IBAN** are answer types of their own, checked for their check digits as well as their format. The NIF and the IBAN in the UC17 draft (234 567 418, PT50 0035 0000 1234 5678 9015 4) fail that check. UC13's feature uses 234 567 414 and PT50 0035 0000 1234 5678 9016 3, which pass it. The review stories seed their requests without UC13's checks, so their examples still work.
+- **NIF and IBAN** are answer types of their own, checked for their check digits as well as their format, as the pending alterations ask (§4, task 06). The NIF and the IBAN in the UC17 draft (234 567 418, PT50 0035 0000 1234 5678 9015 4) fail that check. UC13's feature uses 234 567 414 and PT50 0035 0000 1234 5678 9016 3, which pass it. The review stories seed their requests without UC13's checks, so their examples still work.
 - **The certificate's dates** are not flagged by UC13. UC22's final checks (`FinalChecks`, on `feature/UC22-validate-close`) work out the mismatch from the answers. The form only shows its red warning and lets the requester go on.
-- **The short privacy notice** (pending alterations §2.4) goes on UC13's form, though #30 does not list it.
+- **The short privacy notice** (pending alterations §2.4) goes on UC13's form, though #30 does not list it. It is the workflow's own notice, with a link to the full one, and says what the workflow's process type says (purpose, legal basis, retention). The Designer does not keep process types yet (UC03, the catalogue of the pending alterations), so the form has no notice to show yet.
 
 ## Still to do
 
-- **UC13 · the screens.** «Novo pedido» and the form, from the prototype.
+- **UC13 · the screens of «Ajudas de custo».** «Novo pedido» and the form are in the web app (`NewRequestPage`, `RequestFormPage`). The form asks one question per screen, as the prototype does for a workflow without a form model. The eight screens of «Ajudas de custo» («Deslocação», «Datas», «Certificado de presença», …), its expenses and its calendar button wait for the form model (Candeias), and so do UC13's `@browser` scenarios, which are written for them.
 - **UC13 · NIF and IBAN kept encrypted and shown masked** (legal requirements §3.2, §7.2).
 - **UC20 · resubmit.** First call `Waits.forRequester(procedure)`, and refuse with `WaitException` (409) while a reviewer is still changing an undone return. Then add the next data version, withdraw any task still open (`Tasks.withdraw`), move the procedure back to its first review step, open that step's task through `Tasks.open`, and record a `resubmitted` entry with the version. That is what `ProcedureSeed.resubmit` does today, and it then goes away.
 - **UC15 · files.** The File store replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`.
