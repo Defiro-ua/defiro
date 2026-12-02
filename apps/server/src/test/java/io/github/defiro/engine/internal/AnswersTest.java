@@ -28,7 +28,9 @@ class AnswersTest {
             new FieldSpecification("certIni", "Início do certificado", "date", true, List.of()),
             new FieldSpecification("km", "Quilómetros", "number", false, List.of()),
             new FieldSpecification("viatura", "Viatura própria", "yes-no", false, List.of()),
-            new FieldSpecification("outros", "Outros documentos", "files", false, List.of()));
+            new FieldSpecification("outros", "Outros documentos", "files", false, List.of()),
+            new FieldSpecification("nif", "NIF", "nif", true, List.of()),
+            new FieldSpecification("iban", "IBAN", "iban", true, List.of()));
 
     @Test
     void theAnswersAreKeptByFieldIdWithTypedValues() {
@@ -40,7 +42,9 @@ class AnswersTest {
                         entry("partida", "2026-11-08T07:30"),
                         entry("certIni", "2026-11-08"),
                         entry("km", 312),
-                        entry("viatura", true));
+                        entry("viatura", true),
+                        entry("nif", "234567414"),
+                        entry("iban", "PT50003500001234567890163"));
     }
 
     @Test
@@ -80,6 +84,34 @@ class AnswersTest {
         answers.remove(field);
 
         assertThat(problems(answers)).containsExactly(entry(field, message));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            nif  | ''                         | Indique o NIF.
+            nif  | 12345678                   | O NIF tem 9 algarismos.
+            nif  | 2345674140                 | O NIF tem 9 algarismos.
+            nif  | 23456741A                  | O NIF tem 9 algarismos.
+            nif  | 234567418                  | O NIF não é válido. Confirme os algarismos.
+            iban | ''                         | Indique o IBAN.
+            iban | PT5000350000123456789016   | O IBAN português começa por PT50 e tem 25 caracteres.
+            iban | ES50003500001234567890163  | O IBAN português começa por PT50 e tem 25 caracteres.
+            iban | PT51003500001234567890163  | O IBAN português começa por PT50 e tem 25 caracteres.
+            iban | PT50003500001234567890154  | O IBAN não é válido. Confirme os algarismos.
+            """)
+    void aNifOrAnIbanThatIsNotRightIsPointedOut(String field, String answer, String message) {
+        Map<String, Object> answers = complete();
+        answers.put(field, answer);
+
+        assertThat(problems(answers)).containsExactly(entry(field, message));
+    }
+
+    @Test
+    void anIbanIsKeptInCapitalsWithoutSpaces() {
+        Map<String, Object> answers = complete();
+        answers.put("iban", "pt50 0035 0000 1234 5678 9016 3");
+
+        assertThat(Answers.checked(FORM, answers)).containsEntry("iban", "PT50003500001234567890163");
     }
 
     @Test
@@ -178,6 +210,9 @@ class AnswersTest {
         answers.put("certIni", "2026-11-08");
         answers.put("km", 312);
         answers.put("viatura", true);
+        // As the form groups them while they are typed
+        answers.put("nif", "234 567 414");
+        answers.put("iban", "PT50 0035 0000 1234 5678 9016 3");
         return answers;
     }
 }

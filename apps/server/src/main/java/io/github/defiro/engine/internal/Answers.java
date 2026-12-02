@@ -1,11 +1,13 @@
 package io.github.defiro.engine.internal;
 
 import io.github.defiro.spec.FieldSpecification;
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -20,6 +22,8 @@ import java.util.stream.Collectors;
 final class Answers {
 
     static final String FILES = "files";
+    static final String NIF = "nif";
+    static final String IBAN = "iban";
     static final String NOT_IN_THE_FORM = "Este campo não faz parte do pedido.";
 
     private Answers() {}
@@ -72,6 +76,8 @@ final class Answers {
             case "date" -> "Indique a data de " + inSentence(field.label()) + ".";
             case FieldSpecification.SINGLE_CHOICE -> "Escolha uma opção em «" + field.label() + "».";
             case "yes-no" -> "Responda sim ou não a «" + field.label() + "».";
+            case NIF -> "Indique o NIF.";
+            case IBAN -> "Indique o IBAN.";
             default -> "Preencha «" + field.label() + "».";
         };
     }
@@ -112,8 +118,43 @@ final class Answers {
                 }
                 yield chosen;
             }
+            case NIF -> nif(text(field, answer));
+            case IBAN -> iban(text(field, answer));
             default -> throw new IllegalStateException("A field of type " + field.type() + " in " + field.id());
         };
+    }
+
+    // A Portuguese NIF: 9 digits, the last of them a check digit (modulo 11). Kept without spaces.
+    private static String nif(String answer) {
+        String digits = answer.replaceAll("\\s", "");
+        if (!digits.matches("\\d{9}")) {
+            throw new IllegalArgumentException("O NIF tem 9 algarismos.");
+        }
+        int sum = 0;
+        for (int k = 0; k < 8; k++) {
+            sum += (digits.charAt(k) - '0') * (9 - k);
+        }
+        int check = 11 - sum % 11;
+        if ((check >= 10 ? 0 : check) != digits.charAt(8) - '0') {
+            throw new IllegalArgumentException("O NIF não é válido. Confirme os algarismos.");
+        }
+        return digits;
+    }
+
+    // A Portuguese IBAN: PT50 and the 21 digits of the NIB, checked as every IBAN is (ISO 13616,
+    // modulo 97). Kept in capitals, without spaces.
+    private static String iban(String answer) {
+        String iban = answer.replaceAll("\\s", "").toUpperCase(Locale.ROOT);
+        if (!iban.matches("PT50\\d{21}")) {
+            throw new IllegalArgumentException("O IBAN português começa por PT50 e tem 25 caracteres.");
+        }
+        String moved = iban.substring(4) + iban.substring(0, 4);
+        StringBuilder digits = new StringBuilder();
+        moved.chars().forEach(c -> digits.append(Character.getNumericValue(c)));
+        if (new BigInteger(digits.toString()).mod(BigInteger.valueOf(97)).intValue() != 1) {
+            throw new IllegalArgumentException("O IBAN não é válido. Confirme os algarismos.");
+        }
+        return iban;
     }
 
     private static String text(FieldSpecification field, Object answer) {
