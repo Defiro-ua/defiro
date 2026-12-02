@@ -331,7 +331,8 @@ public class NewRequestSteps {
         return UUID.fromString(FakeEntraId.idOf(person));
     }
 
-    // A complete request for «Ajudas de custo», with the answers of the UC17 draft
+    // A complete request for «Ajudas de custo», with the answers of the UC17 draft, but a NIF and
+    // an IBAN whose check digits are right
     private static Map<String, String> example() {
         Map<String, String> answers = new LinkedHashMap<>();
         answers.put("Motivo", "Formação");
@@ -342,8 +343,8 @@ public class NewRequestSteps {
         answers.put("Início do certificado", "08/11/2026");
         answers.put("Fim do certificado", "09/11/2026");
         answers.put("Transporte", "Transportes públicos");
-        answers.put("NIF", "234 567 418");
-        answers.put("IBAN", "PT50 0035 0000 1234 5678 9015 4");
+        answers.put("NIF", "234 567 414");
+        answers.put("IBAN", "PT50 0035 0000 1234 5678 9016 3");
         return answers;
     }
 }

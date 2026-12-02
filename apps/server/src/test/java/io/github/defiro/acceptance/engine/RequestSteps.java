@@ -66,8 +66,8 @@ public class RequestSteps {
                     FieldSpecification.SINGLE_CHOICE,
                     true,
                     List.of("Viatura própria", "Transportes públicos", "Viatura de serviço")),
-            new FieldSpecification("nif", "NIF", "short-text", true, List.of()),
-            new FieldSpecification("iban", "IBAN", "short-text", true, List.of()));
+            new FieldSpecification("nif", "NIF", "nif", true, List.of()),
+            new FieldSpecification("iban", "IBAN", "iban", true, List.of()));
 
     // As the scenarios write them, as the screen shows them
     private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -287,6 +287,12 @@ public class RequestSteps {
     }
 
     /** An answer as the Engine keeps it (UC13): dates and times as ISO 8601. */
+    /** Whether the form's field with this label takes a date, or a date and a time. */
+    static boolean isADate(String label) {
+        String type = question(label).type();
+        return DATE.equals(type) || DATE_TIME.equals(type);
+    }
+
     static Object stored(String label, String shown) {
         return switch (question(label).type()) {
             case DATE -> LocalDate.parse(shown, SHOWN_DATE).toString();
