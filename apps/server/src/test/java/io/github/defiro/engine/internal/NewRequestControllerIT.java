@@ -2,7 +2,9 @@ package io.github.defiro.engine.internal;
 
 import static io.github.defiro.TestTokens.TRUSTED_KEY;
 import static io.github.defiro.TestTokens.bearer;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -60,6 +62,26 @@ class NewRequestControllerIT {
                 .andExpect(jsonPath("$.requester.jobTitle").value("Técnica Superior"))
                 .andExpect(jsonPath("$.requester.unit").value("Divisão de Obras Municipais"))
                 .andExpect(jsonPath("$.requester.manager").value("Rui Matos"));
+    }
+
+    @Test
+    void novoPedidoListsTheWorkflowsThePersonMayStart() throws Exception {
+        deploy("Todos os trabalhadores");
+
+        mvc.perform(get("/api/engine/workflows").header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.workflow == '" + draft + "')].name").value("Ajudas de custo"))
+                .andExpect(jsonPath("$[?(@.workflow == '" + draft + "')].path[*]")
+                        .value(contains("Pedido", "Verificação financeira")));
+    }
+
+    @Test
+    void novoPedidoDoesNotListAWorkflowThePersonMayNotStart() throws Exception {
+        deploy("Divisão Financeira");
+
+        mvc.perform(get("/api/engine/workflows").header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.workflow == '" + draft + "')]").isEmpty());
     }
 
     @Test
