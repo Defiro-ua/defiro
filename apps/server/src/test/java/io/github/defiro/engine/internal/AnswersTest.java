@@ -25,6 +25,7 @@ class AnswersTest {
             new FieldSpecification("destino", "Destino", "short-text", true, List.of()),
             new FieldSpecification("desc", "Descrição", "long-text", false, List.of()),
             new FieldSpecification("partida", "Partida", "date-time", true, List.of()),
+            new FieldSpecification("regresso", "Regresso", "date-time", true, List.of()),
             new FieldSpecification("certIni", "Início do certificado", "date", true, List.of()),
             new FieldSpecification("km", "Quilómetros", "number", false, List.of()),
             new FieldSpecification("viatura", "Viatura própria", "yes-no", false, List.of()),
@@ -40,6 +41,7 @@ class AnswersTest {
                         entry("destino", "Lisboa"),
                         entry("desc", "Curso de contratação pública"),
                         entry("partida", "2026-11-08T07:30"),
+                        entry("regresso", "2026-11-10T19:40"),
                         entry("certIni", "2026-11-08"),
                         entry("km", 312),
                         entry("viatura", true),
@@ -104,6 +106,24 @@ class AnswersTest {
         answers.put(field, answer);
 
         assertThat(problems(answers)).containsExactly(entry(field, message));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2026-11-08T07:30", "2026-11-08T07:29"})
+    void theReturnComesAfterTheDeparture(String regresso) {
+        Map<String, Object> answers = complete();
+        answers.put("regresso", regresso);
+
+        assertThat(problems(answers)).containsExactly(entry("regresso", "O regresso tem de ser depois da partida."));
+    }
+
+    @Test
+    void aDepartureThatIsWrongIsPointedOutAlone() {
+        Map<String, Object> answers = complete();
+        answers.put("partida", "2026-02-31T07:30");
+        answers.put("regresso", "2026-02-01T07:30");
+
+        assertThat(problems(answers)).containsExactly(entry("partida", "A data de partida não é possível."));
     }
 
     @Test
@@ -207,6 +227,7 @@ class AnswersTest {
         answers.put("destino", "Lisboa");
         answers.put("desc", "Curso de contratação pública");
         answers.put("partida", "2026-11-08T07:30");
+        answers.put("regresso", "2026-11-10T19:40");
         answers.put("certIni", "2026-11-08");
         answers.put("km", 312);
         answers.put("viatura", true);

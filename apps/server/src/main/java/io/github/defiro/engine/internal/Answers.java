@@ -24,6 +24,8 @@ final class Answers {
     static final String FILES = "files";
     static final String NIF = "nif";
     static final String IBAN = "iban";
+    static final String DEPARTURE = "partida";
+    static final String RETURN = "regresso";
     static final String NOT_IN_THE_FORM = "Este campo não faz parte do pedido.";
 
     private Answers() {}
@@ -55,6 +57,7 @@ final class Answers {
                 problems.put(field.id(), wrong.getMessage());
             }
         }
+        aReturnAfterTheDeparture(form, kept, problems);
         Set<String> answered = form.stream()
                 .filter(field -> !FILES.equals(field.type()))
                 .map(FieldSpecification::id)
@@ -64,6 +67,25 @@ final class Answers {
             throw new InvalidAnswersException(problems);
         }
         return kept;
+    }
+
+    // TEMPORARY, for UC04 (Candeias): the rule of «Ajudas de custo», found by its fields' ids as
+    // UC22 finds them, until a form can say that a date comes after another
+    private static void aReturnAfterTheDeparture(
+            List<FieldSpecification> form, Map<String, Object> kept, Map<String, String> problems) {
+        boolean asked = form.stream()
+                        .filter(field -> DEPARTURE.equals(field.id()) || RETURN.equals(field.id()))
+                        .filter(field -> "date-time".equals(field.type()))
+                        .count()
+                == 2;
+        if (asked
+                && kept.get(DEPARTURE) instanceof String departure
+                && kept.get(RETURN) instanceof String back
+                && !problems.containsKey(DEPARTURE)
+                && !problems.containsKey(RETURN)
+                && !LocalDateTime.parse(back).isAfter(LocalDateTime.parse(departure))) {
+            problems.put(RETURN, "O regresso tem de ser depois da partida.");
+        }
     }
 
     private static boolean isEmpty(Object answer) {
