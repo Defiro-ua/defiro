@@ -81,6 +81,29 @@ class CandidatesTest {
     }
 
     @Test
+    void everyoneMayMakeARequestEveryoneMakes() {
+        // Someone in no group at all
+        assertThat(candidates.mayRequest("Todos os trabalhadores", person("Divisão de Obras Municipais")))
+                .isTrue();
+    }
+
+    @Test
+    void onlyItsMembersMayMakeARequestAGroupMakes() {
+        assertThat(candidates.mayRequest("RH · Formação", person("Recursos Humanos", TRAINING)))
+                .isTrue();
+        assertThat(candidates.mayRequest("RH · Formação", person("Recursos Humanos", HEADS)))
+                .isFalse();
+    }
+
+    @Test
+    void onlyThePeopleOfTheUnitMayMakeARequestAUnitMakes() {
+        assertThat(candidates.mayRequest("Divisão Financeira", person("Divisão Financeira")))
+                .isTrue();
+        assertThat(candidates.mayRequest("Divisão Financeira", person("Divisão de Obras Municipais")))
+                .isFalse();
+    }
+
+    @Test
     void aTaskKeepsTheRuleItsCandidatesWereChosenBy() {
         assertThat(candidates.stored(candidates.ruleOf(step("Chefias da unidade do requerente"))))
                 .containsExactly(entry("type", "managers-of-requester-unit"));

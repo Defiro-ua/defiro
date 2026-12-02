@@ -21,12 +21,16 @@ import org.springframework.stereotype.Component;
  * <p>«Chefias da unidade do requerente» is not a group: it is the members of «Chefias» in the
  * requester's unit. Any other name is a group when the directory knows it (UC05, see
  * {@link Directory}), and otherwise a unit, which the token names in {@code department}.
+ *
+ * <p>The request step is handled by the people who may make the request (UC05): «Todos os
+ * trabalhadores», which is everyone, or a group or a unit.
  */
 @Component
 class Candidates {
 
     static final String HEADS_OF_THE_REQUESTERS_UNIT = "Chefias da unidade do requerente";
     static final String HEADS = "Chefias";
+    static final String EVERYONE = "Todos os trabalhadores";
 
     private final Directory directory;
     private final Members members;
@@ -73,6 +77,11 @@ class Candidates {
                 .filter(person -> !person.equals(requester))
                 .distinct()
                 .toList();
+    }
+
+    /** Whether the person may make a request of a workflow whose request step is handled by these people. */
+    boolean mayRequest(String requestedBy, Person person) {
+        return EVERYONE.equals(requestedBy) || canHandle(requestedBy, person.unit(), person);
     }
 
     boolean canHandle(String handledBy, String requesterUnit, Person person) {
