@@ -97,6 +97,26 @@ class NewRequestControllerIT {
     }
 
     @Test
+    void aStartedRequestGivesItsForm() throws Exception {
+        deploy("Todos os trabalhadores");
+        String reference = started(ana);
+
+        mvc.perform(get("/api/engine/procedures/{reference}/form", reference)
+                        .header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.workflow").value("Ajudas de custo"))
+                .andExpect(jsonPath("$.requester.manager").value("Rui Matos"))
+                .andExpect(jsonPath("$.fields[0].id").value("destino"))
+                .andExpect(jsonPath("$.fields[0].type").value("short-text"))
+                .andExpect(jsonPath("$.fields[0].required").value(true));
+        mvc.perform(get("/api/engine/procedures/{reference}/form", reference)
+                        .header(
+                                HttpHeaders.AUTHORIZATION,
+                                tokenOf(UUID.randomUUID().toString())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void submittingTellsWhereTheRequestWent() throws Exception {
         deploy("Todos os trabalhadores");
         String reference = started(ana);

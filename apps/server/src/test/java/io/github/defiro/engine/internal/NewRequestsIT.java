@@ -158,6 +158,30 @@ class NewRequestsIT {
     }
 
     @Test
+    void aStartedRequestHasTheFormOfItsWorkflow() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        assertThat(newRequests.form(reference, ana))
+                .contains(new NewRequests.Form(
+                        reference,
+                        "Ajudas de custo",
+                        new RequestData.Requester(
+                                "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
+                        List.of(DESTINO)));
+    }
+
+    @Test
+    void onlyItsRequesterFillsInARequestAndOnlyUntilItIsSubmitted() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        assertThat(newRequests.form(reference, carla)).isEmpty();
+        newRequests.submit(reference, Map.of("destino", "Lisboa"), ana);
+        assertThat(newRequests.form(reference, ana)).isEmpty();
+    }
+
+    @Test
     void aRequestStartsWithTheRequestersProfile() {
         deploy("Ajudas de custo", "Todos os trabalhadores", 1);
 

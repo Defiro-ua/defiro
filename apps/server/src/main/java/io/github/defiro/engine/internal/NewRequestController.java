@@ -54,6 +54,12 @@ class NewRequestController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    /** The form of a request this person started; 404 once it is submitted, or for anyone else. */
+    @GetMapping("/procedures/{reference}/form")
+    ResponseEntity<NewRequests.Form> form(@PathVariable String reference, @AuthenticationPrincipal ClaimAccessor user) {
+        return ResponseEntity.of(newRequests.form(reference, Person.of(user)));
+    }
+
     /** 200 with the step the request went to; 404 for a request this person did not start. */
     @PostMapping("/procedures/{reference}/submission")
     ResponseEntity<NewRequests.Submitted> submit(

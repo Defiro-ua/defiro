@@ -3,6 +3,7 @@ package io.github.defiro.engine.internal;
 import io.github.defiro.engine.internal.Procedures.Procedure;
 import io.github.defiro.engine.internal.Workflows.Review;
 import io.github.defiro.identity.Person;
+import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.text.Collator;
@@ -40,6 +41,12 @@ class NewRequests {
      * from their profile, which they cannot change in the request.
      */
     record Started(String reference, RequestData.Requester requester) {}
+
+    /**
+     * The form of a request started and not submitted yet: the workflow's name, the requester as
+     * their profile has them now, and the questions of the request step, in their order.
+     */
+    record Form(String reference, String workflow, RequestData.Requester requester, List<FieldSpecification> fields) {}
 
     /** A request just submitted, and the step it went to, with who handles it. */
     record Submitted(String reference, String step, String handledBy) {}
@@ -122,6 +129,19 @@ class NewRequests {
         String reference = references.next(References.codeOf(specification.name()), now.getYear());
         procedures.start(draft, latest.get(), reference, PersonIds.of(person), now);
         return Optional.of(new Started(reference, requesterOf(person)));
+    }
+
+    /** The form of the request this person started, or empty if they started none with this reference or it was submitted. */
+    public Optional<Form> form(String reference, Person person) {
+        return procedures
+                .find(reference)
+                .filter(procedure -> procedure.requester().equals(PersonIds.of(person)))
+                .filter(procedure -> Procedures.STARTED.equals(procedure.state()))
+                .map(procedure -> new Form(
+                        reference,
+                        procedure.specification().name(),
+                        requesterOf(person),
+                        Workflows.request(procedure.specification()).fields()));
     }
 
     /**
