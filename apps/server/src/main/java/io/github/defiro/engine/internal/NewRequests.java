@@ -44,9 +44,15 @@ class NewRequests {
 
     /**
      * The form of a request started and not submitted yet: the workflow's name, the requester as
-     * their profile has them now, and the questions of the request step, in their order.
+     * their profile has them now, the questions of the request step, in their order, and the files
+     * attached so far (UC15).
      */
-    record Form(String reference, String workflow, RequestData.Requester requester, List<FieldSpecification> fields) {}
+    record Form(
+            String reference,
+            String workflow,
+            RequestData.Requester requester,
+            List<FieldSpecification> fields,
+            List<PendingFiles.PendingFile> files) {}
 
     /** A request just submitted, and the step it went to, with who handles it. */
     record Submitted(String reference, String step, String handledBy) {}
@@ -57,6 +63,7 @@ class NewRequests {
     private final Candidates candidates;
     private final References references;
     private final Procedures procedures;
+    private final PendingFiles pendingFiles;
     private final Tasks tasks;
     private final AuditLog auditLog;
     private final Failures failures;
@@ -67,6 +74,7 @@ class NewRequests {
             Candidates candidates,
             References references,
             Procedures procedures,
+            PendingFiles pendingFiles,
             Tasks tasks,
             AuditLog auditLog,
             Failures failures,
@@ -75,6 +83,7 @@ class NewRequests {
         this.candidates = candidates;
         this.references = references;
         this.procedures = procedures;
+        this.pendingFiles = pendingFiles;
         this.tasks = tasks;
         this.auditLog = auditLog;
         this.failures = failures;
@@ -141,7 +150,8 @@ class NewRequests {
                         reference,
                         procedure.specification().name(),
                         requesterOf(person),
-                        Workflows.request(procedure.specification()).fields()));
+                        Workflows.request(procedure.specification()).fields(),
+                        pendingFiles.of(procedure.id())));
     }
 
     /**

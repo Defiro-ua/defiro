@@ -168,7 +168,8 @@ class NewRequestsIT {
                         "Ajudas de custo",
                         new RequestData.Requester(
                                 "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
-                        List.of(DESTINO)));
+                        List.of(DESTINO),
+                        List.of()));
     }
 
     @Test
