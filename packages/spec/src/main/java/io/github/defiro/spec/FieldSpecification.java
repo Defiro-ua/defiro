@@ -14,9 +14,12 @@ public record FieldSpecification(String id, String label, String type, boolean r
 
     public static final String SINGLE_CHOICE = "single-choice";
 
-    /** The answer types, in the order the designer shows their cards */
-    public static final Set<String> TYPES =
-            Set.of("short-text", "long-text", "number", "date", "date-time", "yes-no", SINGLE_CHOICE, "files");
+    /**
+     * The answer types: those the designer shows as cards, then the NIF and the IBAN (UC13), which
+     * the Engine checks, digits included, and which a workflow loaded from a file can ask for.
+     */
+    public static final Set<String> TYPES = Set.of(
+            "short-text", "long-text", "number", "date", "date-time", "yes-no", SINGLE_CHOICE, "files", "nif", "iban");
 
     public FieldSpecification {
         options = options == null ? List.of() : List.copyOf(options);
