@@ -156,8 +156,8 @@ class NewRequests {
 
     /**
      * The requester submits the request they started. Its answers are version 1 of its data, with
-     * the requester as their profile has them now, and it goes on to the workflow's first review
-     * step, whose candidates get a task.
+     * the requester as their profile has them now and the files attached to it (UC15), and it goes
+     * on to the workflow's first review step, whose candidates get a task.
      *
      * @return the request, or empty if the person started no request with this reference
      * @throws InvalidAnswersException if the answers do not fit the request's form
@@ -178,7 +178,7 @@ class NewRequests {
             throw new AlreadySubmittedException(reference);
         }
         StepSpecification request = Workflows.request(procedure.specification());
-        Map<String, Object> kept = Answers.checked(request.fields(), answers);
+        Map<String, Object> kept = Answers.checked(request.fields(), answers, pendingFiles.byField(procedure.id()));
         // The Designer only publishes a path whose request goes on to a review step
         StepSpecification next = Workflows.destination(procedure.specification(), request.id(), SUBMITTED)
                 .filter(Review.class::isInstance)
@@ -192,6 +192,7 @@ class NewRequests {
             throw nobody;
         }
         procedures.addVersion(procedure.id(), 1, as, kept);
+        pendingFiles.submitted(procedure.id(), 1);
         procedures.submitted(procedure.id(), next.id(), OffsetDateTime.now(clock));
         auditLog.append(requester, AuditLog.REQUESTER, procedure.id(), SUBMITTED, null, submitted(as, next));
         return Optional.of(new Submitted(reference, next.name(), next.handledBy()));

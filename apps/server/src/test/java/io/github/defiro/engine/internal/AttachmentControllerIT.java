@@ -2,7 +2,11 @@ package io.github.defiro.engine.internal;
 
 import static io.github.defiro.TestTokens.TRUSTED_KEY;
 import static io.github.defiro.TestTokens.bearer;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -29,6 +33,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -43,6 +48,9 @@ class AttachmentControllerIT {
 
     @Autowired
     Deployment deployment;
+
+    @Autowired
+    JdbcClient jdbc;
 
     final String ana = UUID.randomUUID().toString();
     final UUID draft = UUID.randomUUID();
@@ -126,11 +134,7 @@ class AttachmentControllerIT {
     @Test
     void aSubmittedRequestKeepsItsFiles() throws Exception {
         String id = attached(ana, "certificado", "certificado_presenca.pdf");
-        mvc.perform(post("/api/engine/procedures/{reference}/submission", reference)
-                        .header(HttpHeaders.AUTHORIZATION, tokenOf(ana))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"answers\": {\"destino\": \"Lisboa\"}}"))
-                .andExpect(status().isOk());
+        submit().andExpect(status().isOk());
 
         attach(ana, "outros", "bilhete.pdf", AttachmentsTest.PDF)
                 .andExpect(status().isConflict())
@@ -138,6 +142,44 @@ class AttachmentControllerIT {
         mvc.perform(delete("/api/engine/procedures/{reference}/files/{id}", reference, id)
                         .header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void theFilesGoWithTheSubmittedRequestInTheirFields() throws Exception {
+        String certificate = attached(ana, "certificado", "certificado_presenca.pdf");
+        String ticket = attached(ana, "outros", "bilhete_comboio.pdf");
+
+        submit().andExpect(status().isOk());
+
+        mvc.perform(get("/api/engine/procedures/{reference}", reference)
+                        .header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.files[*].filename")
+                        .value(containsInAnyOrder("certificado_presenca.pdf", "bilhete_comboio.pdf")))
+                .andExpect(jsonPath("$.files[*].version").value(everyItem(is(1))));
+        assertThat(jdbc.sql("""
+                                select answers -> 'certificado' ->> 0 from engine.request_data
+                                where procedure = (select id from engine.procedure where reference = :reference)""")
+                        .param("reference", reference)
+                        .query(String.class)
+                        .single())
+                .isEqualTo(certificate);
+        assertThat(ticket).isNotEqualTo(certificate);
+    }
+
+    @Test
+    void aRequestWithoutItsCertificateIsNotSubmitted() throws Exception {
+        attached(ana, "outros", "bilhete_comboio.pdf");
+
+        submit().andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.fields.certificado").value("Junte um ficheiro em «Certificado de presença»."));
+    }
+
+    private ResultActions submit() throws Exception {
+        return mvc.perform(post("/api/engine/procedures/{reference}/submission", reference)
+                .header(HttpHeaders.AUTHORIZATION, tokenOf(ana))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"answers\": {\"destino\": \"Lisboa\"}}"));
     }
 
     private ResultActions attach(String person, String field, String filename, byte[] content) throws Exception {
