@@ -237,7 +237,7 @@ A started request has no data yet, so `GET /api/engine/procedures/{reference}` g
 
 **Submit: `POST /api/engine/procedures/{reference}/submission`** with `{"answers": {"destino": "Lisboa", "partida": "2026-11-08T07:30", …}}`:
 - `200`: `{"reference", "step", "handledBy"}`, the step the request went to.
-- `422`: `{"detail": "Para continuar, corrija os campos assinalados.", "fields": {"partida": "Indique a data e a hora de partida."}}`. There is one message per field: a required field left empty, an answer of the wrong type, a date that does not exist, a choice that is not one of the field's options, or a field the form does not have. Text is kept without the spaces around it, numbers as numbers, yes-no as `true`/`false`, dates and times as ISO 8601. `files` fields are not answers: UC15 attaches them.
+- `422`: `{"detail": "Para continuar, corrija os campos assinalados.", "fields": {"partida": "Indique a data e a hora de partida."}}`. There is one message per field: a required field left empty, an answer of the wrong type, a date that does not exist, a choice that is not one of the field's options, or a field the form does not have. A `nif` or an `iban` field is also checked for its check digits («O NIF não é válido. Confirme os algarismos.»). In «Ajudas de custo», the return must come after the departure («O regresso tem de ser depois da partida.»). The form cannot express that rule yet, so it finds `partida` and `regresso` by their ids, as UC22's final checks do. Text is kept without the spaces around it, a NIF as 9 digits, an IBAN in capitals without spaces, numbers as numbers, yes-no as `true`/`false`, dates and times as ISO 8601. `files` fields are not answers: UC15 attaches them.
 - `409`: the request was already submitted (UC20 resubmits it), or nobody can handle the first review step.
 - `404`: there is no such request, or this person did not start it.
 
@@ -298,17 +298,18 @@ Pedro's answers to the open points of the first draft (2026-11-29):
 2. **Units with an id.** #73 keeps a person's unit as text, so `AssigneeRule.Unit` holds the unit's name for now (decision 9).
 3. **Files attached before submitting.** `engine.file` points at a data version, which exists only once the request is submitted. A file attached while the form is being filled in (UC13, UC15) has to be kept until the submission and linked then.
 4. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
-5. **The form of «Ajudas de custo»** (Candeias). Its eight screens, and its NIF, IBAN, expenses and certificate, have no answer type in UC04's form fields yet, and nothing groups fields into screens.
-6. **How a request is flagged for final validation** (Bernardo, UC22), when the certificate's dates do not cover the trip.
-7. **Merge order with #73 (UC01).** Both change `application.properties`, `FakeOidcProvider`, `CreateWorkflowSteps` and `IdentitySteps`, and #73 replaces the identity stand-ins the review stories use (`identity.Directory`, `identity.Members`). Whichever merges second has to adapt. UC13 also adds `manager` to `identity.Person`, which #73 does not touch.
+5. **The form of «Ajudas de custo»** (Candeias). Nothing groups fields into its eight screens yet, its expenses have no answer type, and a form cannot say that a date comes after another. NIF and IBAN have answer types now (`nif`, `iban`), which a workflow loaded from a file can use. The designer does not offer them as cards yet, since that is UC04's choice.
+6. **Merge order with #73 (UC01).** Both change `application.properties`, `FakeOidcProvider`, `CreateWorkflowSteps` and `IdentitySteps`, and #73 replaces the identity stand-ins the review stories use (`identity.Directory`, `identity.Members`). Whichever merges second has to adapt. UC13 also adds `manager` to `identity.Person`, which #73 does not touch.
 
 **Proposed for UC13 (2026-12-02), for the team to confirm:**
 - **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
-- **NIF and IBAN** are checked for their check digits as well as their format. The NIF in the UC17 draft and in UC13's feature, 234 567 418, fails that check. 234 567 414 passes it.
+- **NIF and IBAN** are answer types of their own, checked for their check digits as well as their format. The NIF and the IBAN in the UC17 draft (234 567 418, PT50 0035 0000 1234 5678 9015 4) fail that check. UC13's feature uses 234 567 414 and PT50 0035 0000 1234 5678 9016 3, which pass it. The review stories seed their requests without UC13's checks, so their examples still work.
+- **The certificate's dates** are not flagged by UC13. UC22's final checks (`FinalChecks`, on `feature/UC22-validate-close`) work out the mismatch from the answers. The form only shows its red warning and lets the requester go on.
 - **The short privacy notice** (pending alterations §2.4) goes on UC13's form, though #30 does not list it.
 
 ## Still to do
 
-- **UC13 · the form.** The checks of «Ajudas de custo» that need its form: NIF and IBAN, a return before the departure, the certificate's dates. Then NIF and IBAN are kept encrypted and shown masked (legal requirements §3.2, §7.2). After that, the screens, from the prototype.
+- **UC13 · the screens.** «Novo pedido» and the form, from the prototype.
+- **UC13 · NIF and IBAN kept encrypted and shown masked** (legal requirements §3.2, §7.2).
 - **UC20 · resubmit.** First call `Waits.forRequester(procedure)`, and refuse with `WaitException` (409) while a reviewer is still changing an undone return. Then add the next data version, withdraw any task still open (`Tasks.withdraw`), move the procedure back to its first review step, open that step's task through `Tasks.open`, and record a `resubmitted` entry with the version. That is what `ProcedureSeed.resubmit` does today, and it then goes away.
 - **UC15 · files.** The File store replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`.
