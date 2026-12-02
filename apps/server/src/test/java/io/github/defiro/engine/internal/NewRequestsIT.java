@@ -61,6 +61,36 @@ class NewRequestsIT {
     final UUID draft = UUID.randomUUID();
 
     @Test
+    void novoPedidoOffersTheWorkflowsThePersonMayStart() {
+        UUID forEveryone = UUID.randomUUID();
+        UUID forTheFinanceDivision = UUID.randomUUID();
+        deploy(forEveryone, "Ajudas de custo", "Todos os trabalhadores", "Divisão Financeira", 1);
+        deploy(forTheFinanceDivision, "Requisição de material", "Divisão Financeira", "Divisão Financeira", 1);
+
+        assertThat(offeredTo(ana, forEveryone, forTheFinanceDivision)).containsExactly("Ajudas de custo");
+        assertThat(offeredTo(carla, forEveryone, forTheFinanceDivision))
+                .containsExactly("Ajudas de custo", "Requisição de material");
+    }
+
+    @Test
+    void novoPedidoOffersAWorkflowAtItsLatestVersion() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        deploy("Ajudas de custo e transporte", "Todos os trabalhadores", 2);
+
+        assertThat(offeredTo(ana, draft)).containsExactly("Ajudas de custo e transporte");
+    }
+
+    @Test
+    void novoPedidoShowsEachWorkflowsPathAndHowLongItTakes() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+
+        assertThat(newRequests.startable(ana))
+                .filteredOn(offered -> offered.workflow().equals(draft))
+                .containsExactly(new NewRequests.Startable(
+                        draft, "Ajudas de custo", List.of("Pedido", "Verificação financeira"), 5));
+    }
+
+    @Test
     void aRequestStartsOnTheWorkflowsLatestVersion() {
         deploy("Ajudas de custo", "Todos os trabalhadores", 1);
         WorkflowSpecification latest = deploy("Ajudas de custo", "Todos os trabalhadores", 2);
@@ -310,6 +340,11 @@ class NewRequestsIT {
     }
 
     private WorkflowSpecification deploy(String name, String requestedBy, String reviewedBy, int revision) {
+        return deploy(draft, name, requestedBy, reviewedBy, revision);
+    }
+
+    // A request, then a review of five working days
+    private WorkflowSpecification deploy(UUID draft, String name, String requestedBy, String reviewedBy, int revision) {
         StepSpecification request = new StepSpecification(
                 UUID.randomUUID().toString(),
                 new PluginRef("submission", "0.1.0"),
@@ -324,7 +359,7 @@ class NewRequestsIT {
                 new PluginRef("review", "0.1.0"),
                 "Verificação financeira",
                 reviewedBy,
-                null,
+                5,
                 List.of(),
                 List.of(),
                 List.of());
@@ -333,6 +368,16 @@ class NewRequestsIT {
                 WorkflowSpecification.SCHEMA_VERSION, name, steps, Flows.asTheDesigner(steps));
         deployment.deploy(specification, new Publication("sofia", draft, revision));
         return specification;
+    }
+
+    // The names of these workflows that the person may start, in the order «Novo pedido» shows them.
+    // Other tests deploy workflows of their own.
+    private List<String> offeredTo(Person person, UUID... workflows) {
+        List<UUID> these = List.of(workflows);
+        return newRequests.startable(person).stream()
+                .filter(offered -> these.contains(offered.workflow()))
+                .map(NewRequests.Startable::name)
+                .toList();
     }
 
     private List<UUID> participants(UUID procedure) {

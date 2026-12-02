@@ -5,10 +5,15 @@ import io.github.defiro.engine.internal.Workflows.Review;
 import io.github.defiro.identity.Person;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
+import java.text.Collator;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -20,6 +25,15 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Component
 class NewRequests {
+
+    /**
+     * A workflow the person may start, as «Novo pedido» shows it.
+     *
+     * @param workflow the Designer's draft, which names the workflow across its versions
+     * @param path the names of its steps, the request's first
+     * @param days the working days its steps may take in all, from their deadlines
+     */
+    record Startable(UUID workflow, String name, List<String> path, int days) {}
 
     /**
      * A request just started: its reference, and the requester as the request will show them,
@@ -58,6 +72,32 @@ class NewRequests {
         this.auditLog = auditLog;
         this.failures = failures;
         this.clock = clock;
+    }
+
+    /** The workflows the person may start, by name, each at its latest version (UC13, UC05). */
+    public List<Startable> startable(Person person) {
+        Collator byName = Collator.getInstance(Locale.forLanguageTag("pt-PT"));
+        return versions.latestOfEach().stream()
+                .filter(latest -> candidates.mayRequest(
+                        Workflows.request(latest.version().specification()).handledBy(), person))
+                .map(latest -> startable(latest.draft(), latest.version().specification()))
+                .sorted(Comparator.comparing(Startable::name, byName))
+                .toList();
+    }
+
+    private static Startable startable(UUID draft, WorkflowSpecification specification) {
+        List<StepSpecification> steps = specification.steps();
+        int days = steps.stream()
+                .skip(1)
+                .map(StepSpecification::deadline)
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .sum();
+        return new Startable(
+                draft,
+                specification.name(),
+                steps.stream().map(StepSpecification::name).toList(),
+                days);
     }
 
     /**
