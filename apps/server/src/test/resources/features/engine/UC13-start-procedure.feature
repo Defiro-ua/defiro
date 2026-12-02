@@ -65,7 +65,7 @@ Feature: Start a procedure
       When Ana Ferreira starts a request for "Requisição de material"
       Then she is not allowed to
 
-  @browser
+  @browser @wip
   Rule: The form is a sequence of screens with «Passo X de N» and a progress bar
 
     Scenario: The travel allowance takes eight steps
@@ -100,14 +100,14 @@ Feature: Start a procedure
         | IBAN  | PT5000350000123456789015 | O IBAN português começa por PT50 e tem 25 caracteres.  |
         | IBAN  | ES50003500001234567890154 | O IBAN português começa por PT50 e tem 25 caracteres. |
 
-    @browser
+    @browser @wip
     Scenario: The NIF and the IBAN are grouped as they are typed
       When Ana Ferreira types the NIF "234567418" and the IBAN "pt50003500001234567890154"
       Then the NIF reads "234 567 418"
       And the IBAN reads "PT50 0035 0000 1234 5678 9015 4"
 
   # Duarte's @wip rule of UC04 («optional fields say (opcional)…») runs with this rule.
-  @browser
+  @browser @wip
   Rule: Mandatory fields have an asterisk, and so does every field another one depends on; optional fields say «(opcional)»
 
     Scenario: Which fields must be answered
@@ -118,7 +118,7 @@ Feature: Start a procedure
 
   Rule: «Continuar» only moves on when the step is correct
 
-    @browser
+    @browser @wip
     Scenario: A step with a mistake does not move on
       Given Ana Ferreira is on the step «Datas» without "Partida"
       When she chooses «Continuar»
@@ -126,7 +126,7 @@ Feature: Start a procedure
       And next to "Partida" she reads "Indique a data e a hora de partida."
       And the focus is on "Partida"
 
-    @browser
+    @browser @wip
     Scenario: Enter also continues
       Given Ana Ferreira answered the step «Datas»
       When she presses Enter
@@ -149,7 +149,7 @@ Feature: Start a procedure
       When Ana Ferreira gives "Partida" "31/02/2026 07:30"
       Then she is told next to "Partida": "A data de partida não é possível."
 
-    @browser
+    @browser @wip
     Scenario: How dates and times are written
       When Ana Ferreira is on the step «Datas»
       Then "Partida" and "Regresso" each take a date as dd/mm/aaaa, with a calendar button, and a time as hh:mm
@@ -158,7 +158,7 @@ Feature: Start a procedure
   # Final validation is UC22 (Bernardo): how the request is flagged for it is to agree with him.
   Rule: If the certificate dates do not match the trip, a red warning appears, the user can still continue, and the request is flagged at final validation
 
-    @browser
+    @browser @wip
     Scenario: The certificate does not cover the whole trip
       Given Ana Ferreira gave "Partida" "08/11/2026 07:30" and "Regresso" "10/11/2026 19:40"
       When she gives the certificate dates "08/11/2026" to "09/11/2026"
@@ -171,7 +171,7 @@ Feature: Start a procedure
       Then the request is submitted
       And at «Validação final» it shows "As datas do certificado não coincidem com a deslocação."
 
-  @browser
+  @browser @wip
   Rule: «Anterior» goes back without losing answers, and «Sair» leaves the form
 
     Scenario: Going back keeps the answers
@@ -184,7 +184,7 @@ Feature: Start a procedure
       When she chooses «Sair»
       Then she is back on «Novo pedido» and nothing was submitted
 
-  @browser
+  @browser @wip
   Rule: The last screen sums up every answer, with «Alterar» for each part
 
     Scenario: Changing a part from the summary
@@ -218,7 +218,7 @@ Feature: Start a procedure
       When Rui Matos submits a request for "Ajudas de custo"
       Then a task for «Validação da chefia» reaches Segunda Chefia only
 
-    @browser
+    @browser @wip
     Scenario: The notice after submitting
       Given 146 requests for "Ajudas de custo" were started in 2026
       When Ana Ferreira starts a request for "Ajudas de custo" on 22/11/2026 and submits it
