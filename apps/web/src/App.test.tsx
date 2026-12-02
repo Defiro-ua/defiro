@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Profile } from './api/session'
 import { fetchProfile } from './api/session'
 import * as designer from './api/designer'
+import * as newRequests from './api/newRequests'
 import { App } from './App'
 
 vi.mock('./api/session', async (original) => ({ ...(await original<typeof import('./api/session')>()), fetchProfile: vi.fn() }))
 vi.mock('./api/designer')
+vi.mock('./api/newRequests')
 
 const sofia: Profile = {
   name: 'Sofia Almeida',
@@ -37,6 +39,7 @@ const address = () => screen.getByTestId('address').textContent
 
 describe('App', () => {
   beforeEach(() => {
+    vi.mocked(newRequests.listStartable).mockResolvedValue([])
     vi.mocked(fetchProfile).mockReset()
     vi.mocked(designer.listDrafts).mockResolvedValue([])
   })

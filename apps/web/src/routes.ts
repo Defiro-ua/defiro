@@ -3,6 +3,8 @@ export const paths = {
   login: '/',
   inbox: '/caixa-de-tarefas',
   newRequest: '/novo-pedido',
+  /** The form of a request just started, by its reference (UC13) */
+  requestForm: (reference: string) => `/novo-pedido/${encodeURIComponent(reference)}`,
   workflows: '/workflows',
   designer: '/workflows/criar',
   /** A request, by its reference (UC17) */
