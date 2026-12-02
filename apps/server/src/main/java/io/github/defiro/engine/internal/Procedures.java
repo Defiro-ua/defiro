@@ -3,6 +3,7 @@ package io.github.defiro.engine.internal;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -14,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The procedures (UC13's engine.procedure) and the versions of their request's data
- * (engine.request_data). Creating them is UC13 (Dinis); until then only the acceptance tests do.
+ * (engine.request_data). A requester starts and submits them (UC13, NewRequests).
  */
 @Repository
 class Procedures {
@@ -55,6 +56,34 @@ class Procedures {
             String state,
             String currentStep,
             UUID requester) {}
+
+    /**
+     * A procedure starts on its own copy of this version of the workflow, with its reference, and
+     * waits at the request's step for its requester, who takes part in it from now on.
+     *
+     * @return the procedure's id
+     */
+    UUID start(UUID draft, SpecificationVersions.Version version, String reference, UUID requester, OffsetDateTime at) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                        insert into engine.procedure
+                            (id, draft, version, specification, reference, current_step, requester, started_at)
+                        values (:id, :draft, :version, cast(:specification as jsonb), :reference, :step, :requester, :at)""")
+                .param("id", id)
+                .param("draft", draft)
+                .param("version", version.number())
+                .param("specification", json.writeValueAsString(version.specification()))
+                .param("reference", reference)
+                .param("step", Workflows.request(version.specification()).id())
+                .param("requester", requester)
+                .param("at", at)
+                .update();
+        jdbc.sql("insert into engine.participant (procedure, person) values (:procedure, :person)")
+                .param("procedure", id)
+                .param("person", requester)
+                .update();
+        return id;
+    }
 
     Optional<Procedure> find(String reference) {
         return jdbc.sql("""
