@@ -116,6 +116,25 @@ class SpecificationVersionsIT {
     }
 
     @Test
+    void eachWorkflowIsOfferedAtItsLatestVersion() {
+        UUID other = UUID.randomUUID();
+        deployment.deploy(specification("Ajudas de custo"), new Publication("sofia.almeida", draft, 1));
+        deployment.deploy(specification("Ajudas de custo e transporte"), new Publication("sofia.almeida", draft, 2));
+        deployment.deploy(specification("Requisição de material"), new Publication("sofia.almeida", other, 1));
+
+        // Other tests deploy workflows of their own
+        assertThat(versions.latestOfEach())
+                .contains(
+                        new SpecificationVersions.Latest(
+                                draft,
+                                new SpecificationVersions.Version(2, specification("Ajudas de custo e transporte"))),
+                        new SpecificationVersions.Latest(
+                                other, new SpecificationVersions.Version(1, specification("Requisição de material"))))
+                .noneMatch(latest ->
+                        latest.draft().equals(draft) && latest.version().number() == 1);
+    }
+
+    @Test
     void aWorkflowNeverDeployedHasNoLatestVersion() {
         assertThat(versions.latest(draft)).isEmpty();
     }

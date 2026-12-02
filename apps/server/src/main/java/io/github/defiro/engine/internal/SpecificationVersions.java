@@ -3,6 +3,7 @@ package io.github.defiro.engine.internal;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.spec.WorkflowSpecification;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,6 +17,9 @@ class SpecificationVersions implements Deployment {
 
     /** A version of a workflow, with its number. */
     record Version(int number, WorkflowSpecification specification) {}
+
+    /** A workflow, named by the Designer's draft, at its latest version. */
+    record Latest(UUID draft, Version version) {}
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -81,5 +85,18 @@ class SpecificationVersions implements Deployment {
                         row.getInt("version"),
                         json.readValue(row.getString("specification"), WorkflowSpecification.class)))
                 .optional();
+    }
+
+    /** Every workflow ever deployed, each at its latest version: what «Novo pedido» offers (UC13). */
+    List<Latest> latestOfEach() {
+        return jdbc.sql("""
+                        select distinct on (draft) draft, version, specification from engine.specification_version
+                        order by draft, version desc""")
+                .query((row, n) -> new Latest(
+                        row.getObject("draft", UUID.class),
+                        new Version(
+                                row.getInt("version"),
+                                json.readValue(row.getString("specification"), WorkflowSpecification.class))))
+                .list();
     }
 }
