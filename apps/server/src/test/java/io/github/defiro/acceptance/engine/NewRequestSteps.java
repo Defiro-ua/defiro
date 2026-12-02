@@ -12,6 +12,8 @@ import io.github.defiro.FakeEntraId;
 import io.github.defiro.FakeEntraId.Account;
 import io.github.defiro.acceptance.AccessSteps;
 import io.github.defiro.acceptance.SettableClock;
+import io.github.defiro.acceptance.designer.AssignGroupsSteps;
+import io.github.defiro.acceptance.designer.CreateWorkflowSteps;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import java.time.LocalDate;
@@ -44,6 +46,12 @@ public class NewRequestSteps {
     RequestSteps requests;
 
     @Autowired
+    CreateWorkflowSteps designer;
+
+    @Autowired
+    AssignGroupsSteps groups;
+
+    @Autowired
     AccessSteps access;
 
     @Autowired
@@ -57,6 +65,8 @@ public class NewRequestSteps {
     private Response started;
     private Response submitted;
     private Response offered;
+    // The workflows the Designer created in this scenario, by name
+    private final Map<String, UUID> created = new HashMap<>();
 
     // Each scenario counts its requests from its own Given, so none of another scenario is left
     @Before("@UC13")
@@ -123,11 +133,28 @@ public class NewRequestSteps {
         assertThat(this.reference).isEqualTo(reference);
     }
 
+    // UC05's scenario: Sofia Almeida creates the workflow she is designing
+    @Given("{string} was created for {string} only")
+    public void wasCreatedForOnly(String workflow, String requestedBy) {
+        groups.theRequestCanBeMadeBy(requestedBy);
+        designer.wasCreated(workflow);
+        created.put(workflow, UUID.fromString(designer.draftId()));
+    }
+
     @When("{person} opens «Novo pedido»")
     public void opensNovoPedido(String person) {
         requester = person;
         offered = people.of(person).request().get("/api/engine/workflows");
         access.answered(offered);
+    }
+
+    @When("{person}, who is not in {string}, opens «Novo pedido»")
+    public void whoIsNotInOpensNovoPedido(String person, String unit) {
+        // UC05's feature lists no people: they work where Ana Ferreira does in UC13's, in no group
+        String elsewhere = "Divisão de Obras Municipais";
+        assertThat(elsewhere).isNotEqualTo(unit);
+        entraId.save(new Account(person, elsewhere, "Técnica Superior", "Rui Matos", null));
+        opensNovoPedido(person);
     }
 
     @Then("(s)he sees {string}")
@@ -259,7 +286,9 @@ public class NewRequestSteps {
     // with the same name, which are never deleted
     private List<String> namesOffered(String workflow) {
         assertThat(offered.statusCode()).isEqualTo(200);
-        String draft = requests.deployed(workflow).draft().toString();
+        String draft = created.containsKey(workflow)
+                ? created.get(workflow).toString()
+                : requests.deployed(workflow).draft().toString();
         return offered.jsonPath().getList("findAll { it.workflow == '" + draft + "' }.name", String.class);
     }
 

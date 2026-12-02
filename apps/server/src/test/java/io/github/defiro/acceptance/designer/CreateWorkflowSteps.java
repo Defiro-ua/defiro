@@ -408,9 +408,10 @@ public class CreateWorkflowSteps {
         response.then().statusCode(200).body("find { it.id == '%s' }.name".formatted(draftId), equalTo(name));
     }
 
-    // ——— for the other features of the designer (UC04), which share this scenario's draft
+    // ——— for the other features of the designer (UC04), which share this scenario's draft, and for
+    // «Novo pedido» (UC13), which lists it once it is created
 
-    String draftId() {
+    public String draftId() {
         return draftId;
     }
 

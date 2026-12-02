@@ -40,8 +40,7 @@ Feature: Assign a group or unit to each step
       When she creates the workflow
       Then it is refused with "Passo 1 («Pedido»): «Departamento de Marketing» não é um grupo nem uma unidade da organização."
 
-    # «Novo pedido» is UC13's (Engine): this scenario runs once it exists.
-    @wip
+    # «Novo pedido» is UC13's (Engine).
     Scenario: Only the people who can request see the workflow in «Novo pedido»
       Given "Ajudas de custo" was created for "Divisão Financeira" only
       When Ana Ferreira, who is not in "Divisão Financeira", opens «Novo pedido»
