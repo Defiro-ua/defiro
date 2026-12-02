@@ -16,9 +16,10 @@
 #   - Until the Designer asks for it, a workflow's code is the initials of its name without the
 #     small words: «Ajudas de custo» is AC.
 #   - «Sair» leaves without keeping what was typed; the request it started keeps its number.
-#   - NIF and IBAN are their own answer types, checked for their format and their check digits.
-#     The NIF and the IBAN of the UC17 draft fail that check, so this file has 234 567 414 and
-#     PT50 0035 0000 1234 5678 9016 3, which pass it.
+#   - NIF and IBAN are their own answer types, checked for their format and their check digits, as
+#     the pending alterations ask (§4, task 06: «o sistema os verifica»). The NIF and the IBAN of the
+#     UC17 draft fail that check, so this file has 234 567 414 and PT50 0035 0000 1234 5678 9016 3,
+#     which pass it.
 #   - The short privacy notice (pending alterations §2.4) goes on the form, though #30 does not list
 #     it.
 #
@@ -26,7 +27,6 @@
 #   - (Candeias) The eight screens of «Ajudas de custo» and its NIF, IBAN, expenses and certificate
 #     have no answer type in the form fields of UC04 yet, and nothing groups fields into screens.
 #   - (Candeias) The workflow's code (AC) is not in the specification yet: the Designer would ask it.
-#   - (Bernardo) How a request is flagged for final validation (UC22).
 #
 # @wip on each scenario whose steps do not exist yet.
 @UC13
@@ -50,8 +50,8 @@ Feature: Start a procedure
       | Verificação financeira | Divisão Financeira               |
       | Validação final        | RH · Formação                    |
 
-  # Duarte's @wip scenario of UC05 («Only the people who can request see the workflow») runs with
-  # this rule.
+  # UC05's scenario «Only the people who can request see the workflow in «Novo pedido»» runs on
+  # this rule too.
   Rule: «Novo pedido» only lists the workflows the user is allowed to start
 
     Scenario: Each person sees the workflows they may start
@@ -154,7 +154,8 @@ Feature: Start a procedure
       Then "Partida" and "Regresso" each take a date as dd/mm/aaaa, with a calendar button, and a time as hh:mm
       And a "Regresso" before the "Partida" is flagged as soon as she leaves the field, before «Continuar»
 
-  # Final validation is UC22 (Bernardo): how the request is flagged for it is to agree with him.
+  # Final validation is UC22 (Bernardo): its final checks work out the mismatch from the answers, so
+  # UC13 stores no flag. The second scenario runs once UC22 is merged.
   Rule: If the certificate dates do not match the trip, a red warning appears, the user can still continue, and the request is flagged at final validation
 
     @browser @wip
