@@ -2,7 +2,7 @@
 
 **For UC13, UC15, UC17–UC20 and UC25.** These are the Engine's tables and the plugin contract on `feature/UC13-step-contracts` (#65), as the architecture design gives them (2026-10-19, §5 and §7.1), with the decisions below. Pedro confirmed decisions 1 to 8 on #65 (2026-11-29). Decision 9 came after his questions on #74 (2026-12-01).
 
-**Where things are.** The review stories (UC17, UC18 and UC19, #74) moved onto these tables and were merged into this branch on 2026-11-30. #65 takes UC13's foundation and the review stories to `develop` together. Until UC13's start and submit exist, a test seed (`ProcedureSeed`) submits requests for the review stories' tests.
+**Where things are.** The review stories (UC17, UC18 and UC19, #74) moved onto these tables and were merged into this branch on 2026-11-30. #65 takes UC13's foundation and the review stories to `develop` together. UC13's start and submit are on `feature/UC13-start-submit`, the next PR after #65 (see [A request, from start to submission](#a-request-from-start-to-submission)). The review stories' tests still submit their requests through a test seed (`ProcedureSeed`), which now writes with UC13's own code.
 
 `ProcedureTablesIT` shows UC13's table rules working against Postgres, and the review stories' tests show the rest.
 
@@ -68,7 +68,9 @@
 
 ### 5. The reference is given when the request is started
 
-**Decided.** `procedure.reference` is set when the procedure is created, and can never be empty. It is the workflow's code, the year and a counter per workflow that starts again every year: `AC-2026-0147`. UC13 gives it (the counter comes with UC13's start and submit).
+**Decided.** `procedure.reference` is set when the procedure is created, and can never be empty. It is the workflow's code, the year and a counter per workflow that starts again every year: `AC-2026-0147`. UC13 gives it when the request is started, from `engine.reference_counter`. The year is Lisbon's.
+
+**Proposed (2026-12-02), until the Designer asks for the code:** the code is the initials of the workflow's name, leaving out small words such as «de» and «e». So «Ajudas de custo» is `AC`. Two workflows with the same initials share one counter, so they never get the same reference.
 
 **What it means.** A request that is started and never submitted keeps its number, so the numbering can have gaps: `AC-2026-0146`, then `AC-2026-0148`.
 
@@ -129,6 +131,10 @@
 | `started_at`, `submitted_at` | |
 | `closed_at` | Set exactly when `rejected` or `closed` (decision 8) |
 
+### `engine.reference_counter`: the last number of each workflow's year
+
+`(code, year)`, `last_number`. Starting a request takes the next number in the same statement (`insert … on conflict do update … returning`), so two requests started at the same moment never get the same number. A new year has no row yet, so it starts again at 1 (decision 5).
+
 ### `engine.participant`: who may open a procedure
 
 `(procedure, person)`: the requester and every candidate of every task the procedure had (decision 3).
@@ -143,7 +149,7 @@
 |---|---|
 | `id`, `procedure`, `step` | |
 | `assignee_rule` | The rule the candidates were chosen by, only to show it (decisions 3 and 9) |
-| `due_on` | A date, from the step's deadline in working days |
+| `due_on` | A date, from the step's deadline in working days. Nothing sets it yet. |
 | `created_at` | |
 | `taken_by` | The candidate reviewing it now, or empty (UC17) |
 | `completed_at`, `outcome`, `completed_by` | **All empty while the task is open, all set once someone acts.** The database refuses anything in between. `outcome` is a decision (`approved`, `returned`, `rejected`, …) or `withdrawn`. |
@@ -204,33 +210,63 @@ where procedure = :procedure order by version desc limit 2;
 
 ## A request, from start to submission
 
-What UC13 will write, and what `ProcedureSeed.submit` writes until then, in one transaction:
+UC13 (`NewRequests`, `NewRequestController`) does this in two requests from the web app. The test seed for the review stories (`ProcedureSeed.submit`) writes the same rows through the same `Procedures` methods. It just picks the reference and the first review step itself, and skips the checks.
+
+**Start: `POST /api/engine/procedures`** with `{"workflow": "<the Designer's draft id>"}`:
+- `201`: `{"reference": "AC-2026-0147", "requester": {"name", "jobTitle", "unit", "manager"}}`. The requester comes from the profile, and the form shows it pre-filled.
+- `403`: the person may not make this workflow's requests. Who may make them is whoever handles the request step: «Todos os trabalhadores» means everyone, otherwise it is a group or a unit (UC05).
+- `404`: the workflow was never published.
+
+The request starts on the workflow's **latest** version.
 
 ```sql
--- started: the procedure, its reference and its requester
-insert into engine.procedure (id, draft, version, specification, reference, current_step, requester)
-values (:procedure, :draft, :version, cast(:specification as jsonb), :reference, :requestStep, :requester);
+-- the next number of the workflow's year
+insert into engine.reference_counter (code, year, last_number) values (:code, :year, 1)
+on conflict (code, year) do update set last_number = engine.reference_counter.last_number + 1
+returning last_number;
+
+-- the procedure, waiting at the request step, and its requester
+insert into engine.procedure (id, draft, version, specification, reference, current_step, requester, started_at)
+values (:procedure, :draft, :version, cast(:specification as jsonb), :reference, :requestStep, :requester, :now);
 insert into engine.participant (procedure, person) values (:procedure, :requester);
+```
 
--- submitted: version 1 of the answers, and the procedure moves to the first review step
-insert into engine.request_data (procedure, version, answers, requester)
-values (:procedure, 1, cast(:answers as jsonb), cast(:requesterAsTheyAre as jsonb));
-update engine.procedure set state = 'in-progress', current_step = :nextStep, submitted_at = now()
-where id = :procedure;
+A started request has no data yet, so `GET /api/engine/procedures/{reference}` gives `404` until it is submitted.
 
--- the first review task, its candidates and participants: Tasks.open does this
-insert into engine.task (id, procedure, step, assignee_rule, due_on)
-values (:task, :procedure, :nextStep, cast(:rule as jsonb), :dueOn);
+**Submit: `POST /api/engine/procedures/{reference}/submission`** with `{"answers": {"destino": "Lisboa", "partida": "2026-11-08T07:30", …}}`:
+- `200`: `{"reference", "step", "handledBy"}`, the step the request went to.
+- `422`: `{"detail": "Para continuar, corrija os campos assinalados.", "fields": {"partida": "Indique a data e a hora de partida."}}`. There is one message per field: a required field left empty, an answer of the wrong type, a date that does not exist, a choice that is not one of the field's options, or a field the form does not have. Text is kept without the spaces around it, numbers as numbers, yes-no as `true`/`false`, dates and times as ISO 8601. `files` fields are not answers: UC15 attaches them.
+- `409`: the request was already submitted (UC20 resubmits it), or nobody can handle the first review step.
+- `404`: there is no such request, or this person did not start it.
+
+The requester is never taken from the body. It is the profile at that moment, so a request cannot change its «Requerente».
+
+```sql
+-- the first review task, its candidates and participants: Tasks.open, first, so a step nobody can
+-- handle stops the submission before anything is written
+insert into engine.task (id, procedure, step, assignee_rule)
+values (:task, :procedure, :nextStep, cast(:rule as jsonb));
 -- for each candidate of the next step, never the requester
 insert into engine.task_candidate (task, person) values (:task, :candidate);
 insert into engine.participant (procedure, person) values (:procedure, :candidate) on conflict do nothing;
 
+-- version 1 of the answers, and the procedure moves to the first review step
+insert into engine.request_data (procedure, version, answers, requester)
+values (:procedure, 1, cast(:answers as jsonb), cast(:requesterAsTheyAre as jsonb));
+update engine.procedure set state = 'in-progress', current_step = :nextStep, submitted_at = :now
+where id = :procedure;
+
 insert into engine.audit_entry (procedure, actor, actor_role, action, details)
 values (:procedure, :requester, 'requester', 'submitted', cast(:details as jsonb));
--- details: {"version": 1, "name": "Ana Ferreira", "jobTitle": "Técnica Superior"}
+-- details: {"version": 1, "name": "Ana Ferreira", "jobTitle": "Técnica Superior",
+--           "nextStep": "Validação da chefia", "handledBy": "Chefias da unidade do requerente"}
 ```
 
-In code, `Tasks.open(procedure, requester, requesterUnit, step)` already opens the task, chooses its candidates and adds them as participants. With nobody to handle the step, it opens nothing and throws `NobodyToHandleException` (409).
+If nobody can handle the first review step, nothing above is kept. A `failed` entry is written in a transaction of its own, the same way a decision that fails is recorded: `{"name", "jobTitle", "step": "Pedido", "decision": "submitted", "nextStep", "handledBy"}`.
+
+`Tasks.open(procedure, requester, requesterUnit, step)` opens a task, chooses its candidates and adds them as participants, for UC13's submission as for a decision. With nobody to handle the step, it opens nothing and throws `NobodyToHandleException` (409).
+
+**The «Chefia direta»** comes from the token's `manager` claim, which the profile already read. `identity.Person` now carries it too (`Person.manager()`), so the Engine can keep it in the request.
 
 **`assignee_rule`**, one per `AssigneeRule`:
 - `{"type": "group", "groupId": "<the group's id>"}`
