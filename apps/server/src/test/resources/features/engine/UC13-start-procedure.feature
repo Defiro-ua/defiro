@@ -12,17 +12,23 @@
 #     year: AC-2026-0147. It is given when the request is started, so a request that is never
 #     submitted keeps its number and the numbering can have gaps.
 #
+# Proposed for UC13 (2026-12-02), to confirm with the team:
+#   - Until the Designer asks for it, a workflow's code is the initials of its name without the
+#     small words: «Ajudas de custo» is AC.
+#   - «Sair» leaves without keeping what was typed; the request it started keeps its number.
+#   - NIF and IBAN are checked for their format and for their check digits. The NIF of the UC17
+#     draft and of this file, 234 567 418, fails that check: 234 567 414 passes it.
+#   - The short privacy notice (pending alterations §2.4) goes on the form, though #30 does not list
+#     it.
+#
 # Open questions:
 #   - (Candeias) The eight screens of «Ajudas de custo» and its NIF, IBAN, expenses and certificate
 #     have no answer type in the form fields of UC04 yet, and nothing groups fields into screens.
 #   - (Candeias) The workflow's code (AC) is not in the specification yet: the Designer would ask it.
-#   - (team) NIF and IBAN: only their format, as the prototype checks, or also their check digits?
-#     The NIF of the UC17 draft and of this file, 234 567 418, would fail a check-digit test.
-#   - (team) Does «Sair» keep the request to continue later, or discard it?
-#   - (team) The short privacy notice on the form (pending alterations §2.4) is not a criterion of #30.
+#   - (Bernardo) How a request is flagged for final validation (UC22).
 #
-# @wip until the team has reviewed this draft and its steps exist.
-@UC13 @wip
+# @wip on each scenario whose steps do not exist yet.
+@UC13
 Feature: Start a procedure
   As a Requester,
   I want to fill in a request a few questions at a time,
@@ -47,6 +53,7 @@ Feature: Start a procedure
   # this rule.
   Rule: «Novo pedido» only lists the workflows the user is allowed to start
 
+    @wip
     Scenario: Each person sees the workflows they may start
       Given the workflow "Requisição de material" can only be requested by "Divisão Financeira"
       When Ana Ferreira opens «Novo pedido»
@@ -80,6 +87,7 @@ Feature: Start a procedure
   # full only at the steps the workflow marks.
   Rule: NIF and IBAN are typed, checked, and grouped as they are typed
 
+    @wip
     Scenario Outline: A NIF or an IBAN that is not right is pointed out
       When Ana Ferreira gives the <field> "<value>"
       Then she is told next to "<field>": "<message>"
@@ -131,10 +139,12 @@ Feature: Start a procedure
 
   Rule: Dates are written as dd/mm/aaaa and times as hh:mm, and a return before the departure is flagged straight away
 
+    @wip
     Scenario: The return comes before the departure
       When Ana Ferreira gives "Partida" "10/11/2026 19:40" and "Regresso" "08/11/2026 07:30"
       Then she is told next to "Regresso": "O regresso tem de ser depois da partida."
 
+    @wip
     Scenario: A date that does not exist
       When Ana Ferreira gives "Partida" "31/02/2026 07:30"
       Then she is told next to "Partida": "A data de partida não é possível."
@@ -155,6 +165,7 @@ Feature: Start a procedure
       Then she sees the red warning "As datas não coincidem com a deslocação."
       And she can still continue
 
+    @wip
     Scenario: The request is flagged for final validation
       When Ana Ferreira submits a request for "Ajudas de custo" with "Partida" "08/11/2026 07:30", "Regresso" "10/11/2026 19:40" and the certificate dates "08/11/2026" to "09/11/2026"
       Then the request is submitted
