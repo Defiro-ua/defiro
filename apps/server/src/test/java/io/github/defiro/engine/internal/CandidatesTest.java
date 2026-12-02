@@ -128,6 +128,7 @@ class CandidatesTest {
                 name,
                 "Técnico",
                 unit,
+                null,
                 List.of(groups));
     }
 

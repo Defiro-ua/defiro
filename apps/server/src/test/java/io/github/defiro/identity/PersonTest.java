@@ -17,6 +17,7 @@ class PersonTest {
         claims.put("name", "Ana Ferreira");
         claims.put("jobTitle", "Técnica Superior");
         claims.put("department", "Divisão de Obras Municipais");
+        claims.put("manager", "Rui Matos");
         claims.put("groups", List.of("8f1c2a5e-0000-4000-8000-000000000001"));
 
         Person person = Person.of(token(claims));
@@ -27,6 +28,7 @@ class PersonTest {
                         "Ana Ferreira",
                         "Técnica Superior",
                         "Divisão de Obras Municipais",
+                        "Rui Matos",
                         List.of("8f1c2a5e-0000-4000-8000-000000000001")));
     }
 

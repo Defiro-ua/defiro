@@ -82,6 +82,7 @@ public final class FakeEntraId {
                     name,
                     jobTitle,
                     unit,
+                    manager,
                     groups.stream().map(FakeEntraId::groupId).toList());
         }
     }
