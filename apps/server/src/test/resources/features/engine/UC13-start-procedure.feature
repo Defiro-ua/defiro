@@ -16,8 +16,9 @@
 #   - Until the Designer asks for it, a workflow's code is the initials of its name without the
 #     small words: «Ajudas de custo» is AC.
 #   - «Sair» leaves without keeping what was typed; the request it started keeps its number.
-#   - NIF and IBAN are checked for their format and for their check digits. The NIF of the UC17
-#     draft and of this file, 234 567 418, fails that check: 234 567 414 passes it.
+#   - NIF and IBAN are their own answer types, checked for their format and their check digits.
+#     The NIF and the IBAN of the UC17 draft fail that check, so this file has 234 567 414 and
+#     PT50 0035 0000 1234 5678 9016 3, which pass it.
 #   - The short privacy notice (pending alterations §2.4) goes on the form, though #30 does not list
 #     it.
 #
@@ -86,24 +87,25 @@ Feature: Start a procedure
   # full only at the steps the workflow marks.
   Rule: NIF and IBAN are typed, checked, and grouped as they are typed
 
-    @wip
     Scenario Outline: A NIF or an IBAN that is not right is pointed out
       When Ana Ferreira gives the <field> "<value>"
       Then she is told next to "<field>": "<message>"
 
       Examples:
-        | field | value                    | message                                                |
-        | NIF   |                          | Indique o NIF.                                         |
-        | NIF   | 12345678                 | O NIF tem 9 algarismos.                                |
-        | IBAN  |                          | Indique o IBAN.                                        |
-        | IBAN  | PT5000350000123456789015 | O IBAN português começa por PT50 e tem 25 caracteres.  |
+        | field | value                     | message                                               |
+        | NIF   |                           | Indique o NIF.                                        |
+        | NIF   | 12345678                  | O NIF tem 9 algarismos.                               |
+        | NIF   | 234567418                 | O NIF não é válido. Confirme os algarismos.           |
+        | IBAN  |                           | Indique o IBAN.                                       |
+        | IBAN  | PT5000350000123456789015  | O IBAN português começa por PT50 e tem 25 caracteres. |
         | IBAN  | ES50003500001234567890154 | O IBAN português começa por PT50 e tem 25 caracteres. |
+        | IBAN  | PT50003500001234567890154 | O IBAN não é válido. Confirme os algarismos.          |
 
     @browser @wip
     Scenario: The NIF and the IBAN are grouped as they are typed
-      When Ana Ferreira types the NIF "234567418" and the IBAN "pt50003500001234567890154"
-      Then the NIF reads "234 567 418"
-      And the IBAN reads "PT50 0035 0000 1234 5678 9015 4"
+      When Ana Ferreira types the NIF "234567414" and the IBAN "pt50003500001234567890163"
+      Then the NIF reads "234 567 414"
+      And the IBAN reads "PT50 0035 0000 1234 5678 9016 3"
 
   # Duarte's @wip rule of UC04 («optional fields say (opcional)…») runs with this rule.
   @browser @wip
@@ -138,12 +140,10 @@ Feature: Start a procedure
 
   Rule: Dates are written as dd/mm/aaaa and times as hh:mm, and a return before the departure is flagged straight away
 
-    @wip
     Scenario: The return comes before the departure
       When Ana Ferreira gives "Partida" "10/11/2026 19:40" and "Regresso" "08/11/2026 07:30"
       Then she is told next to "Regresso": "O regresso tem de ser depois da partida."
 
-    @wip
     Scenario: A date that does not exist
       When Ana Ferreira gives "Partida" "31/02/2026 07:30"
       Then she is told next to "Partida": "A data de partida não é possível."

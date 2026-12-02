@@ -24,6 +24,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -202,6 +204,28 @@ public class NewRequestSteps {
         submits(person, workflow, answers, profile);
     }
 
+    // The form checks each answer as it is given; the Engine checks them all again at the submission,
+    // with the same messages, so the answer is given here as a submission with it
+    @When("{person} gives the {word} {string}")
+    public void givesThe(String person, String label, String answer) {
+        gives(person, Map.of(label, answer));
+    }
+
+    @When("{person} gives {string} {string}")
+    public void gives(String person, String label, String answer) {
+        gives(person, Map.of(label, answer));
+    }
+
+    @When("{person} gives {string} {string} and {string} {string}")
+    public void gives(String person, String label, String answer, String label2, String answer2) {
+        gives(person, Map.of(label, answer, label2, answer2));
+    }
+
+    @Then("(s)he is told next to {string}: {string}")
+    public void isToldNextTo(String label, String message) {
+        isRefusedWith(label, message);
+    }
+
     @When("{person} submits a request for {string} without {string}")
     public void submitsARequestWithout(String person, String workflow, String label) {
         Map<String, String> answers = example();
@@ -262,12 +286,18 @@ public class NewRequestSteps {
                 .contains(person + ", " + jobTitle + ", submeteu o pedido");
     }
 
+    private void gives(String person, Map<String, String> given) {
+        Map<String, String> answers = example();
+        answers.putAll(given);
+        submits(person, "Ajudas de custo", answers, Map.of());
+    }
+
     // As the web app does: the request is started, then «Submeter» on its last screen
     private void submits(String person, String workflow, Map<String, String> shown, Map<String, String> profile) {
         startsARequestFor(person, workflow);
         assertThat(started.statusCode()).as(person + " starts the request").isEqualTo(201);
         Map<String, Object> answers = new LinkedHashMap<>();
-        shown.forEach((label, answer) -> answers.put(RequestSteps.field(label), RequestSteps.stored(label, answer)));
+        shown.forEach((label, answer) -> answers.put(RequestSteps.field(label), iso(label, answer)));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("answers", answers);
         // Whatever the requester sends about themselves, the request has their profile
@@ -321,6 +351,18 @@ public class NewRequestSteps {
                 .map(Map.Entry::getKey)
                 .findFirst()
                 .orElseThrow();
+    }
+
+    // A date or a date and time as the form sends it, ISO 8601, even one that does not exist, such as
+    // 31/02/2026: the Engine is the one to say so
+    private static String iso(String label, String shown) {
+        Matcher written =
+                Pattern.compile("(\\d{2})/(\\d{2})/(\\d{4})( (\\d{2}:\\d{2}))?").matcher(shown);
+        if (!written.matches() || !RequestSteps.isADate(label)) {
+            return shown;
+        }
+        String day = written.group(3) + "-" + written.group(2) + "-" + written.group(1);
+        return written.group(5) == null ? day : day + "T" + written.group(5);
     }
 
     private static int numberOf(String reference) {
