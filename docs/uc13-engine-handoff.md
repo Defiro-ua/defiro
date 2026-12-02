@@ -295,10 +295,19 @@ Pedro's answers to the open points of the first draft (2026-11-29):
 1. **A group's name or id** (Candeias, Daniel). The Designer keeps a step's group by its name, `AssigneeRule.Group` holds an id, and #73 keeps groups by name. Until they agree, a temporary map in identity finds the id from the name.
 2. **Units with an id.** #73 keeps a person's unit as text, so `AssigneeRule.Unit` holds the unit's name for now (decision 9).
 3. **Files attached before submitting.** `engine.file` points at a data version, which exists only once the request is submitted. A file attached while the form is being filled in (UC13, UC15) has to be kept until the submission and linked then.
-4. **Merge order with #73 (UC01).** Both change `application.properties`, `FakeOidcProvider`, `CreateWorkflowSteps` and `IdentitySteps`, and #73 replaces the identity stand-ins the review stories use (`identity.Directory`, `identity.Members`). Whichever merges second has to adapt.
+4. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
+5. **The form of «Ajudas de custo»** (Candeias). Its eight screens, and its NIF, IBAN, expenses and certificate, have no answer type in UC04's form fields yet, and nothing groups fields into screens.
+6. **How a request is flagged for final validation** (Bernardo, UC22), when the certificate's dates do not cover the trip.
+7. **Merge order with #73 (UC01).** Both change `application.properties`, `FakeOidcProvider`, `CreateWorkflowSteps` and `IdentitySteps`, and #73 replaces the identity stand-ins the review stories use (`identity.Directory`, `identity.Members`). Whichever merges second has to adapt. UC13 also adds `manager` to `identity.Person`, which #73 does not touch.
+
+**Proposed for UC13 (2026-12-02), for the team to confirm:**
+- **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
+- **NIF and IBAN** are checked for their check digits as well as their format. The NIF in the UC17 draft and in UC13's feature, 234 567 418, fails that check. 234 567 414 passes it.
+- **The short privacy notice** (pending alterations §2.4) goes on UC13's form, though #30 does not list it.
 
 ## Still to do
 
-- **UC13 · submit.** Open the first review task through `Tasks.open`. When it throws `NobodyToHandleException`, refuse the submission and record a `failed` entry. Then the acceptance tests submit through UC13, and `ProcedureSeed.submit` goes away.
+- **UC13 · «Novo pedido».** List only the workflows the person may start (UC05's `@wip` scenario runs with it).
+- **UC13 · the form.** The checks of «Ajudas de custo» that need its form: NIF and IBAN, a return before the departure, the certificate's dates. Then NIF and IBAN are kept encrypted and shown masked (legal requirements §3.2, §7.2). After that, the screens, from the prototype.
 - **UC20 · resubmit.** First call `Waits.forRequester(procedure)`, and refuse with `WaitException` (409) while a reviewer is still changing an undone return. Then add the next data version, withdraw any task still open (`Tasks.withdraw`), move the procedure back to its first review step, open that step's task through `Tasks.open`, and record a `resubmitted` entry with the version. That is what `ProcedureSeed.resubmit` does today, and it then goes away.
 - **UC15 · files.** The File store replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`.
