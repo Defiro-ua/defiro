@@ -14,6 +14,9 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 class SpecificationVersions implements Deployment {
 
+    /** A version of a workflow, with its number. */
+    record Version(int number, WorkflowSpecification specification) {}
+
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
@@ -61,5 +64,22 @@ class SpecificationVersions implements Deployment {
                 .query(String.class)
                 .optional()
                 .map(stored -> json.readValue(stored, WorkflowSpecification.class));
+    }
+
+    /**
+     * The workflow's latest version, which a new procedure starts on (UC13).
+     *
+     * @param draft the Designer's draft, which names the workflow across its versions
+     * @return the version, or empty if the workflow was never deployed
+     */
+    Optional<Version> latest(UUID draft) {
+        return jdbc.sql("""
+                        select version, specification from engine.specification_version
+                        where draft = :draft order by version desc limit 1""")
+                .param("draft", draft)
+                .query((row, n) -> new Version(
+                        row.getInt("version"),
+                        json.readValue(row.getString("specification"), WorkflowSpecification.class)))
+                .optional();
     }
 }

@@ -26,6 +26,9 @@ class SpecificationVersionsIT {
     Deployment deployment;
 
     @Autowired
+    SpecificationVersions versions;
+
+    @Autowired
     JdbcClient jdbc;
 
     final UUID draft = UUID.randomUUID();
@@ -101,6 +104,20 @@ class SpecificationVersionsIT {
 
         assertThat(deployment.version(draft, 2)).isEmpty();
         assertThat(deployment.version(UUID.randomUUID(), 1)).isEmpty();
+    }
+
+    @Test
+    void aNewProcedureStartsOnTheLatestVersion() {
+        deployment.deploy(specification("Ajudas de custo"), new Publication("sofia.almeida", draft, 1));
+        deployment.deploy(specification("Ajudas de custo e transporte"), new Publication("sofia.almeida", draft, 2));
+
+        assertThat(versions.latest(draft))
+                .contains(new SpecificationVersions.Version(2, specification("Ajudas de custo e transporte")));
+    }
+
+    @Test
+    void aWorkflowNeverDeployedHasNoLatestVersion() {
+        assertThat(versions.latest(draft)).isEmpty();
     }
 
     static WorkflowSpecification specification(String name) {
