@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
 /** The files a requester attaches to the request they started, before submitting it (UC15). */
@@ -60,6 +61,13 @@ class AttachmentController {
     @ExceptionHandler
     ProblemDetail refused(FileRefusedException refused) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, refused.getMessage());
+    }
+
+    /** 413: a file of more than 10 MB, which Spring stops before its name is known. */
+    @ExceptionHandler
+    ProblemDetail tooBig(MaxUploadSizeExceededException tooBig) {
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONTENT_TOO_LARGE, "Não foi possível juntar o ficheiro: tem mais de 10 MB.");
     }
 
     /** 409: a submitted request keeps its files. */
