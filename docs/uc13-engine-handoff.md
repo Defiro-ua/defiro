@@ -212,6 +212,8 @@ where procedure = :procedure order by version desc limit 2;
 
 UC13 (`NewRequests`, `NewRequestController`) does this in two requests from the web app. The test seed for the review stories (`ProcedureSeed.submit`) writes the same rows through the same `Procedures` methods. It just picks the reference and the first review step itself, and skips the checks.
 
+**«Novo pedido»: `GET /api/engine/workflows`** lists the workflows the person may start, by name, each at its latest version: `[{"workflow": "<draft id>", "name": "Ajudas de custo", "path": ["Pedido", "Validação da chefia", …], "days": 15}]`. `days` adds up the deadlines of the steps after the request.
+
 **Start: `POST /api/engine/procedures`** with `{"workflow": "<the Designer's draft id>"}`:
 - `201`: `{"reference": "AC-2026-0147", "requester": {"name", "jobTitle", "unit", "manager"}}`. The requester comes from the profile, and the form shows it pre-filled.
 - `403`: the person may not make this workflow's requests. Who may make them is whoever handles the request step: «Todos os trabalhadores» means everyone, otherwise it is a group or a unit (UC05).
@@ -307,7 +309,6 @@ Pedro's answers to the open points of the first draft (2026-11-29):
 
 ## Still to do
 
-- **UC13 · «Novo pedido».** List only the workflows the person may start (UC05's `@wip` scenario runs with it).
 - **UC13 · the form.** The checks of «Ajudas de custo» that need its form: NIF and IBAN, a return before the departure, the certificate's dates. Then NIF and IBAN are kept encrypted and shown masked (legal requirements §3.2, §7.2). After that, the screens, from the prototype.
 - **UC20 · resubmit.** First call `Waits.forRequester(procedure)`, and refuse with `WaitException` (409) while a reviewer is still changing an undone return. Then add the next data version, withdraw any task still open (`Tasks.withdraw`), move the procedure back to its first review step, open that step's task through `Tasks.open`, and record a `resubmitted` entry with the version. That is what `ProcedureSeed.resubmit` does today, and it then goes away.
 - **UC15 · files.** The File store replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`.
