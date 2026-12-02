@@ -94,9 +94,20 @@ public class RequestSteps {
 
     record Deployed(UUID draft, int version, WorkflowSpecification specification) {}
 
+    /** The workflow as a scenario deployed it, with the given name. */
+    Deployed deployed(String workflow) {
+        Deployed deployed = workflows.get(workflow);
+        assertThat(deployed).as("the workflow " + workflow).isNotNull();
+        return deployed;
+    }
+
     @Given("the workflow {string} has the path")
     public void theWorkflowHasThePath(String name, DataTable path) {
-        List<Map<String, String>> rows = path.asMaps();
+        deploy(name, path.asMaps());
+    }
+
+    /** The workflow, with a step for each row: its «step» and who it is «handled by». */
+    void deploy(String name, List<Map<String, String>> rows) {
         List<StepSpecification> steps = new ArrayList<>();
         for (int k = 0; k < rows.size(); k++) {
             steps.add(new StepSpecification(
@@ -264,7 +275,7 @@ public class RequestSteps {
         return "Unidade orgânica".equals(label) ? "unit" : field(label);
     }
 
-    private static String field(String label) {
+    static String field(String label) {
         return question(label).id();
     }
 
