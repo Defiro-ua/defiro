@@ -56,6 +56,7 @@ public class NewRequestSteps {
     private String reference;
     private Response started;
     private Response submitted;
+    private Response offered;
 
     // Each scenario counts its requests from its own Given, so none of another scenario is left
     @Before("@UC13")
@@ -120,6 +121,23 @@ public class NewRequestSteps {
         clock.setDay(LocalDate.of(year, 1, 2));
         startsARequestFor(person, workflowWithTheCode(code));
         assertThat(this.reference).isEqualTo(reference);
+    }
+
+    @When("{person} opens «Novo pedido»")
+    public void opensNovoPedido(String person) {
+        requester = person;
+        offered = people.of(person).request().get("/api/engine/workflows");
+        access.answered(offered);
+    }
+
+    @Then("(s)he sees {string}")
+    public void sees(String workflow) {
+        assertThat(namesOffered(workflow)).as("«Novo pedido»").containsExactly(workflow);
+    }
+
+    @Then("(s)he does not see {string}")
+    public void doesNotSee(String workflow) {
+        assertThat(namesOffered(workflow)).as("«Novo pedido»").isEmpty();
     }
 
     @When("{person} starts a request for {string}")
@@ -235,6 +253,14 @@ public class NewRequestSteps {
                 .body(body)
                 .post(PROCEDURES + "/" + reference + "/submission");
         access.answered(submitted);
+    }
+
+    // The names «Novo pedido» shows for this scenario's workflow: other scenarios publish workflows
+    // with the same name, which are never deleted
+    private List<String> namesOffered(String workflow) {
+        assertThat(offered.statusCode()).isEqualTo(200);
+        String draft = requests.deployed(workflow).draft().toString();
+        return offered.jsonPath().getList("findAll { it.workflow == '" + draft + "' }.name", String.class);
     }
 
     private Response asTheRequesterSeesIt() {

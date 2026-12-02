@@ -53,7 +53,6 @@ Feature: Start a procedure
   # this rule.
   Rule: «Novo pedido» only lists the workflows the user is allowed to start
 
-    @wip
     Scenario: Each person sees the workflows they may start
       Given the workflow "Requisição de material" can only be requested by "Divisão Financeira"
       When Ana Ferreira opens «Novo pedido»
