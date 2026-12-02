@@ -41,6 +41,9 @@ class NewRequestsIT {
     AuditLog auditLog;
 
     @Autowired
+    Requests requests;
+
+    @Autowired
     JdbcClient jdbc;
 
     // Ana makes the requests; she is in no group, and her manager is Rui Matos
@@ -112,6 +115,16 @@ class NewRequestsIT {
                         .query(Integer.class)
                         .single())
                 .isZero();
+    }
+
+    @Test
+    void aRequestIsOnlyShownOnceItIsSubmitted() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        assertThat(requests.open(reference, ana)).isEmpty();
+        newRequests.submit(reference, Map.of("destino", "Lisboa"), ana);
+        assertThat(requests.open(reference, ana)).isPresent();
     }
 
     @Test

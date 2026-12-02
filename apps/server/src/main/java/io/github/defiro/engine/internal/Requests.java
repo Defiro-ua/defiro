@@ -113,11 +113,15 @@ class Requests {
             boolean mine,
             Map<String, Destination> outcomes) {}
 
-    /** The request, or empty if there is none with this reference in which the person takes part. */
+    /**
+     * The request, or empty if there is none with this reference in which the person takes part. A
+     * request started but not submitted yet has no data to show (UC13).
+     */
     Optional<Request> open(String reference, Person person) {
         UUID me = PersonIds.of(person);
         return procedures
                 .find(reference)
+                .filter(procedure -> !Procedures.STARTED.equals(procedure.state()))
                 .filter(procedure -> takesPart(procedure, me))
                 .map(procedure -> {
                     List<RequestData> lastTwo = procedures.lastTwo(procedure.id());
