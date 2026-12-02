@@ -1,9 +1,14 @@
 package io.github.defiro.engine.internal;
 
+import io.github.defiro.engine.internal.Procedures.Procedure;
+import io.github.defiro.engine.internal.Workflows.Review;
 import io.github.defiro.identity.Person;
+import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -22,10 +27,18 @@ class NewRequests {
      */
     record Started(String reference, RequestData.Requester requester) {}
 
+    /** A request just submitted, and the step it went to, with who handles it. */
+    record Submitted(String reference, String step, String handledBy) {}
+
+    static final String SUBMITTED = "submitted";
+
     private final SpecificationVersions versions;
     private final Candidates candidates;
     private final References references;
     private final Procedures procedures;
+    private final Tasks tasks;
+    private final AuditLog auditLog;
+    private final Failures failures;
     private final Clock clock;
 
     NewRequests(
@@ -33,11 +46,17 @@ class NewRequests {
             Candidates candidates,
             References references,
             Procedures procedures,
+            Tasks tasks,
+            AuditLog auditLog,
+            Failures failures,
             Clock clock) {
         this.versions = versions;
         this.candidates = candidates;
         this.references = references;
         this.procedures = procedures;
+        this.tasks = tasks;
+        this.auditLog = auditLog;
+        this.failures = failures;
         this.clock = clock;
     }
 
@@ -63,6 +82,73 @@ class NewRequests {
         String reference = references.next(References.codeOf(specification.name()), now.getYear());
         procedures.start(draft, latest.get(), reference, PersonIds.of(person), now);
         return Optional.of(new Started(reference, requesterOf(person)));
+    }
+
+    /**
+     * The requester submits the request they started. Its answers are version 1 of its data, with
+     * the requester as their profile has them now, and it goes on to the workflow's first review
+     * step, whose candidates get a task.
+     *
+     * @return the request, or empty if the person started no request with this reference
+     * @throws InvalidAnswersException if the answers do not fit the request's form
+     * @throws AlreadySubmittedException if the request was already submitted
+     * @throws NobodyToHandleException if nobody can handle the first review step: nothing is
+     *     submitted, and the history keeps the attempt
+     */
+    @Transactional
+    public Optional<Submitted> submit(String reference, Map<String, Object> answers, Person person) {
+        UUID requester = PersonIds.of(person);
+        Optional<Procedure> found =
+                procedures.find(reference).filter(p -> p.requester().equals(requester));
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        Procedure procedure = found.get();
+        if (!Procedures.STARTED.equals(procedure.state())) {
+            throw new AlreadySubmittedException(reference);
+        }
+        StepSpecification request = Workflows.request(procedure.specification());
+        Map<String, Object> kept = Answers.checked(request.fields(), answers);
+        // The Designer only publishes a path whose request goes on to a review step
+        StepSpecification next = Workflows.destination(procedure.specification(), request.id(), SUBMITTED)
+                .filter(Review.class::isInstance)
+                .map(destination -> ((Review) destination).step())
+                .orElseThrow(() -> new IllegalStateException("The request of " + reference + " goes nowhere"));
+        RequestData.Requester as = requesterOf(person);
+        try {
+            tasks.open(procedure.id(), requester, as.unit(), next);
+        } catch (NobodyToHandleException nobody) {
+            failures.record(requester, AuditLog.REQUESTER, procedure.id(), null, failed(as, request, next));
+            throw nobody;
+        }
+        procedures.addVersion(procedure.id(), 1, as, kept);
+        procedures.submitted(procedure.id(), next.id(), OffsetDateTime.now(clock));
+        auditLog.append(requester, AuditLog.REQUESTER, procedure.id(), SUBMITTED, null, submitted(as, next));
+        return Optional.of(new Submitted(reference, next.name(), next.handledBy()));
+    }
+
+    // The submission in the history: the version, who submitted it as they were then, and where it went
+    private static Map<String, Object> submitted(RequestData.Requester as, StepSpecification next) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("version", 1);
+        details.put("name", as.name());
+        details.put("jobTitle", as.jobTitle());
+        details.put(Decisions.NEXT_STEP, next.name());
+        details.put(Decisions.HANDLED_BY, next.handledBy());
+        return details;
+    }
+
+    // A submission that failed, as the history keeps a decision that failed (Decisions)
+    private static Map<String, Object> failed(
+            RequestData.Requester as, StepSpecification request, StepSpecification next) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("name", as.name());
+        details.put("jobTitle", as.jobTitle());
+        details.put("step", request.name());
+        details.put(Decisions.DECISION, SUBMITTED);
+        details.put(Decisions.NEXT_STEP, next.name());
+        details.put(Decisions.HANDLED_BY, next.handledBy());
+        return details;
     }
 
     /** The requester as their profile has them now: the «Requerente» of the request. */

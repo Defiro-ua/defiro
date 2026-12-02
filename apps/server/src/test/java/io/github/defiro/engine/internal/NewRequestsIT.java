@@ -13,6 +13,7 @@ import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.time.Year;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,9 @@ class NewRequestsIT {
     Procedures procedures;
 
     @Autowired
+    AuditLog auditLog;
+
+    @Autowired
     JdbcClient jdbc;
 
     // Ana makes the requests; she is in no group, and her manager is Rui Matos
@@ -47,6 +51,9 @@ class NewRequestsIT {
             "Divisão de Obras Municipais",
             "Rui Matos",
             List.of());
+
+    // Carla is in the unit of the first review step, so a submitted request has someone to review it
+    final Person carla = Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
 
     final UUID draft = UUID.randomUUID();
 
@@ -142,7 +149,154 @@ class NewRequestsIT {
         assertThat(newRequests.start(UUID.randomUUID(), ana)).isEmpty();
     }
 
+    @Test
+    void aSubmittedRequestKeepsItsAnswersAndItsRequesterAsVersionOne() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        newRequests.submit(reference, Map.of("destino", "Lisboa"), ana);
+
+        assertThat(procedures.request(procedures.find(reference).orElseThrow().id()))
+                .isEqualTo(new RequestData(
+                        1,
+                        new RequestData.Requester(
+                                "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
+                        Map.of("destino", "Lisboa")));
+    }
+
+    @Test
+    void aSubmittedRequestGoesOnToTheFirstReviewStep() {
+        WorkflowSpecification specification = deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        assertThat(newRequests.submit(reference, Map.of("destino", "Lisboa"), ana))
+                .contains(new NewRequests.Submitted(reference, "Verificação financeira", "Divisão Financeira"));
+
+        Procedures.Procedure submitted = procedures.find(reference).orElseThrow();
+        assertThat(submitted.state()).isEqualTo(Procedures.IN_PROGRESS);
+        assertThat(submitted.currentStep())
+                .isEqualTo(specification.steps().get(1).id());
+    }
+
+    @Test
+    void thePeopleWhoReviewTheFirstStepGetATask() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        newRequests.submit(reference, Map.of("destino", "Lisboa"), ana);
+
+        assertThat(jdbc.sql("""
+                                select c.person from engine.task_candidate c
+                                join engine.task t on t.id = c.task join engine.procedure p on p.id = t.procedure
+                                where p.reference = :reference and t.step = p.current_step""").param("reference", reference).query(UUID.class).list())
+                .contains(Staff.id(carla))
+                .doesNotContain(PersonIds.of(ana));
+    }
+
+    @Test
+    void theHistoryShowsWhoSubmittedTheRequest() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        newRequests.submit(reference, Map.of("destino", "Lisboa"), ana);
+
+        assertThat(auditLog.of(procedures.find(reference).orElseThrow().id()))
+                .singleElement()
+                .satisfies(entry -> {
+                    assertThat(entry.action()).isEqualTo("submitted");
+                    assertThat(entry.actor()).isEqualTo(PersonIds.of(ana));
+                    assertThat(entry.details())
+                            .containsEntry("version", 1)
+                            .containsEntry("name", "Ana Ferreira")
+                            .containsEntry("jobTitle", "Técnica Superior")
+                            .containsEntry("nextStep", "Verificação financeira");
+                });
+    }
+
+    @Test
+    void aRequestWithAMistakeIsNotSubmitted() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        assertThatThrownBy(() -> newRequests.submit(reference, Map.of(), ana))
+                .isInstanceOfSatisfying(
+                        InvalidAnswersException.class,
+                        invalid -> assertThat(invalid.fields()).containsEntry("destino", "Preencha «Destino»."));
+
+        assertNothingWasSubmitted(reference);
+    }
+
+    @Test
+    void aRequestIsSubmittedOnlyOnce() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+        newRequests.submit(reference, Map.of("destino", "Lisboa"), ana);
+
+        assertThatThrownBy(() -> newRequests.submit(reference, Map.of("destino", "Porto"), ana))
+                .isInstanceOf(AlreadySubmittedException.class);
+        assertThat(procedures
+                        .request(procedures.find(reference).orElseThrow().id())
+                        .answers())
+                .containsEntry("destino", "Lisboa");
+    }
+
+    @Test
+    void onlyItsRequesterSubmitsARequest() {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        assertThat(newRequests.submit(reference, Map.of("destino", "Lisboa"), carla))
+                .isEmpty();
+        assertNothingWasSubmitted(reference);
+    }
+
+    @Test
+    void aRequestNeverStartedCannotBeSubmitted() {
+        assertThat(newRequests.submit("AC-1999-0001", Map.of("destino", "Lisboa"), ana))
+                .isEmpty();
+    }
+
+    @Test
+    void aRequestNobodyCanReviewIsNotSubmittedAndTheHistoryKeepsTheAttempt() {
+        // A unit nobody works in
+        String empty = "Unidade " + UUID.randomUUID();
+        deploy("Ajudas de custo", "Todos os trabalhadores", empty, 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+
+        assertThatThrownBy(() -> newRequests.submit(reference, Map.of("destino", "Lisboa"), ana))
+                .isInstanceOf(NobodyToHandleException.class);
+
+        assertNothingWasSubmitted(reference);
+        assertThat(auditLog.of(procedures.find(reference).orElseThrow().id()))
+                .singleElement()
+                .satisfies(entry -> {
+                    assertThat(entry.action()).isEqualTo("failed");
+                    assertThat(entry.actor()).isEqualTo(PersonIds.of(ana));
+                    assertThat(entry.details())
+                            .containsEntry("decision", "submitted")
+                            .containsEntry("nextStep", "Verificação financeira")
+                            .containsEntry("handledBy", empty);
+                });
+    }
+
+    private void assertNothingWasSubmitted(String reference) {
+        Procedures.Procedure procedure = procedures.find(reference).orElseThrow();
+        assertThat(procedure.state()).isEqualTo(Procedures.STARTED);
+        assertThat(count("select count(*) from engine.request_data where procedure = :procedure", procedure.id()))
+                .isZero();
+        assertThat(count("select count(*) from engine.task where procedure = :procedure", procedure.id()))
+                .isZero();
+    }
+
+    private int count(String sql, UUID procedure) {
+        return jdbc.sql(sql).param("procedure", procedure).query(Integer.class).single();
+    }
+
     private WorkflowSpecification deploy(String name, String requestedBy, int revision) {
+        return deploy(name, requestedBy, "Divisão Financeira", revision);
+    }
+
+    private WorkflowSpecification deploy(String name, String requestedBy, String reviewedBy, int revision) {
         StepSpecification request = new StepSpecification(
                 UUID.randomUUID().toString(),
                 new PluginRef("submission", "0.1.0"),
@@ -156,7 +310,7 @@ class NewRequestsIT {
                 UUID.randomUUID().toString(),
                 new PluginRef("review", "0.1.0"),
                 "Verificação financeira",
-                "Divisão Financeira",
+                reviewedBy,
                 null,
                 List.of(),
                 List.of(),
