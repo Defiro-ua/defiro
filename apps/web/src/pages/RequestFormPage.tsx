@@ -1,13 +1,30 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { openForm, submitRequest, type Question, type RequestForm } from '../api/newRequests'
-import { FieldError, Req, StepError, WizardFooter } from '../components/form'
+import { attachFile, openForm, removeFile, submitRequest, type AttachedFile, type Question, type RequestForm } from '../api/newRequests'
+import { IconButton } from '../components/Button'
+import { Flash, type Notice } from '../components/Flash'
+import { FieldError, FileDrop, Req, StepError, WizardFooter } from '../components/form'
 import { Icon } from '../components/Icon'
 import { WizardLayout } from '../components/layout/WizardLayout'
 import { cx } from '../lib/cx'
 import { focusSoon } from '../lib/focus'
 import { cardClass, describedBy, enterMovesOn, inputClass, radioClass, secondarySmall, textareaClass } from '../lib/formStyles'
-import { answersOf, dateFromText, maskDate, maskIban, maskNif, maskTime, problems, shown, takesFiles, timeKey, timeOk, type Typed } from '../request/answers'
+import {
+  answersOf,
+  dateFromText,
+  fileProblem,
+  maskDate,
+  maskIban,
+  maskNif,
+  maskTime,
+  problems,
+  shown,
+  sizeOf,
+  takesFiles,
+  timeKey,
+  timeOk,
+  type Typed,
+} from '../request/answers'
 import type { ReviewState } from '../review/notices'
 import { paths } from '../routes'
 
@@ -24,7 +41,8 @@ const errorId = (id: string) => 'erro-' + id
  * E04 · The request form (UC13): one screen per question, as the prototype does for a workflow
  * whose screens the Designer does not group yet, after the requester's profile, and before a
  * summary with «Alterar» for each part. «Continuar» only moves on when the screen is right, with the
- * Engine's messages; «Submeter pedido» sends it, and the inbox says where it went.
+ * Engine's messages; «Submeter pedido» sends it, and the inbox says where it went. A files question
+ * (UC15) attaches each file as soon as it is chosen, and says so: «Ficheiro junto».
  */
 export function RequestFormPage() {
   const { reference = '' } = useParams()
@@ -41,11 +59,19 @@ export function RequestFormPage() {
   const [refused, setRefused] = useState<Record<string, string>>({})
   const [refusal, setRefusal] = useState('')
   const sending = useRef(false)
+  // the files attached so far, why the last ones chosen were not, by question, and the short notice
+  const [files, setFiles] = useState<AttachedFile[]>([])
+  const [notAttached, setNotAttached] = useState<Record<string, string>>({})
+  const [notice, setNotice] = useState<{ n: number; notice: Notice } | null>(null)
 
   useEffect(() => {
     let current = true
     openForm(reference).then(
-      (opened) => current && setForm(opened ?? 'gone'),
+      (opened) => {
+        if (!current) return
+        setForm(opened ?? 'gone')
+        setFiles(opened?.files ?? [])
+      },
       () => current && setForm('failed'),
     )
     return () => {
@@ -82,14 +108,18 @@ export function RequestFormPage() {
   }
 
   const fields = form.fields
-  const questions = fields.filter((q) => !takesFiles(q))
+  const questions = fields
   const screens: Screen[] = [
     { key: PROFILE, name: 'Os seus dados', q: 'Confirme os seus dados', help: 'Entram no pedido automaticamente, a partir do seu perfil.' },
     ...questions.map((question) => ({
       key: question.id,
       name: question.label,
       q: question.label,
-      help: question.required ? 'Resposta obrigatória.' : 'Pode deixar em branco.',
+      help: takesFiles(question)
+        ? (question.required ? 'Junte pelo menos um ficheiro. ' : 'Se não tiver, continue. ') + 'PDF, JPG ou PNG, até 10 MB cada.'
+        : question.required
+          ? 'Resposta obrigatória.'
+          : 'Pode deixar em branco.',
       question,
     })),
     { key: REVIEW, name: 'Rever e submeter', q: 'Confira o pedido antes de submeter', help: 'Pode alterar qualquer parte antes de submeter.' },
@@ -99,7 +129,7 @@ export function RequestFormPage() {
     screens.findIndex((s) => s.key === at),
   )
   const screen = screens[idx]
-  const found = { ...problems(fields, typed), ...refused }
+  const found = { ...problems(fields, typed, files), ...refused }
   const count = Object.keys(found).length
 
   /** The problem the person sees next to a field: after «Continuar», or once they left what they typed */
@@ -110,6 +140,46 @@ export function RequestFormPage() {
     setTyped((t) => ({ ...t, [key]: value }))
     setRefused(({ [field]: _gone, ...rest }) => rest)
     setRefusal('')
+  }
+
+  function tell(titulo: string) {
+    setNotice((last) => ({ n: (last?.n ?? 0) + 1, notice: { tom: 'ok', titulo } }))
+  }
+
+  // Each file chosen is checked, then attached on its own; those that are not say why
+  async function attach(q: Question, chosen: File[]) {
+    const reasons = chosen.map(fileProblem).filter(Boolean)
+    let attached = 0
+    for (const file of chosen.filter((f) => !fileProblem(f))) {
+      try {
+        const attachment = await attachFile(reference, q.id, file)
+        if (attachment.done) {
+          attached++
+          setFiles((fs) => [...fs, attachment.file])
+        } else reasons.push(attachment.reason)
+      } catch {
+        reasons.push(`Não foi possível juntar «${file.name}». Tente outra vez daqui a pouco.`)
+      }
+    }
+    setNotAttached((n) => ({ ...n, [q.id]: reasons.join(' ') }))
+    if (attached) {
+      setRefused(({ [q.id]: _gone, ...rest }) => rest)
+      setRefusal('')
+      tell(attached === 1 ? 'Ficheiro junto' : `${attached} ficheiros juntos`)
+    }
+  }
+
+  async function remove(q: Question, file: AttachedFile) {
+    try {
+      // false: it was already gone
+      await removeFile(reference, file.id)
+      setFiles((fs) => fs.filter((f) => f.id !== file.id))
+      setNotAttached((n) => ({ ...n, [q.id]: '' }))
+      tell('Ficheiro removido')
+      focusSoon(inputId(q.id))
+    } catch {
+      setNotAttached((n) => ({ ...n, [q.id]: `Não foi possível remover «${file.filename}». Tente outra vez daqui a pouco.` }))
+    }
   }
 
   function go(key: string, review = false) {
@@ -178,8 +248,58 @@ export function RequestFormPage() {
   const nextText =
     screen.key === REVIEW ? 'Submeter pedido' : fromReview ? 'Guardar e voltar à revisão' : screens[idx + 1].key === REVIEW ? 'Rever o pedido' : 'Continuar'
 
+  // ——— a files question: where to drop them, and the files attached, each with «Remover»
+  function filesField(q: Question) {
+    const error = visible(q)
+    const mine = files.filter((f) => f.field === q.id)
+    return (
+      <div className="flex max-w-reading flex-col gap-4">
+        <FileDrop
+          inputId={inputId(q.id)}
+          labelledBy="passo-titulo"
+          describedBy={describedBy('passo-ajuda', error && errorId(q.id), notAttached[q.id] && 'nao-junto-' + q.id)}
+          required={q.required}
+          wrong={!!error || !!notAttached[q.id]}
+          multiple
+          onFiles={(chosen) => void attach(q, chosen)}
+          className="flex flex-col items-center gap-2 bg-bg px-6 py-7 text-center"
+        >
+          <span aria-hidden="true" className="grid size-12 place-items-center rounded-md bg-soft text-accent-ink">
+            <Icon name="upload" size={22} />
+          </span>
+          <span className="text-[15px] font-semibold">
+            Arraste os ficheiros para aqui ou <span className="text-accent-ink underline underline-offset-4">escolha do computador</span>
+          </span>
+        </FileDrop>
+        {notAttached[q.id] && (
+          <span role="alert">
+            <FieldError id={'nao-junto-' + q.id}>{notAttached[q.id]}</FieldError>
+          </span>
+        )}
+        {error && <FieldError id={errorId(q.id)}>{error}</FieldError>}
+        {mine.length > 0 && (
+          <ul aria-label="Ficheiros juntos" className="edge m-0 list-none rounded-md bg-soft px-5 py-1">
+            {mine.map((f, i) => (
+              <li key={f.id} className={cx('flex items-center gap-3.5 py-3', i > 0 && 'border-t border-line-strong')}>
+                <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-tile bg-bg text-accent-ink">
+                  <Icon name="fileText" size={20} />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{f.filename}</span>
+                  <span className="text-label-sm text-ink-3">{sizeOf(f.size)}</span>
+                </span>
+                <IconButton icon="trash" danger label={`Remover ${f.filename}`} onClick={() => void remove(q, f)} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    )
+  }
+
   // ——— one question
   function field(q: Question) {
+    if (takesFiles(q)) return filesField(q)
     const error = visible(q)
     const props = {
       'aria-invalid': error ? true : undefined,
@@ -296,7 +416,7 @@ export function RequestFormPage() {
                   <span className="sr-only">{q.label}</span>
                 </button>
               </div>
-              <p className="m-0 text-[16px] leading-6 text-ink-2">{shown(q, typed)}</p>
+              <p className="m-0 text-[16px] leading-6 text-ink-2 [overflow-wrap:anywhere]">{shown(q, typed, files)}</p>
               {error && <FieldError>{error}</FieldError>}
             </li>
           )
@@ -307,6 +427,7 @@ export function RequestFormPage() {
   const required = screen.question?.required
   return (
     <WizardLayout title={form.workflow} pct={Math.round(((idx + 1) / screens.length) * 100)} exitTo={paths.newRequest} exitSr="sem submeter o pedido">
+      <Flash key={notice?.n} notice={notice?.notice ?? null} onClose={() => setNotice(null)} />
       <form
         noValidate
         aria-labelledby="passo-titulo"

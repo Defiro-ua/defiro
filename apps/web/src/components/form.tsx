@@ -102,3 +102,48 @@ export function WizardFooter({
     </div>
   )
 }
+
+type FileDropProps = {
+  inputId: string
+  labelledBy?: string
+  describedBy?: string
+  required?: boolean
+  wrong?: boolean
+  multiple?: boolean
+  onFiles: (files: File[]) => void
+  className?: string
+  children: ReactNode
+}
+
+/** Drop files here or choose them from the computer (UC15): PDF, JPG or PNG, as the prototype has it */
+export function FileDrop({ inputId, labelledBy, describedBy, required, wrong, multiple, onFiles, className, children }: FileDropProps) {
+  return (
+    <label
+      className={cx('dropzone relative box-border cursor-pointer rounded-md border-2 border-dashed', wrong ? 'border-error' : 'border-line-strong', className)}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault()
+        const files = Array.from(e.dataTransfer?.files || [])
+        if (files.length) onFiles(multiple ? files : files.slice(0, 1))
+      }}
+    >
+      {children}
+      <input
+        id={inputId}
+        className="sr-only"
+        type="file"
+        multiple={multiple}
+        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+        aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
+        aria-required={required || undefined}
+        aria-invalid={wrong || undefined}
+        onChange={(e) => {
+          const files = Array.from(e.target.files || [])
+          if (files.length) onFiles(files)
+          e.target.value = ''
+        }}
+      />
+    </label>
+  )
+}

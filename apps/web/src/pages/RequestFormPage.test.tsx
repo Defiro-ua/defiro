@@ -1,9 +1,9 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/newRequests'
-import type { Question, RequestForm } from '../api/newRequests'
+import type { AttachedFile, Question, RequestForm } from '../api/newRequests'
 import type { Profile } from '../api/session'
 import type { ReviewState } from '../review/notices'
 import { RequestFormPage } from './RequestFormPage'
@@ -81,6 +81,8 @@ async function answerAll() {
   await proceed()
   await userEvent.type(screen.getByRole('textbox', { name: /NIF/ }), '234567414')
   await proceed()
+  // «Outros documentos»: optional
+  await proceed()
 }
 
 beforeEach(() => vi.mocked(api.openForm).mockResolvedValue(form))
@@ -90,7 +92,7 @@ describe('the request form', () => {
   it('starts with the profile, as «Passo 1 de N», which the person cannot change', async () => {
     open()
 
-    expect(await screen.findByRole('heading', { level: 2, name: 'Passo 1 de 7: Confirme os seus dados' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Passo 1 de 8: Confirme os seus dados' })).toBeInTheDocument()
     expect(screen.getByText('Nome').nextSibling).toHaveTextContent('Ana Ferreira')
     expect(screen.getByText('Unidade orgânica').nextSibling).toHaveTextContent('Divisão de Obras Municipais')
     expect(screen.getByText('Chefia direta').nextSibling).toHaveTextContent('Rui Matos')
@@ -98,15 +100,15 @@ describe('the request form', () => {
     expect(screen.getByRole('link', { name: /^Sair/ })).toHaveAttribute('href', '/novo-pedido')
   })
 
-  it('asks one question per screen, files apart, with an asterisk when it must be answered and «(opcional)» when not', async () => {
+  it('asks one question per screen, with an asterisk when it must be answered and «(opcional)» when not', async () => {
     open()
     await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
 
     await proceed()
-    expect(title()).toHaveAccessibleName('Passo 2 de 7: Destino (obrigatório)')
+    expect(title()).toHaveAccessibleName('Passo 2 de 8: Destino (obrigatório)')
     await userEvent.type(screen.getByRole('textbox', { name: /Destino/ }), 'Lisboa')
     await proceed()
-    expect(title()).toHaveAccessibleName('Passo 3 de 7: Descrição (opcional)')
+    expect(title()).toHaveAccessibleName('Passo 3 de 8: Descrição (opcional)')
   })
 
   it('does not move on from a screen with a mistake, and says what to correct', async () => {
@@ -175,7 +177,7 @@ describe('the request form', () => {
   it('sums up every answer, with «Alterar» for each, which comes back to the summary', async () => {
     open()
     await answerAll()
-    expect(title()).toHaveTextContent('Passo 7 de 7: Confira o pedido antes de submeter')
+    expect(title()).toHaveTextContent('Passo 8 de 8: Confira o pedido antes de submeter')
 
     await userEvent.click(screen.getByRole('button', { name: 'Alterar Partida' }))
     expect(title()).toHaveTextContent('Partida')
@@ -261,5 +263,104 @@ describe('the request form', () => {
     open()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Este pedido já foi submetido, ou não é seu.')
+  })
+
+  describe('with files (UC15)', () => {
+    const certificado = q('certificado', 'Certificado de presença', 'files')
+    const outros = q('outros', 'Outros documentos', 'files', false)
+    const withFiles: RequestForm = { ...form, fields: [certificado, outros], files: [] }
+    const pdf = (name: string, bytes = 2048) => new File(['%PDF-1.7'.padEnd(bytes)], name, { type: 'application/pdf' })
+    const attached = (file: Partial<AttachedFile>): AttachedFile => ({ id: 'f1', field: 'certificado', filename: 'certificado.pdf', size: 2048, ...file })
+
+    async function atTheCertificate() {
+      open()
+      await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+      await proceed()
+      expect(title()).toHaveAccessibleName('Passo 2 de 4: Certificado de presença (obrigatório)')
+    }
+
+    beforeEach(() => vi.mocked(api.openForm).mockResolvedValue(withFiles))
+
+    const fileInput = () => screen.getByLabelText(/Certificado de presença/, { selector: 'input[type=file]' })
+
+    it('attaches a file as soon as it is chosen, lists it and says so', async () => {
+      vi.mocked(api.attachFile).mockResolvedValue({ done: true, file: attached({ filename: 'certificado_presenca.pdf', size: 240 * 1024 }) })
+      await atTheCertificate()
+
+      const file = pdf('certificado_presenca.pdf')
+      await userEvent.upload(fileInput(), file)
+
+      expect(api.attachFile).toHaveBeenCalledWith('AC-2026-0147', 'certificado', file)
+      const list = await screen.findByRole('list', { name: 'Ficheiros juntos' })
+      expect(list).toHaveTextContent('certificado_presenca.pdf')
+      expect(list).toHaveTextContent('240 KB')
+      expect(await screen.findByText('Ficheiro junto')).toBeInTheDocument()
+    })
+
+    it('attaches a file dropped on the space for it', async () => {
+      vi.mocked(api.attachFile).mockResolvedValue({ done: true, file: attached({}) })
+      await atTheCertificate()
+
+      const file = pdf('certificado.pdf')
+      fireEvent.drop(fileInput().closest('label') as HTMLElement, { dataTransfer: { files: [file] } })
+
+      expect(api.attachFile).toHaveBeenCalledWith('AC-2026-0147', 'certificado', file)
+      expect(await screen.findByText('Ficheiro junto')).toBeInTheDocument()
+    })
+
+    it('removes a file, and says so', async () => {
+      vi.mocked(api.openForm).mockResolvedValue({ ...withFiles, files: [attached({})] })
+      vi.mocked(api.removeFile).mockResolvedValue(true)
+      await atTheCertificate()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Remover certificado.pdf' }))
+
+      expect(api.removeFile).toHaveBeenCalledWith('AC-2026-0147', 'f1')
+      expect(screen.queryByRole('list', { name: 'Ficheiros juntos' })).not.toBeInTheDocument()
+      expect(await screen.findByText('Ficheiro removido')).toBeInTheDocument()
+    })
+
+    it('keeps the files attached before the page was opened again', async () => {
+      vi.mocked(api.openForm).mockResolvedValue({ ...withFiles, files: [attached({})] })
+      await atTheCertificate()
+
+      expect(screen.getByRole('list', { name: 'Ficheiros juntos' })).toHaveTextContent('certificado.pdf')
+    })
+
+    it('does not send a file that is not a PDF, a JPG or a PNG, and says why', async () => {
+      await atTheCertificate()
+
+      await userEvent.setup({ applyAccept: false }).upload(fileInput(), new File(['PK'], 'programa.docx'))
+
+      expect(api.attachFile).not.toHaveBeenCalled()
+      expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível juntar «programa.docx»: não é PDF, JPG nem PNG.')
+    })
+
+    it('gives the reason the Engine refused a file', async () => {
+      vi.mocked(api.attachFile).mockResolvedValue({ done: false, reason: 'Não foi possível juntar «programa.pdf»: não é PDF, JPG nem PNG.' })
+      await atTheCertificate()
+
+      await userEvent.upload(fileInput(), pdf('programa.pdf'))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível juntar «programa.pdf»: não é PDF, JPG nem PNG.')
+      expect(screen.queryByRole('list', { name: 'Ficheiros juntos' })).not.toBeInTheDocument()
+    })
+
+    it('does not move on without the certificate, but «Outros documentos» can be left empty', async () => {
+      await atTheCertificate()
+
+      await proceed()
+      expect(title()).toHaveTextContent('Certificado de presença')
+      expect(screen.getByText('Junte um ficheiro em «Certificado de presença».')).toBeInTheDocument()
+
+      vi.mocked(api.attachFile).mockResolvedValue({ done: true, file: attached({}) })
+      await userEvent.upload(fileInput(), pdf('certificado.pdf'))
+      await screen.findByRole('list', { name: 'Ficheiros juntos' })
+      await proceed()
+      expect(title()).toHaveAccessibleName('Passo 3 de 4: Outros documentos (opcional)')
+      await proceed()
+      expect(screen.getByRole('list', { name: 'O pedido' })).toHaveTextContent('Certificado de presençaAlterar Certificado de presençacertificado.pdf')
+      expect(screen.getByRole('list', { name: 'O pedido' })).toHaveTextContent('Outros documentosAlterar Outros documentosSem ficheiros')
+    })
   })
 })
