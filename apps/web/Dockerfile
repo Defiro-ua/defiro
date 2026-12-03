@@ -10,7 +10,7 @@ COPY . .
 RUN npm run build
 
 # 2 · Servir
-FROM nginx:1.29-alpine
+FROM nginx:1.31-alpine
 # O endereço do servidor; em staging, o do serviço do servidor
 ENV DEFIRO_SERVER=http://host.docker.internal:8080
 # Um template: o nginx substitui ${DEFIRO_SERVER} ao arrancar e grava-o em conf.d/default.conf
