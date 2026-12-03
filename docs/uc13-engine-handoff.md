@@ -173,6 +173,10 @@
 
 See [What the review stories added](#what-the-review-stories-added).
 
+### `engine.pending_file`: a file attached before the request is submitted (UC15)
+
+`engine.file` only has the files of a submitted version, so a file the requester attaches while filling in the request waits here: the procedure, the files field it is in (`field`, the field's id), its name, `storage_key`, `sha256`, `size` and `attached_at`. Its bytes go to the File store under its id, as every file's do. When the request is submitted, its pending files move to `engine.file` with the version (`PendingFiles.submitted`), keeping their ids, and the answer of each files field becomes the list of its files' ids. A file removed before then is deleted, bytes included (`FileStore.delete`).
+
 ## Common operations
 
 **Inbox: the open tasks I may act on**
@@ -207,6 +211,22 @@ where procedure = :procedure order by version desc limit 2;
 - **Return:** `state = 'returned'`, `current_step` back to the request step, and a `returned` entry with the task, the reasons and the message in `details`. **The requester gets no task:** UC20 and UC27 find returned requests by their state.
 - **Reject:** `state = 'rejected'`, `closed_at = now()`, and a `rejected` entry with the task, the reasons and the message.
 - **Undo** (`Decisions.undo`), possible until the next step is decided: the task the decision opened is completed as `withdrawn` and its notes are deleted; the decided task opens again; the procedure goes back to that step, `in-progress`, with `closed_at` empty; and an `undone` entry names the task, with the withdrawn task in `details.withdrew`.
+
+## Attaching files (UC15)
+
+While the request is `started`, only its requester can attach and remove files:
+
+```
+POST   /api/engine/procedures/{reference}/files        multipart: field (the files field's id), file
+DELETE /api/engine/procedures/{reference}/files/{id}
+```
+
+- 201 with `{id, field, filename, size}`; 204 once removed.
+- 422 with the reason in `detail`: «Não foi possível juntar «programa.docx»: não é PDF, JPG nem PNG.», «…: está vazio.», or a field that takes no files. A file is told by its first bytes, whatever its name says.
+- 413 for a file of more than 10 MB: «Não foi possível juntar o ficheiro: tem mais de 10 MB.» Spring reads the file when the controller asks for it (`spring.servlet.multipart.resolve-lazily`), so the controller can answer it; nginx lets bodies of up to 11 MB through.
+- 404 for anyone else's request, or a file it does not have; 409 once the request is submitted.
+- `GET …/form` lists the files attached so far, so they are still there when the page is opened again.
+- On submit, a required files field needs a file: «Junte um ficheiro em «Certificado de presença».» The certificate cannot end before it starts: «O fim do certificado tem de ser igual ou depois do início.», found by the ids `certIni` and `certFim`, as the return after the departure is.
 
 ## A request, from start to submission
 
@@ -312,4 +332,5 @@ Pedro's answers to the open points of the first draft (2026-11-29):
 - **UC13 · the screens of «Ajudas de custo».** «Novo pedido» and the form are in the web app (`NewRequestPage`, `RequestFormPage`). The form asks one question per screen, as the prototype does for a workflow without a form model. The eight screens of «Ajudas de custo» («Deslocação», «Datas», «Certificado de presença», …), its expenses and its calendar button wait for the form model (Candeias), and so do UC13's `@browser` scenarios, which are written for them.
 - **UC13 · NIF and IBAN kept encrypted and shown masked** (legal requirements §3.2, §7.2).
 - **UC20 · resubmit.** First call `Waits.forRequester(procedure)`, and refuse with `WaitException` (409) while a reviewer is still changing an undone return. Then add the next data version, withdraw any task still open (`Tasks.withdraw`), move the procedure back to its first review step, open that step's task through `Tasks.open`, and record a `resubmitted` entry with the version. That is what `ProcedureSeed.resubmit` does today, and it then goes away.
-- **UC15 · files.** The File store replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`.
+- **UC15 · expenses.** Criteria 1 to 4 and 8 of #31: an expense is a row of type, date, amount and receipt, and the form fields of UC04 have no answer type for it. They wait for the form model (Candeias), as the eight screens do.
+- **UC15 · the File store.** The real one replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`. Attaching does not depend on which one it is.
