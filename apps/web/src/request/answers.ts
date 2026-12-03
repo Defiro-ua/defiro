@@ -1,4 +1,4 @@
-import type { Question } from '../api/newRequests'
+import type { AttachedFile, Question } from '../api/newRequests'
 
 /**
  * What the requester typed, by the question's id: text as typed, dates as dd/mm/aaaa, a date and
@@ -9,8 +9,36 @@ export type Typed = Record<string, string>
 
 export const timeKey = (id: string) => `${id}-hora`
 
-/** Files are attached on their own (UC15): they are no question of the form's screens */
-export const asked = (questions: Question[]) => questions.filter((q) => q.type !== 'files')
+const FILES = 'files'
+
+/** A files question takes files, attached as they are chosen (UC15), and nothing typed */
+export const takesFiles = (q: Question) => q.type === FILES
+
+const typedIn = (questions: Question[]) => questions.filter((q) => !takesFiles(q))
+
+/** The most a file may have: 10 MB, as the Engine has it */
+export const MOST_BYTES = 10 * 1024 * 1024
+
+/**
+ * What is wrong with a file before it is sent, as the Engine says it, or '': a PDF, JPG or PNG of up
+ * to 10 MB, as the prototype has it. Here by its name; the Engine also looks at its content.
+ */
+export function fileProblem(file: { name: string; size: number }): string {
+  const problem = !/\.(pdf|jpe?g|png)$/i.test(file.name)
+    ? 'não é PDF, JPG nem PNG'
+    : file.size === 0
+      ? 'está vazio'
+      : file.size > MOST_BYTES
+        ? 'tem mais de 10 MB'
+        : ''
+  return problem && `Não foi possível juntar «${file.name}»: ${problem}.`
+}
+
+/** The size of a file as people read it: 240 KB, 2,4 MB */
+export function sizeOf(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`
+}
 
 const digits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max)
 const grouped = (v: string, n: number) => v.replace(new RegExp(`(.{${n}})(?=.)`, 'g'), '$1 ')
@@ -77,6 +105,8 @@ function missing(q: Question) {
       return 'Indique o NIF.'
     case 'iban':
       return 'Indique o IBAN.'
+    case FILES:
+      return `Junte um ficheiro em «${q.label}».`
     default:
       return `Preencha «${q.label}».`
   }
@@ -140,22 +170,31 @@ export function problemOf(q: Question, typed: Typed): string {
 
 const DEPARTURE = 'partida'
 const RETURN = 'regresso'
+const CERTIFICATE_START = 'certIni'
+const CERTIFICATE_END = 'certFim'
 
 /**
- * What is wrong with each answer, by the question's id. TEMPORARY, for UC04 (Candeias): as in the
- * Engine, the return of «Ajudas de custo» must come after its departure, found by their ids,
- * until a form can say that a date comes after another.
+ * What is wrong with each answer, by the question's id; a required files question needs a file.
+ * TEMPORARY, for UC04 (Candeias): as in the Engine, the return of «Ajudas de custo» must come after
+ * its departure, and its certificate cannot end before it starts, found by their ids, until a form
+ * can say that a date comes after another.
  */
-export function problems(questions: Question[], typed: Typed): Record<string, string> {
+export function problems(questions: Question[], typed: Typed, files: AttachedFile[] = []): Record<string, string> {
   const found: Record<string, string> = {}
-  for (const q of asked(questions)) {
-    const problem = problemOf(q, typed)
+  for (const q of questions) {
+    const problem = takesFiles(q) ? (q.required && !files.some((f) => f.field === q.id) ? missing(q) : '') : problemOf(q, typed)
     if (problem) found[q.id] = problem
   }
   const trip = questions.filter((q) => (q.id === DEPARTURE || q.id === RETURN) && q.type === 'date-time')
   if (trip.length === 2 && !found[DEPARTURE] && !found[RETURN]) {
     const [from, to] = [isoOf(DEPARTURE, typed), isoOf(RETURN, typed)]
     if (from && to && to <= from) found[RETURN] = 'O regresso tem de ser depois da partida.'
+  }
+  // the certificate of attendance (UC15), found by its ids in the same way
+  const certificate = questions.filter((q) => (q.id === CERTIFICATE_START || q.id === CERTIFICATE_END) && q.type === 'date')
+  if (certificate.length === 2 && !found[CERTIFICATE_START] && !found[CERTIFICATE_END]) {
+    const [start, end] = [dateFromText(typed[CERTIFICATE_START] ?? ''), dateFromText(typed[CERTIFICATE_END] ?? '')]
+    if (start && end && end < start) found[CERTIFICATE_END] = 'O fim do certificado tem de ser igual ou depois do início.'
   }
   return found
 }
@@ -168,7 +207,7 @@ const isoOf = (id: string, typed: Typed) => {
 /** The answers as the Engine takes them, from what was typed once it is right: null when left empty */
 export function answersOf(questions: Question[], typed: Typed): Record<string, unknown> {
   const answers: Record<string, unknown> = {}
-  for (const q of asked(questions)) {
+  for (const q of typedIn(questions)) {
     const text = (typed[q.id] ?? '').trim()
     if (!text) {
       answers[q.id] = null
@@ -200,8 +239,12 @@ export function answersOf(questions: Question[], typed: Typed): Record<string, u
   return answers
 }
 
-/** The answer as the summary shows it, or «Sem resposta» */
-export function shown(q: Question, typed: Typed): string {
+/** The answer as the summary shows it, or «Sem resposta»; a files question, the names of its files */
+export function shown(q: Question, typed: Typed, files: AttachedFile[] = []): string {
+  if (takesFiles(q)) {
+    const names = files.filter((f) => f.field === q.id).map((f) => f.filename)
+    return names.length ? names.join(', ') : 'Sem ficheiros'
+  }
   const text = (typed[q.id] ?? '').trim()
   if (!text) return 'Sem resposta'
   if (q.type === 'date-time') return `${text} ${(typed[timeKey(q.id)] ?? '').trim()}`.trim()

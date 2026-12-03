@@ -33,6 +33,7 @@ const form: RequestForm = {
     q('nif', 'NIF', 'nif'),
     q('outros', 'Outros documentos', 'files', false),
   ],
+  files: [],
 }
 
 function Inbox() {

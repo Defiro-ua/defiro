@@ -7,7 +7,7 @@ import { WizardLayout } from '../components/layout/WizardLayout'
 import { cx } from '../lib/cx'
 import { focusSoon } from '../lib/focus'
 import { cardClass, describedBy, enterMovesOn, inputClass, radioClass, secondarySmall, textareaClass } from '../lib/formStyles'
-import { answersOf, asked, dateFromText, maskDate, maskIban, maskNif, maskTime, problems, shown, timeKey, timeOk, type Typed } from '../request/answers'
+import { answersOf, dateFromText, maskDate, maskIban, maskNif, maskTime, problems, shown, takesFiles, timeKey, timeOk, type Typed } from '../request/answers'
 import type { ReviewState } from '../review/notices'
 import { paths } from '../routes'
 
@@ -82,7 +82,7 @@ export function RequestFormPage() {
   }
 
   const fields = form.fields
-  const questions = asked(fields)
+  const questions = fields.filter((q) => !takesFiles(q))
   const screens: Screen[] = [
     { key: PROFILE, name: 'Os seus dados', q: 'Confirme os seus dados', help: 'Entram no pedido automaticamente, a partir do seu perfil.' },
     ...questions.map((question) => ({
