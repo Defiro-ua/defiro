@@ -294,6 +294,19 @@ class DecisionsIT {
     }
 
     @Test
+    void whoHasNoJobTitleIsNamedWithoutOne() {
+        // Entra ID gives a job title only when the organization filled it in
+        FakeEntraId.instance().save(new Account("carla", UNIT, null, null, null));
+        ProcedureSeed.Submitted submitted =
+                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        decisions.take(submitted.task(), person("carla"));
+
+        assertThatThrownBy(() -> decisions.take(submitted.task(), person("outra")))
+                .isInstanceOf(TakenByOtherException.class)
+                .hasMessage("Em revisão por carla.");
+    }
+
+    @Test
     void takingATaskOneHasChangesNothing() {
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
