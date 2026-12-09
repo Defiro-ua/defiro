@@ -4,12 +4,6 @@ version: 2
 # next release. Dependabot reads this file only from main, so changes to it must be merged there.
 # Security updates ignore target-branch and always go to main; merge main back into develop after
 # each one, as with a hotfix.
-#
-# Each ecosystem's bumps come as one pull request a week: develop requires a branch to be up to date
-# before it merges, so every merge would send the other bump PRs back to CI. Majors come in a group of
-# their own, so a breaking one doesn't hold back the minors and patches. Security updates are not
-# grouped: each stays its own PR, to main. See "Optimizing the creation of pull requests for
-# Dependabot version updates" in GitHub's docs.
 updates:
   - package-ecosystem: maven
     directory: /
@@ -22,13 +16,7 @@ updates:
       default-days: 7
     groups:
       maven-minor-and-patch:
-        applies-to: version-updates
-        patterns: ["*"]
         update-types: [minor, patch]
-      maven-major:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: [major]
 
   - package-ecosystem: github-actions
     directory: /
@@ -37,6 +25,8 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # All the week's action bumps in one PR: they are low risk (pinned SHAs of CI actions), and
+    # develop wants a branch up to date before it merges, so separate PRs each need another CI run.
     groups:
       github-actions:
         applies-to: version-updates
@@ -51,13 +41,7 @@ updates:
       default-days: 7
     groups:
       npm-minor-and-patch:
-        applies-to: version-updates
-        patterns: ["*"]
         update-types: [minor, patch]
-      npm-major:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: [major]
 
   # The web app's Dockerfile. A new Node major changes .nvmrc, the Dockerfile and CI together,
   # so it is done by hand.
@@ -68,10 +52,6 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    groups:
-      docker:
-        applies-to: version-updates
-        patterns: ["*"]
     ignore:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
