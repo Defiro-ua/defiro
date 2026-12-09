@@ -112,6 +112,24 @@ class Procedures {
                 .update();
     }
 
+    /**
+     * The procedure, locked until the transaction ends, so whoever comes next at the same time waits
+     * and finds it as this one left it: a request submitted twice at once, or a file attached while
+     * it is submitted (UC13, UC15).
+     *
+     * <p>{@code for no key update}, not {@code for update}: rows that only point at the procedure,
+     * such as the history entry of a failed submission written in a transaction of its own
+     * ({@link Failures}), go in without waiting for this one to end, which would be never.
+     */
+    Optional<Procedure> findToChange(String reference) {
+        return jdbc.sql("""
+                        select id, reference, specification, state, current_step, requester
+                        from engine.procedure where reference = :reference for no key update""")
+                .param("reference", reference)
+                .query(this::procedure)
+                .optional();
+    }
+
     Optional<Procedure> find(String reference) {
         return jdbc.sql("""
                         select id, reference, specification, state, current_step, requester

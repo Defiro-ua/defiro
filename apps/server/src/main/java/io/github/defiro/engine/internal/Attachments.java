@@ -81,7 +81,7 @@ class Attachments {
     // The request this person started, if they did; refused once it is submitted
     private Optional<Procedure> notSubmitted(String reference, Person person) {
         Optional<Procedure> found =
-                procedures.find(reference).filter(p -> p.requester().equals(PersonIds.of(person)));
+                procedures.findToChange(reference).filter(p -> p.requester().equals(PersonIds.of(person)));
         found.filter(p -> !Procedures.STARTED.equals(p.state())).ifPresent(p -> {
             throw new AlreadySubmittedException(reference);
         });

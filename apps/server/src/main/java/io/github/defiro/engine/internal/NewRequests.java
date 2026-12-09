@@ -169,7 +169,7 @@ class NewRequests {
     public Optional<Submitted> submit(String reference, Map<String, Object> answers, Person person) {
         UUID requester = PersonIds.of(person);
         Optional<Procedure> found =
-                procedures.find(reference).filter(p -> p.requester().equals(requester));
+                procedures.findToChange(reference).filter(p -> p.requester().equals(requester));
         if (found.isEmpty()) {
             return Optional.empty();
         }
