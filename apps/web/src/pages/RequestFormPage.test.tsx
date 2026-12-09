@@ -308,6 +308,25 @@ describe('the request form', () => {
       expect(await screen.findByText('Ficheiro junto')).toBeInTheDocument()
     })
 
+    it('does not go on while a file is still on its way, so it is not left behind', async () => {
+      let arrive: (attachment: Awaited<ReturnType<typeof api.attachFile>>) => void = () => {}
+      vi.mocked(api.attachFile).mockReturnValue(new Promise((resolve) => (arrive = resolve)))
+      await atTheCertificate()
+
+      await userEvent.upload(fileInput(), pdf('certificado.pdf'))
+      expect(screen.getByText('A juntar «certificado.pdf»…')).toBeInTheDocument()
+      await proceed()
+
+      expect(title()).toHaveTextContent('Certificado de presença')
+      expect(screen.getByRole('alert')).toHaveTextContent('Aguarde: ainda está a juntar «certificado.pdf».')
+
+      arrive({ done: true, file: attached({}) })
+      expect(await screen.findByText('Ficheiro junto')).toBeInTheDocument()
+      expect(screen.queryByText('A juntar «certificado.pdf»…')).not.toBeInTheDocument()
+      await proceed()
+      expect(title()).toHaveTextContent('Outros documentos')
+    })
+
     it('removes a file, and says so', async () => {
       vi.mocked(api.openForm).mockResolvedValue({ ...withFiles, files: [attached({})] })
       vi.mocked(api.removeFile).mockResolvedValue(true)

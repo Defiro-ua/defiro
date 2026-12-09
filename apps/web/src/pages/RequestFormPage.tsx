@@ -63,6 +63,11 @@ export function RequestFormPage() {
   const [files, setFiles] = useState<AttachedFile[]>([])
   const [notAttached, setNotAttached] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState<{ n: number; notice: Notice } | null>(null)
+  // the files still on their way, and whether the person tried to go on meanwhile: a file still
+  // uploading when the request is submitted would not go with it
+  const [uploading, setUploading] = useState<Array<{ field: string; name: string; n: number }>>([])
+  const [waited, setWaited] = useState(false)
+  const uploads = useRef(0)
 
   useEffect(() => {
     let current = true
@@ -150,7 +155,9 @@ export function RequestFormPage() {
   async function attach(q: Question, chosen: File[]) {
     const reasons = chosen.map(fileProblem).filter(Boolean)
     let attached = 0
-    for (const file of chosen.filter((f) => !fileProblem(f))) {
+    const good = chosen.filter((f) => !fileProblem(f)).map((file) => ({ file, n: ++uploads.current }))
+    setUploading((u) => [...u, ...good.map(({ file, n }) => ({ field: q.id, name: file.name, n }))])
+    for (const { file, n } of good) {
       try {
         const attachment = await attachFile(reference, q.id, file)
         if (attachment.done) {
@@ -160,6 +167,7 @@ export function RequestFormPage() {
       } catch {
         reasons.push(`Não foi possível juntar «${file.name}». Tente outra vez daqui a pouco.`)
       }
+      setUploading((u) => u.filter((x) => x.n !== n))
     }
     setNotAttached((n) => ({ ...n, [q.id]: reasons.join(' ') }))
     if (attached) {
@@ -186,6 +194,14 @@ export function RequestFormPage() {
     setAt(key)
     setFromReview(review)
     focusSoon('passo-titulo')
+  }
+
+  // «Continuar» and «Submeter» wait for the files still on their way
+  function stillUploading() {
+    if (!uploading.length) return false
+    setWaited(true)
+    focusSoon('passo-erro')
+    return true
   }
 
   async function submit() {
@@ -220,6 +236,7 @@ export function RequestFormPage() {
   }
 
   function next() {
+    if (stillUploading()) return
     if (screen.key === REVIEW) {
       void submit()
       return
@@ -238,7 +255,9 @@ export function RequestFormPage() {
   const previous = fromReview ? () => go(REVIEW) : idx > 0 ? () => go(screens[idx - 1].key) : undefined
 
   let stepError: ReactNode = refusal
-  if (screen.key === REVIEW && triedAll && count)
+  if (waited && uploading.length)
+    stepError = uploading.length === 1 ? `Aguarde: ainda está a juntar «${uploading[0].name}».` : `Aguarde: ainda está a juntar ${uploading.length} ficheiros.`
+  else if (screen.key === REVIEW && triedAll && count)
     stepError =
       count === 1
         ? 'Ainda não pode submeter: falta corrigir 1 coisa, assinalada abaixo.'
@@ -271,6 +290,12 @@ export function RequestFormPage() {
             Arraste os ficheiros para aqui ou <span className="text-accent-ink underline underline-offset-4">escolha do computador</span>
           </span>
         </FileDrop>
+        <p role="status" className="m-0 text-[15px] leading-[22px] text-ink-2 empty:hidden">
+          {uploading
+            .filter((u) => u.field === q.id)
+            .map((u) => `A juntar «${u.name}»…`)
+            .join(' ')}
+        </p>
         {notAttached[q.id] && (
           <span role="alert">
             <FieldError id={'nao-junto-' + q.id}>{notAttached[q.id]}</FieldError>
