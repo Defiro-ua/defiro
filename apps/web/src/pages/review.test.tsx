@@ -1,12 +1,16 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as corrections from '../api/corrections'
 import * as api from '../api/engine'
 import type { ReviewRequest } from '../api/engine'
 import type { Profile } from '../api/session'
 import { InboxPage } from './InboxPage'
 import { RequestPage } from './RequestPage'
+
+// The inbox also lists the requests to correct (UC20): none here
+vi.mock('../api/corrections')
 
 vi.mock('../api/engine', async (original) => ({
   ...(await original<typeof import('../api/engine')>()),
@@ -120,6 +124,7 @@ function openAt(pathname: string, state?: unknown) {
   )
 }
 
+beforeEach(() => vi.mocked(corrections.listReturned).mockResolvedValue([]))
 afterEach(() => vi.resetAllMocks())
 
 describe('the inbox (until UC27)', () => {
