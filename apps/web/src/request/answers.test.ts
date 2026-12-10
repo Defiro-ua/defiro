@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import type { Question } from '../api/newRequests'
-import { answersOf, dateFromText, fileProblem, sizeOf, maskDate, maskIban, maskNif, maskTime, problemOf, problems, shown, timeKey, type Typed } from './answers'
+import {
+  answersOf,
+  dateFromText,
+  fileProblem,
+  sizeOf,
+  maskDate,
+  maskIban,
+  maskNif,
+  maskTime,
+  problemOf,
+  problems,
+  shown,
+  timeKey,
+  typedOf,
+  type Typed,
+} from './answers'
 
 const q = (id: string, label: string, type: string, required = true, options: string[] = []): Question => ({ id, label, type, required, options })
 
@@ -155,5 +170,25 @@ describe('what is typed in the form', () => {
     expect(sizeOf(240 * 1024)).toBe('240 KB')
     expect(sizeOf(100)).toBe('1 KB')
     expect(sizeOf(2.4 * 1024 * 1024)).toBe('2,4 MB')
+  })
+})
+
+describe('the answers of a returned request, to correct them (UC20)', () => {
+  it('are typed again as the requester typed them', () => {
+    const { desc: _blank, ...typed } = complete()
+
+    expect(typedOf(form, answersOf(form, complete()))).toEqual({ ...typed, destino: 'Lisboa' })
+  })
+
+  it('show a NIF and an IBAN kept without spaces in their groups, and a yes as «sim»', () => {
+    expect(typedOf(form, { nif: '234567414', iban: 'PT50003500001234567890163', viatura: true })).toEqual({
+      nif: '234 567 414',
+      iban: 'PT50 0035 0000 1234 5678 9016 3',
+      viatura: 'sim',
+    })
+  })
+
+  it('leave out the questions with no answer, and files, which are not typed', () => {
+    expect(typedOf(form, { destino: null, outros: ['f1'] })).toEqual({})
   })
 })

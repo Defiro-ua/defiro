@@ -239,6 +239,43 @@ export function answersOf(questions: Question[], typed: Typed): Record<string, u
   return answers
 }
 
+/** The answers the Engine kept, as the requester typed them, to correct a returned request (UC20) */
+export function typedOf(questions: Question[], answers: Record<string, unknown>): Typed {
+  const typed: Typed = {}
+  for (const q of typedIn(questions)) {
+    const answer = answers[q.id]
+    if (answer === null || answer === undefined || answer === '') continue
+    const text = String(answer)
+    switch (q.type) {
+      case 'date':
+        typed[q.id] = dayOf(text)
+        break
+      case 'date-time':
+        typed[q.id] = dayOf(text.slice(0, 10))
+        typed[timeKey(q.id)] = text.slice(11, 16)
+        break
+      case 'number':
+        typed[q.id] = text.replace('.', ',')
+        break
+      case 'yes-no':
+        typed[q.id] = answer === true ? 'sim' : 'não'
+        break
+      case 'nif':
+        typed[q.id] = maskNif(text)
+        break
+      case 'iban':
+        typed[q.id] = maskIban(text)
+        break
+      default:
+        typed[q.id] = text
+    }
+  }
+  return typed
+}
+
+// aaaa-mm-dd → dd/mm/aaaa
+const dayOf = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+
 /** The answer as the summary shows it, or «Sem resposta»; a files question, the names of its files */
 export function shown(q: Question, typed: Typed, files: AttachedFile[] = []): string {
   if (takesFiles(q)) {
