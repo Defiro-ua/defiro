@@ -70,13 +70,17 @@ public class IdentitySteps {
 
     @Given("these people work in the organization")
     public void thesePeopleWorkInTheOrganization(DataTable table) {
-        table.asMaps()
-                .forEach(row -> organization.employ(
-                        row.get("name"),
-                        row.get("unit"),
-                        row.get("job title"),
-                        row.get("manager"),
-                        role(row.get("role"))));
+        table.asMaps().forEach(row -> {
+            UUID person = organization.employ(
+                    row.get("name"), row.get("unit"), row.get("job title"), row.get("manager"), role(row.get("role")));
+            // The groups column, when a feature has it, lists the group names separated by commas
+            String groups = row.get("groups");
+            if (groups != null && !groups.isBlank()) {
+                for (String group : groups.split(",")) {
+                    organization.people().join(person, organization.people().group(group.strip()));
+                }
+            }
+        });
     }
 
     @Given("{person} has an account at the identity provider, and defiro does not know her yet")

@@ -8,7 +8,6 @@ import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.Notes.Note;
 import io.github.defiro.engine.internal.Notes.NoteFrom;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
@@ -35,10 +34,14 @@ class NotesIT {
             new FieldSpecification("regresso", "Regresso", "date-time", true, List.of());
 
     // They join before the request is submitted, so they are the candidates of its tasks
-    final Person ana = Staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
-    final Person rui = Staff.join("Rui Matos", "Divisão de Obras Municipais", "Chefe de Divisão");
-    final Person segunda = Staff.join("Segunda Chefia", "Divisão de Obras Municipais", "Chefe de Divisão");
-    final Person carla = Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+    Person ana;
+    Person rui;
+    Person segunda;
+    Person carla;
+    Person publisher;
+
+    @Autowired
+    Staff staff;
 
     @Autowired
     NoteEditor editor;
@@ -62,6 +65,12 @@ class NotesIT {
 
     @BeforeEach
     void ruiTookTheRequestAnaSubmitted() {
+        staff.startWithNobody();
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        rui = staff.join("Rui Matos", "Divisão de Obras Municipais", "Chefe de Divisão");
+        segunda = staff.join("Segunda Chefia", "Divisão de Obras Municipais", "Chefe de Divisão");
+        carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        publisher = staff.join("Sofia Almeida", null, null);
         StepSpecification request = step("Pedido", "submission", "Todos os trabalhadores");
         review = step("Validação da chefia", "review", "Divisão de Obras Municipais");
         StepSpecification finance = step("Verificação financeira", "final-validation", "Divisão Financeira");
@@ -70,13 +79,13 @@ class NotesIT {
         int version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(publisher.id(), draft, 1));
         submitted = seed.submit(
                 reference,
                 draft,
                 version,
                 review,
-                Staff.id(ana),
+                ana.id(),
                 new RequestData.Requester(
                         "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
                 Map.of("regresso", "2026-11-10T19:40"));
