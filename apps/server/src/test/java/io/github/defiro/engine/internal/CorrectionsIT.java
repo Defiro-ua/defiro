@@ -70,6 +70,7 @@ class CorrectionsIT {
     String reference;
     UUID procedure;
     String certificate;
+    UUID returnedTask;
 
     @BeforeEach
     void carlaReturnedTheRequestAnaSubmitted() {
@@ -87,6 +88,7 @@ class CorrectionsIT {
         decisions.take(task, carla);
         notes.put(task, "destino", NOTE, carla);
         decisions.sendBack(task, List.of(INCORRECT), MESSAGE, carla);
+        returnedTask = task;
     }
 
     @Test
@@ -179,6 +181,17 @@ class CorrectionsIT {
                 .isInstanceOf(NotReturnedException.class)
                 .hasMessage("O pedido " + reference + " não está à espera de correção.");
         assertThat(corrections.correction(reference, ana)).isEmpty();
+    }
+
+    @Test
+    void theRequesterWaitsWhileTheReviewerUndoesTheReturn() {
+        decisions.undo(returnedTask, carla);
+
+        assertThatThrownBy(() -> corrections.resubmit(reference, Map.of("destino", "Lisboa"), ana))
+                .isInstanceOf(WaitException.class)
+                .hasMessage(
+                        "Aguarde um momento, Carla Dias, Técnica da Divisão Financeira, está a alterar o passo anterior.");
+        assertThat(procedures.request(procedure).version()).isEqualTo(1);
     }
 
     // A request with a destination and a certificate, then a review that may send it back
