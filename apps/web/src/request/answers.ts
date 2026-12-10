@@ -131,7 +131,7 @@ function ibanOk(iban: string) {
   const moved = iban.slice(4) + iban.slice(0, 4)
   let rest = 0
   for (const c of moved) {
-    for (const d of String(parseInt(c, 36))) rest = (rest * 10 + Number(d)) % 97
+    for (const d of String(Number.parseInt(c, 36))) rest = (rest * 10 + Number(d)) % 97
   }
   return rest === 1
 }
