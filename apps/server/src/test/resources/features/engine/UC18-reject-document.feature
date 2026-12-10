@@ -21,11 +21,11 @@ Feature: Reject a document
   # The same people, path and request as UC17 and UC19 (see the comments there). The reasons are the
   # prototype's. The reviewer chooses reasons from the workflow's lists; notes (UC19) are free text.
   Background:
-    Given the organization's Entra ID has these accounts
+    Given these people work in the organization
       | name           | unit                        | job title                     | manager      | groups                                                       |
-      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Rui Matos      | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
       | Segunda Chefia | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
+      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Carla Dias     | Divisão Financeira          | Técnica da Divisão Financeira | Rui Matos    | Todos os trabalhadores, Divisão Financeira                   |
       | Joana Pires    | Recursos Humanos            | Técnica de Recursos Humanos   | Rui Matos    | Todos os trabalhadores, Recursos Humanos, RH · Formação      |
     And the workflow "Ajudas de custo" has the path

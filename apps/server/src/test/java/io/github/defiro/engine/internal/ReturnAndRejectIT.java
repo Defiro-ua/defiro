@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.tuple;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
@@ -40,9 +39,13 @@ class ReturnAndRejectIT {
             new FieldSpecification("certIni", "Início do certificado", "date", true, List.of());
 
     // They join before the request is submitted, so they are the candidates of its tasks
-    final Person rui = Staff.join("Rui Matos", UNIT, "Chefe de Divisão");
-    final Person segunda = Staff.join("Segunda Chefia", UNIT, "Chefe de Divisão");
-    final Person ana = Staff.join("Ana Ferreira", "Outra unidade", "Técnica Superior");
+    Person rui;
+    Person segunda;
+    Person ana;
+    Person publisher;
+
+    @Autowired
+    Staff staff;
 
     @Autowired
     Decisions decisions;
@@ -70,6 +73,11 @@ class ReturnAndRejectIT {
 
     @BeforeEach
     void ruiTookTheRequestAnaSubmitted() {
+        staff.startWithNobody();
+        rui = staff.join("Rui Matos", UNIT, "Chefe de Divisão");
+        segunda = staff.join("Segunda Chefia", UNIT, "Chefe de Divisão");
+        ana = staff.join("Ana Ferreira", "Outra unidade", "Técnica Superior");
+        publisher = staff.join("Sofia Almeida", null, null);
         request = step("Pedido", "submission", List.of(), List.of());
         review = step("Validação da chefia", "final-validation", List.of(INCORRECT, MISSING), List.of(LATE));
         UUID draft = UUID.randomUUID();
@@ -79,9 +87,9 @@ class ReturnAndRejectIT {
                         "Ajudas de custo",
                         List.of(request, review),
                         Flows.asTheDesigner(List.of(request, review))),
-                new Publication("sofia", draft, 1));
-        submitted = seed.submit(
-                reference, draft, version, review, Staff.id(ana), REQUESTER, Map.of("certIni", "2026-11-08"));
+                new Publication(publisher.id(), draft, 1));
+        submitted =
+                seed.submit(reference, draft, version, review, ana.id(), REQUESTER, Map.of("certIni", "2026-11-08"));
         task = submitted.task();
         decisions.take(task, rui);
     }

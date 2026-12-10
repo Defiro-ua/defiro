@@ -8,9 +8,8 @@ import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
-import io.github.defiro.FakeEntraId;
-import io.github.defiro.FakeEntraId.Account;
 import io.github.defiro.acceptance.AccessSteps;
+import io.github.defiro.acceptance.Organization;
 import io.github.defiro.acceptance.SettableClock;
 import io.github.defiro.acceptance.designer.AssignGroupsSteps;
 import io.github.defiro.acceptance.designer.CreateWorkflowSteps;
@@ -18,7 +17,6 @@ import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,7 +38,6 @@ public class NewRequestSteps {
             Map.of("Nome", "name", "Cargo", "jobTitle", "Unidade orgânica", "unit", "Chefia direta", "manager");
 
     private final People people = new People();
-    private final FakeEntraId entraId = FakeEntraId.instance();
     // The workflows' codes, as the scenarios give them
     private final Map<String, String> codes = new HashMap<>();
 
@@ -58,6 +55,9 @@ public class NewRequestSteps {
 
     @Autowired
     SettableClock clock;
+
+    @Autowired
+    Organization organization;
 
     @Autowired
     JdbcClient jdbc;
@@ -80,22 +80,6 @@ public class NewRequestSteps {
     @After
     public void backToTheRealTime() {
         clock.reset();
-    }
-
-    // TEMPORARY, for UC01 (Daniel): defiro knows the people of the fake Entra ID until it keeps them
-    @Given("defiro knows these people")
-    public void defiroKnowsThesePeople(DataTable table) {
-        entraId.directory(table.asMaps().stream()
-                .map(row -> new Account(
-                        row.get("name"),
-                        row.get("unit"),
-                        row.get("job title"),
-                        row.get("manager"),
-                        null,
-                        Arrays.stream(row.get("groups").split(","))
-                                .map(String::strip)
-                                .toList()))
-                .toList());
     }
 
     // TEMPORARY, for UC03 (Duarte): until the Designer asks for the code, the Engine takes it from
@@ -155,7 +139,7 @@ public class NewRequestSteps {
         // UC05's feature lists no people: they work where Ana Ferreira does in UC13's, in no group
         String elsewhere = "Divisão de Obras Municipais";
         assertThat(elsewhere).isNotEqualTo(unit);
-        entraId.save(new Account(person, elsewhere, "Técnica Superior", "Rui Matos", null));
+        organization.employ(person, elsewhere, "Técnica Superior", null, null);
         opensNovoPedido(person);
     }
 
@@ -369,8 +353,8 @@ public class NewRequestSteps {
         return Integer.parseInt(reference.substring(reference.lastIndexOf('-') + 1));
     }
 
-    private static UUID idOf(String person) {
-        return UUID.fromString(FakeEntraId.idOf(person));
+    private UUID idOf(String person) {
+        return organization.id(person);
     }
 
     // A complete request for «Ajudas de custo», with the answers of the UC17 draft, but a NIF and

@@ -2,7 +2,6 @@ package io.github.defiro.engine.internal;
 
 import io.github.defiro.engine.internal.Procedures.Procedure;
 import io.github.defiro.engine.internal.Workflows.Review;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
@@ -55,6 +54,7 @@ class NewRequests {
 
     private final SpecificationVersions versions;
     private final Candidates candidates;
+    private final OrganizationPeople people;
     private final References references;
     private final Procedures procedures;
     private final Tasks tasks;
@@ -65,6 +65,7 @@ class NewRequests {
     NewRequests(
             SpecificationVersions versions,
             Candidates candidates,
+            OrganizationPeople people,
             References references,
             Procedures procedures,
             Tasks tasks,
@@ -73,6 +74,7 @@ class NewRequests {
             Clock clock) {
         this.versions = versions;
         this.candidates = candidates;
+        this.people = people;
         this.references = references;
         this.procedures = procedures;
         this.tasks = tasks;
@@ -85,8 +87,8 @@ class NewRequests {
     public List<Startable> startable(Person person) {
         Collator byName = Collator.getInstance(Locale.forLanguageTag("pt-PT"));
         return versions.latestOfEach().stream()
-                .filter(latest -> candidates.mayRequest(
-                        Workflows.request(latest.version().specification()).handledBy(), person))
+                .filter(latest ->
+                        candidates.mayRequest(Workflows.request(latest.version().specification()), person.id()))
                 .map(latest -> startable(latest.draft(), latest.version().specification()))
                 .sorted(Comparator.comparing(Startable::name, byName))
                 .toList();
@@ -122,25 +124,25 @@ class NewRequests {
             return Optional.empty();
         }
         WorkflowSpecification specification = latest.get().specification();
-        if (!candidates.mayRequest(Workflows.request(specification).handledBy(), person)) {
+        if (!candidates.mayRequest(Workflows.request(specification), person.id())) {
             throw new NotAllowedException();
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
         String reference = references.next(References.codeOf(specification.name()), now.getYear());
-        procedures.start(draft, latest.get(), reference, PersonIds.of(person), now);
-        return Optional.of(new Started(reference, requesterOf(person)));
+        procedures.start(draft, latest.get(), reference, person.id(), now);
+        return Optional.of(new Started(reference, people.requester(person.id())));
     }
 
     /** The form of the request this person started, or empty if they started none with this reference or it was submitted. */
     public Optional<Form> form(String reference, Person person) {
         return procedures
                 .find(reference)
-                .filter(procedure -> procedure.requester().equals(PersonIds.of(person)))
+                .filter(procedure -> procedure.requester().equals(person.id()))
                 .filter(procedure -> Procedures.STARTED.equals(procedure.state()))
                 .map(procedure -> new Form(
                         reference,
                         procedure.specification().name(),
-                        requesterOf(person),
+                        people.requester(person.id()),
                         Workflows.request(procedure.specification()).fields()));
     }
 
@@ -157,7 +159,7 @@ class NewRequests {
      */
     @Transactional
     public Optional<Submitted> submit(String reference, Map<String, Object> answers, Person person) {
-        UUID requester = PersonIds.of(person);
+        UUID requester = person.id();
         Optional<Procedure> found =
                 procedures.find(reference).filter(p -> p.requester().equals(requester));
         if (found.isEmpty()) {
@@ -174,7 +176,7 @@ class NewRequests {
                 .filter(Review.class::isInstance)
                 .map(destination -> ((Review) destination).step())
                 .orElseThrow(() -> new IllegalStateException("The request of " + reference + " goes nowhere"));
-        RequestData.Requester as = requesterOf(person);
+        RequestData.Requester as = people.requester(requester);
         try {
             tasks.open(procedure.id(), requester, as.unit(), next);
         } catch (NobodyToHandleException nobody) {
@@ -209,10 +211,5 @@ class NewRequests {
         details.put(Decisions.NEXT_STEP, next.name());
         details.put(Decisions.HANDLED_BY, next.handledBy());
         return details;
-    }
-
-    /** The requester as their profile has them now: the «Requerente» of the request. */
-    static RequestData.Requester requesterOf(Person person) {
-        return new RequestData.Requester(person.name(), person.jobTitle(), person.unit(), person.manager());
     }
 }

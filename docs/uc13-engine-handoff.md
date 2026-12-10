@@ -64,7 +64,7 @@
 
 **What it changed for UC17–UC19** (done in #74): the requester, the actor and the task's people are uuids. A name and job title come from `app_user`, or, as they were at that moment, from the `requester` of the data version and the `details` of the history entry.
 
-**Until #73 merges**, a person is the uuid in the sign-in token, and the members of a group come from a stand-in in identity (`identity.Members`), marked for Daniel.
+**Since #86**, the Engine knows who is signed in by the principal's name, their `app_user` id. It reads their name and job title, and the candidates of a step, from the `identity` schema in `OrganizationPeople`, and never writes there.
 
 ### 5. The reference is given when the request is started
 
@@ -99,7 +99,9 @@
 
 **Why.** Before, a unit was given as `AssigneeRule.Group` with the unit's name where a group's id goes (Pedro's question on #74). A group's id and a unit's name are different things, so the rule says which one it holds.
 
-**What it changed.** `Candidates.ruleOf` gives a `Unit` rule for a name the directory does not know as a group, and `Candidates.stored` keeps it as `{"type": "unit", …}`. Who the candidates are does not change.
+**What it changed.** `Candidates.ruleOf` gives a `Unit` rule for a name that is not a group of the organization, and `Candidates.stored` keeps it as `{"type": "unit", …}`. Who the candidates are does not change.
+
+**Since #86.** In UC01's model a unit is a group too (the dev data has the group «Divisão Financeira»), and the Designer only offers groups and «Chefias da unidade do requerente». So a step goes to a unit only when its name is not, or is no longer, a group. Whether the Designer will offer units is still open (see [Still open](#still-open)).
 
 ## What the review stories added
 
@@ -268,7 +270,7 @@ If nobody can handle the first review step, nothing above is kept. A `failed` en
 
 `Tasks.open(procedure, requester, requesterUnit, step)` opens a task, chooses its candidates and adds them as participants, for UC13's submission as for a decision. With nobody to handle the step, it opens nothing and throws `NobodyToHandleException` (409).
 
-**The «Chefia direta»** comes from the token's `manager` claim, which the profile already read. `identity.Person` now carries it too (`Person.manager()`), so the Engine can keep it in the request.
+**The requester's unit and «Chefia direta»** come from `identity.app_user`: the `department`, and the name of the person `manager_id` points at. `OrganizationPeople.requester` reads them: starting the request shows them, and submitting it keeps them in the data version, as they were then.
 
 **`assignee_rule`**, one per `AssigneeRule`:
 - `{"type": "group", "groupId": "<the group's id>"}`
@@ -292,14 +294,17 @@ Pedro's answers to the open points of the first draft (2026-11-29):
 4. **Files:** `engine.file` and the temporary `engine.file_content`, behind `FileStore`. UC15 replaces the temporary store.
 5. **Merge order:** the review stories into this branch first (done, #74), then #65 takes both to `develop`.
 
+Settled since `develop` came into this branch (f03823c, 2026-12-10):
+
+6. **A group's name or id.** The Designer keeps a step's group by its name, and the Engine finds the group's id in `identity.app_group` when it opens the task, which keeps the id (#86).
+7. **Merge order with #73 (UC01).** `develop` came in with #73, and #86 moved the Engine from the identity stand-ins (`identity.Directory`, `identity.Members`) to the `identity` schema.
+
 ## Still open
 
-1. **A group's name or id** (Candeias, Daniel). The Designer keeps a step's group by its name, `AssigneeRule.Group` holds an id, and #73 keeps groups by name. Until they agree, a temporary map in identity finds the id from the name.
-2. **Units with an id.** #73 keeps a person's unit as text, so `AssigneeRule.Unit` holds the unit's name for now (decision 9).
-3. **Files attached before submitting.** `engine.file` points at a data version, which exists only once the request is submitted. A file attached while the form is being filled in (UC13, UC15) has to be kept until the submission and linked then.
-4. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
-5. **The form of «Ajudas de custo»** (Candeias). Nothing groups fields into its eight screens yet, its expenses have no answer type, and a form cannot say that a date comes after another. NIF and IBAN have answer types now (`nif`, `iban`), which a workflow loaded from a file can use. The designer does not offer them as cards yet, since that is UC04's choice.
-6. **Merge order with #73 (UC01).** Both change `application.properties`, `FakeOidcProvider`, `CreateWorkflowSteps` and `IdentitySteps`, and #73 replaces the identity stand-ins the review stories use (`identity.Directory`, `identity.Members`). Whichever merges second has to adapt. UC13 also adds `manager` to `identity.Person`, which #73 does not touch.
+1. **Units** (Candeias). Will the Designer offer a unit as who handles a step, or only groups? Until we know, `AssigneeRule.Unit` stays as the fallback (decision 9). #73 keeps a person's unit as text, so the rule holds the unit's name.
+2. **Files attached before submitting.** `engine.file` points at a data version, which exists only once the request is submitted. A file attached while the form is being filled in (UC13, UC15) has to be kept until the submission and linked then.
+3. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
+4. **The form of «Ajudas de custo»** (Candeias). Nothing groups fields into its eight screens yet, its expenses have no answer type, and a form cannot say that a date comes after another. NIF and IBAN have answer types now (`nif`, `iban`), which a workflow loaded from a file can use. The designer does not offer them as cards yet, since that is UC04's choice.
 
 **Proposed for UC13 (2026-12-02), for the team to confirm:**
 - **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
