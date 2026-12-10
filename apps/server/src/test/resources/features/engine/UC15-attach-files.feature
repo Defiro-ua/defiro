@@ -152,12 +152,12 @@ Feature: Attach supporting files
       Then neither is done
       And Ana Ferreira's request still has "certificado_presenca.pdf"
 
-    @browser @wip
+    @browser
     Scenario: Each change shows a short notice
       Given Ana Ferreira is at «Outros documentos» in a request for "Ajudas de custo"
       When she attaches "convocatoria.pdf"
       Then she sees «Ficheiro junto»
-      When she removes the file "convocatoria.pdf"
+      When she removes "convocatoria.pdf" on her screen
       Then she sees «Ficheiro removido»
 
   Rule: Each expense row shows its receipt, and the reviewer can open it from that row

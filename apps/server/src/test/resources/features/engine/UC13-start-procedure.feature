@@ -28,7 +28,10 @@
 #     have no answer type in the form fields of UC04 yet, and nothing groups fields into screens.
 #   - (Candeias) The workflow's code (AC) is not in the specification yet: the Designer would ask it.
 #
-# @wip on each scenario whose steps do not exist yet.
+# @wip on each scenario that cannot run yet. The @browser ones that name the screens of «Ajudas de
+# custo» («Datas», «Deslocação», «Passo 1 de 8») wait for its form model: until then the form asks
+# one question per screen. The certificate's red warning also needs it, to know which dates are
+# the certificate's and which the trip's.
 @UC13
 Feature: Start a procedure
   As a Requester,
@@ -101,7 +104,7 @@ Feature: Start a procedure
         | IBAN  | ES50003500001234567890154 | O IBAN português começa por PT50 e tem 25 caracteres. |
         | IBAN  | PT50003500001234567890154 | O IBAN não é válido. Confirme os algarismos.          |
 
-    @browser @wip
+    @browser
     Scenario: The NIF and the IBAN are grouped as they are typed
       When Ana Ferreira types the NIF "234567414" and the IBAN "pt50003500001234567890163"
       Then the NIF reads "234 567 414"
@@ -218,7 +221,7 @@ Feature: Start a procedure
       When Rui Matos submits a request for "Ajudas de custo"
       Then a task for «Validação da chefia» reaches Segunda Chefia only
 
-    @browser @wip
+    @browser
     Scenario: The notice after submitting
       Given 146 requests for "Ajudas de custo" were started in 2026
       When Ana Ferreira starts a request for "Ajudas de custo" on 22/11/2026 and submits it
