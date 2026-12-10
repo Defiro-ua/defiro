@@ -359,7 +359,7 @@ public class NewRequestSteps {
 
     // A complete request for «Ajudas de custo», with the answers of the UC17 draft, but a NIF and
     // an IBAN whose check digits are right
-    private static Map<String, String> example() {
+    static Map<String, String> example() {
         Map<String, String> answers = new LinkedHashMap<>();
         answers.put("Motivo", "Formação");
         answers.put("Destino", "Lisboa");
