@@ -1,7 +1,7 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
 import java.nio.charset.StandardCharsets;
+import java.security.Principal;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -10,8 +10,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.core.ClaimAccessor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,15 +26,16 @@ class RequestController {
             Set.of(MediaType.APPLICATION_PDF, MediaType.IMAGE_PNG, MediaType.IMAGE_JPEG, MediaType.IMAGE_GIF);
 
     private final Requests requests;
+    private final OrganizationPeople people;
 
-    RequestController(Requests requests) {
+    RequestController(Requests requests, OrganizationPeople people) {
         this.requests = requests;
+        this.people = people;
     }
 
     @GetMapping
-    ResponseEntity<Requests.Request> request(
-            @PathVariable String reference, @AuthenticationPrincipal ClaimAccessor user) {
-        return ResponseEntity.of(requests.open(reference, Person.of(user)));
+    ResponseEntity<Requests.Request> request(@PathVariable String reference, Principal principal) {
+        return ResponseEntity.of(requests.open(reference, people.signedIn(principal)));
     }
 
     /**
@@ -44,9 +43,8 @@ class RequestController {
      * otherwise. Either way the browser runs nothing in it (Content-Security-Policy: sandbox).
      */
     @GetMapping("/files/{id}")
-    ResponseEntity<byte[]> file(
-            @PathVariable String reference, @PathVariable UUID id, @AuthenticationPrincipal ClaimAccessor user) {
-        return requests.file(reference, id, Person.of(user))
+    ResponseEntity<byte[]> file(@PathVariable String reference, @PathVariable UUID id, Principal principal) {
+        return requests.file(reference, id, people.signedIn(principal))
                 .map(file -> {
                     Optional<MediaType> shown =
                             MediaTypeFactory.getMediaType(file.filename()).filter(SHOWN::contains);

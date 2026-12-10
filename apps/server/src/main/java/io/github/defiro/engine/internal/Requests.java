@@ -2,7 +2,6 @@ package io.github.defiro.engine.internal;
 
 import io.github.defiro.engine.internal.Files.StoredFile;
 import io.github.defiro.engine.internal.Procedures.Procedure;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.time.OffsetDateTime;
@@ -119,7 +118,7 @@ class Requests {
      * request started but not submitted yet has no data to show (UC13).
      */
     Optional<Request> open(String reference, Person person) {
-        UUID me = PersonIds.of(person);
+        UUID me = person.id();
         return procedures
                 .find(reference)
                 .filter(procedure -> !Procedures.STARTED.equals(procedure.state()))
@@ -248,7 +247,7 @@ class Requests {
     Optional<StoredFile> file(String reference, UUID id, Person person) {
         return procedures
                 .find(reference)
-                .filter(procedure -> takesPart(procedure, PersonIds.of(person)))
+                .filter(procedure -> takesPart(procedure, person.id()))
                 .flatMap(procedure ->
                         files.find(id).filter(file -> file.procedure().equals(procedure.id())));
     }

@@ -1,18 +1,16 @@
 package io.github.defiro.engine.internal;
 
-import static io.github.defiro.TestTokens.TRUSTED_KEY;
-import static io.github.defiro.TestTokens.bearer;
+import static io.github.defiro.TestPeople.signedInAs;
 import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.github.defiro.TestTokens;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
@@ -25,12 +23,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-@Import({TestcontainersConfiguration.class, TestTokens.TrustedIssuer.class})
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class CorrectionControllerIT {
@@ -53,15 +50,19 @@ class CorrectionControllerIT {
     @Autowired
     Tasks tasks;
 
-    final String anaId = UUID.randomUUID().toString();
-    // Ana as her token says she is
-    final Person ana = new Person(
-            anaId, "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos", List.of());
-    final Person carla = Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+    @Autowired
+    Staff staff;
+
+    Person ana;
+    Person carla;
     String reference;
 
     @BeforeEach
     void carlaReturnedTheRequestAnaSubmitted() {
+        staff.startWithNobody();
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        Person sofia = staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
         UUID draft = UUID.randomUUID();
         StepSpecification request = new StepSpecification(
                 UUID.randomUUID().toString(),
@@ -85,7 +86,7 @@ class CorrectionControllerIT {
         deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(sofia.id(), draft, 1));
         reference = newRequests.start(draft, ana).orElseThrow().reference();
         newRequests.submit(reference, Map.of("destino", "Lisbo"), ana);
         UUID task = tasks.openOf(procedures.find(reference).orElseThrow().id())
@@ -97,7 +98,7 @@ class CorrectionControllerIT {
 
     @Test
     void theInboxListsTheRequestsThatCameBack() throws Exception {
-        mvc.perform(get("/api/engine/returned").header(HttpHeaders.AUTHORIZATION, tokenOf(anaId)))
+        mvc.perform(get("/api/engine/returned").with(signedInAs(ana.id())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.reference == '" + reference + "')].by")
                         .value("Carla Dias, Técnica da Divisão Financeira"))
@@ -108,16 +109,15 @@ class CorrectionControllerIT {
     @Test
     void theCorrectionHasTheLastAnswersAndWhyItCameBack() throws Exception {
         mvc.perform(get("/api/engine/procedures/{reference}/correction", reference)
-                        .header(HttpHeaders.AUTHORIZATION, tokenOf(anaId)))
+                        .with(signedInAs(ana.id())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(1))
                 .andExpect(jsonPath("$.answers.destino").value("Lisbo"))
                 .andExpect(jsonPath("$.fields[0].id").value("destino"))
                 .andExpect(jsonPath("$.returned.message").value("Corrija o destino."));
+        // Carla returned it, but it is not hers to correct
         mvc.perform(get("/api/engine/procedures/{reference}/correction", reference)
-                        .header(
-                                HttpHeaders.AUTHORIZATION,
-                                tokenOf(UUID.randomUUID().toString())))
+                        .with(signedInAs(carla.id())))
                 .andExpect(status().isNotFound());
     }
 
@@ -128,7 +128,7 @@ class CorrectionControllerIT {
                 .andExpect(jsonPath("$.version").value(2))
                 .andExpect(jsonPath("$.step").value("Verificação financeira"))
                 .andExpect(jsonPath("$.handledBy").value("Divisão Financeira"));
-        mvc.perform(get("/api/engine/returned").header(HttpHeaders.AUTHORIZATION, tokenOf(anaId)))
+        mvc.perform(get("/api/engine/returned").with(signedInAs(ana.id())))
                 .andExpect(jsonPath("$[?(@.reference == '" + reference + "')]", hasSize(0)));
     }
 
@@ -150,19 +150,9 @@ class CorrectionControllerIT {
 
     private ResultActions resubmit(String json) throws Exception {
         return mvc.perform(post("/api/engine/procedures/{reference}/resubmission", reference)
-                .header(HttpHeaders.AUTHORIZATION, tokenOf(anaId))
+                .with(signedInAs(ana.id()))
+                .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json));
-    }
-
-    // Ana's token, as Entra ID gives it, for the person with this id
-    private static String tokenOf(String person) {
-        return bearer(
-                TRUSTED_KEY,
-                claims -> claims.subject(person)
-                        .claim("name", "Ana Ferreira")
-                        .claim("jobTitle", "Técnica Superior")
-                        .claim("department", "Divisão de Obras Municipais")
-                        .claim("manager", "Rui Matos"));
     }
 }

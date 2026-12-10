@@ -28,11 +28,11 @@ Feature: Correct a returned document
 
   # People, path and request: as in UC18, with a NIF and an IBAN whose check digits are right
   Background:
-    Given the organization's Entra ID has these accounts
+    Given these people work in the organization
       | name           | unit                        | job title                     | manager      | groups                                                       |
-      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Rui Matos      | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
       | Segunda Chefia | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
+      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Carla Dias     | Divisão Financeira          | Técnica da Divisão Financeira | Rui Matos    | Todos os trabalhadores, Divisão Financeira                   |
     And the workflow "Ajudas de custo" has the path
       | step                   | handled by                       | reasons to return                                       | reasons to reject                              |

@@ -7,7 +7,6 @@ import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.Notes.NoteFrom;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
@@ -16,6 +15,7 @@ import io.github.defiro.spec.WorkflowSpecification;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,9 +37,22 @@ class FlowIT {
             new FieldSpecification("certIni", "Início do certificado", "date", true, List.of());
 
     // They join before the request is submitted, so they are the candidates of its tasks
-    final Person rui = Staff.join("Rui Matos", UNIT, "Chefe de Divisão");
-    final Person segunda = Staff.join("Segunda Chefia", UNIT, "Chefe de Divisão");
-    final Person ana = Staff.join("Ana Ferreira", "Outra unidade", "Técnica Superior");
+    Person rui;
+    Person segunda;
+    Person ana;
+    Person publisher;
+
+    @Autowired
+    Staff staff;
+
+    @BeforeEach
+    void theOrganization() {
+        staff.startWithNobody();
+        rui = staff.join("Rui Matos", UNIT, "Chefe de Divisão");
+        segunda = staff.join("Segunda Chefia", UNIT, "Chefe de Divisão");
+        ana = staff.join("Ana Ferreira", "Outra unidade", "Técnica Superior");
+        publisher = staff.join("Sofia Almeida", null, null);
+    }
 
     @Autowired
     Decisions decisions;
@@ -224,13 +237,13 @@ class FlowIT {
                         "Ajudas de custo",
                         List.of(request, chefia, financeira, end),
                         List.of(transitions)),
-                new Publication("sofia", draft, 1));
+                new Publication(publisher.id(), draft, 1));
         UUID task = seed.submit(
                         reference,
                         draft,
                         version,
                         financeira,
-                        Staff.id(ana),
+                        ana.id(),
                         new RequestData.Requester("Ana Ferreira", "Técnica Superior", "Outra unidade", "Rui Matos"),
                         Map.of("certIni", "2026-11-08"))
                 .task();

@@ -2,7 +2,6 @@ package io.github.defiro.engine.internal;
 
 import io.github.defiro.engine.internal.PendingFiles.PendingFile;
 import io.github.defiro.engine.internal.Procedures.Procedure;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.StepSpecification;
 import java.time.OffsetDateTime;
@@ -56,6 +55,7 @@ class Corrections {
     private final Waits waits;
     private final AuditLog auditLog;
     private final Failures failures;
+    private final OrganizationPeople people;
 
     Corrections(
             Procedures procedures,
@@ -65,7 +65,8 @@ class Corrections {
             Tasks tasks,
             Waits waits,
             AuditLog auditLog,
-            Failures failures) {
+            Failures failures,
+            OrganizationPeople people) {
         this.procedures = procedures;
         this.requests = requests;
         this.files = files;
@@ -74,11 +75,12 @@ class Corrections {
         this.waits = waits;
         this.auditLog = auditLog;
         this.failures = failures;
+        this.people = people;
     }
 
     /** The requests of this person that came back to them to be corrected, the oldest first. */
     public List<ReturnedRequest> returnedTo(Person person) {
-        return procedures.returnedTo(PersonIds.of(person)).stream()
+        return procedures.returnedTo(person.id()).stream()
                 .flatMap(procedure -> requests.whyReturned(procedure).stream()
                         .map(why -> new ReturnedRequest(
                                 procedure.reference(),
@@ -93,7 +95,7 @@ class Corrections {
     public Optional<Correction> correction(String reference, Person person) {
         return procedures
                 .find(reference)
-                .filter(procedure -> procedure.requester().equals(PersonIds.of(person)))
+                .filter(procedure -> procedure.requester().equals(person.id()))
                 .flatMap(procedure -> requests.whyReturned(procedure).map(why -> {
                     List<FieldSpecification> fields =
                             Workflows.request(procedure.specification()).fields();
@@ -101,7 +103,7 @@ class Corrections {
                     return new Correction(
                             reference,
                             procedure.specification().name(),
-                            NewRequests.requesterOf(person),
+                            people.requester(person.id()),
                             fields,
                             last.version(),
                             last.answers(),
@@ -126,7 +128,7 @@ class Corrections {
      */
     @Transactional
     public Optional<Resubmitted> resubmit(String reference, Map<String, Object> answers, Person person) {
-        UUID requester = PersonIds.of(person);
+        UUID requester = person.id();
         Optional<Procedure> found =
                 procedures.findToChange(reference).filter(p -> p.requester().equals(requester));
         if (found.isEmpty()) {
@@ -144,7 +146,7 @@ class Corrections {
         Map<String, Object> kept =
                 Answers.checked(request.fields(), answers, filesOf(request.fields(), last.answers(), procedure.id()));
         StepSpecification next = NewRequests.firstReview(procedure);
-        RequestData.Requester as = NewRequests.requesterOf(person);
+        RequestData.Requester as = people.requester(requester);
         int version = last.version() + 1;
         tasks.openOf(procedure.id()).forEach(open -> tasks.withdraw(open.id(), requester));
         try {

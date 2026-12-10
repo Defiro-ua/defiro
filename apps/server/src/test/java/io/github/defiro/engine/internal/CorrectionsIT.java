@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.entry;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
@@ -57,15 +56,12 @@ class CorrectionsIT {
     @Autowired
     Deployment deployment;
 
-    // Ana makes the request; Carla reviews it, in the unit of the first review step
-    final Person ana = new Person(
-            UUID.randomUUID().toString(),
-            "Ana Ferreira",
-            "Técnica Superior",
-            "Divisão de Obras Municipais",
-            "Rui Matos",
-            List.of());
-    final Person carla = Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+    @Autowired
+    Staff staff;
+
+    Person ana;
+    Person carla;
+    Person sofia;
 
     String reference;
     UUID procedure;
@@ -74,6 +70,12 @@ class CorrectionsIT {
 
     @BeforeEach
     void carlaReturnedTheRequestAnaSubmitted() {
+        staff.startWithNobody();
+        // Ana makes the request; Carla reviews it, in the unit of the first review step
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        staff.reportsTo(ana, staff.join("Rui Matos", "Divisão de Obras Municipais", "Chefe de Divisão"));
+        carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        sofia = staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
         UUID draft = UUID.randomUUID();
         deploy(draft);
         reference = newRequests.start(draft, ana).orElseThrow().reference();
@@ -221,6 +223,6 @@ class CorrectionsIT {
         deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(sofia.id(), draft, 1));
     }
 }

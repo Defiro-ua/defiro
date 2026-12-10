@@ -6,8 +6,7 @@ import io.cucumber.datatable.DataTable;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
-import io.github.defiro.FakeEntraId;
-import io.github.defiro.FakeEntraId.Account;
+import io.github.defiro.acceptance.Organization;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.Flows;
@@ -29,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * The requests the review stories (UC17, UC18, UC19) start from. Until UC13 (Dinis) exists there is
@@ -77,7 +77,6 @@ public class RequestSteps {
     private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter SHOWN_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
-    private final FakeEntraId entraId = FakeEntraId.instance();
     private final Map<String, Deployed> workflows = new HashMap<>();
     private final Map<String, byte[]> attached = new LinkedHashMap<>();
     private final Map<String, UUID> fileIds = new HashMap<>();
@@ -95,6 +94,12 @@ public class RequestSteps {
 
     @Autowired
     ProcedureSeed seed;
+
+    @Autowired
+    Organization organization;
+
+    @Autowired
+    JdbcClient jdbc;
 
     record Deployed(UUID draft, int version, WorkflowSpecification specification) {}
 
@@ -127,9 +132,7 @@ public class RequestSteps {
         WorkflowSpecification specification = new WorkflowSpecification(
                 WorkflowSpecification.SCHEMA_VERSION, name, steps, Flows.asTheDesigner(steps));
         UUID draft = UUID.randomUUID();
-        // Published by the Workflow Manager of the mockup.
-        String publishedBy = FakeEntraId.idOf("Sofia Almeida");
-        int version = deployment.deploy(specification, new Publication(publishedBy, draft, 1));
+        int version = deployment.deploy(specification, new Publication(publisher(), draft, 1));
         workflows.put(name, new Deployed(draft, version, specification));
     }
 
@@ -138,7 +141,6 @@ public class RequestSteps {
         Deployed deployed = workflows.get(workflow);
         assertThat(deployed).as("the workflow " + workflow).isNotNull();
         List<StepSpecification> steps = deployed.specification().steps();
-        Account account = entraId.account(person);
         this.answers = new LinkedHashMap<>();
         answers.asMaps()
                 .forEach(row -> this.answers.put(field(row.get("field")), stored(row.get("field"), row.get("answer"))));
@@ -148,8 +150,8 @@ public class RequestSteps {
                 deployed.draft(),
                 deployed.version(),
                 firstReview,
-                UUID.fromString(account.id()),
-                requesterOf(account),
+                organization.id(person),
+                requesterOf(person),
                 this.answers);
         requester = person;
         this.reference = reference;
@@ -164,8 +166,8 @@ public class RequestSteps {
         assertThat(answers).as("the answers of the request").containsKey(field(field));
         answers.put(field(field), stored(field, answer));
         byte[] content = contentOf(filename);
-        ProcedureSeed.Resubmitted resubmitted = seed.resubmit(
-                request, requesterOf(entraId.account(person)), answers, Map.of(filename, content), firstReview);
+        ProcedureSeed.Resubmitted resubmitted =
+                seed.resubmit(request, requesterOf(person), answers, Map.of(filename, content), firstReview);
         assertThat(resubmitted.version()).isEqualTo(version);
         request = resubmitted.request();
         waitingAt = firstReview.name();
@@ -182,7 +184,7 @@ public class RequestSteps {
         Map<String, Object> corrected = new HashMap<>(answers);
         corrected.put(field(field), stored(field, answer));
         try {
-            request = seed.resubmit(request, requesterOf(entraId.account(person)), corrected, Map.of(), firstReview)
+            request = seed.resubmit(request, requesterOf(person), corrected, Map.of(), firstReview)
                     .request();
             answers.putAll(corrected);
             refusal = null;
@@ -197,9 +199,12 @@ public class RequestSteps {
     }
 
     // The candidates are chosen when a task is created, so this changes the tasks opened from now on
-    @Given("nobody in Entra ID belongs to {string} any more")
+    @Given("nobody in the organization belongs to {string} any more")
     public void nobodyBelongsTo(String group) {
-        entraId.empty(group);
+        jdbc.sql(
+                        "delete from identity.group_member where group_id = (select id from identity.app_group where name = :group)")
+                .param("group", group)
+                .update();
     }
 
     @Given("{person} corrected {string} to {string} and attached {string}, resubmitting it as version {int}")
@@ -257,8 +262,30 @@ public class RequestSteps {
         return ("Conteúdo de " + filename).getBytes(StandardCharsets.UTF_8);
     }
 
-    private static Requester requesterOf(Account account) {
-        return new Requester(account.name(), account.jobTitle(), account.unit(), account.manager());
+    // The Workflow Manager of the mockup publishes the workflows: registered if the scenario has not
+    private UUID publisher() {
+        String name = "Sofia Almeida";
+        return jdbc.sql("select id from identity.app_user where name = :name")
+                .param("name", name)
+                .query(UUID.class)
+                .optional()
+                .orElseGet(() -> organization.people().register(name, Organization.email(name)));
+    }
+
+    // The requester as defiro knows them when they submit
+    private Requester requesterOf(String person) {
+        return jdbc.sql("""
+                        select p.name, p.job_title, p.department, m.name as manager
+                        from identity.app_user p
+                        left join identity.app_user m on m.id = p.manager_id
+                        where p.id = :person""")
+                .param("person", organization.id(person))
+                .query((row, number) -> new Requester(
+                        row.getString("name"),
+                        row.getString("job_title"),
+                        row.getString("department"),
+                        row.getString("manager")))
+                .single();
     }
 
     // «One reason; another», as the history shows them (UC18); UC17 and UC19 need none
@@ -274,7 +301,7 @@ public class RequestSteps {
         return step == steps - 1 ? "final-validation" : "review";
     }
 
-    /** The key of a field of the request, by its label; «Unidade orgânica» is Entra ID's unit. */
+    /** The key of a field of the request, by its label; «Unidade orgânica» is the requester's unit (UC01). */
     static String fieldOf(String label) {
         return "Unidade orgânica".equals(label) ? "unit" : field(label);
     }

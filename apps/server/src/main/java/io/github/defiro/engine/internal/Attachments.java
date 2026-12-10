@@ -2,7 +2,6 @@ package io.github.defiro.engine.internal;
 
 import io.github.defiro.engine.internal.PendingFiles.PendingFile;
 import io.github.defiro.engine.internal.Procedures.Procedure;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -83,7 +82,7 @@ class Attachments {
     // back to them (UC20); refused while it is with the reviewers, or ended
     private Optional<Procedure> notSubmitted(String reference, Person person) {
         Optional<Procedure> found =
-                procedures.findToChange(reference).filter(p -> p.requester().equals(PersonIds.of(person)));
+                procedures.findToChange(reference).filter(p -> p.requester().equals(person.id()));
         found.filter(p -> !Procedures.STARTED.equals(p.state()) && !Procedures.RETURNED.equals(p.state()))
                 .ifPresent(p -> {
                     throw new AlreadySubmittedException(reference);

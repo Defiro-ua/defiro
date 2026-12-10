@@ -1,13 +1,11 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
+import java.security.Principal;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.core.ClaimAccessor;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,32 +23,31 @@ class CorrectionController {
     record Resubmission(Map<String, Object> answers) {}
 
     private final Corrections corrections;
+    private final OrganizationPeople people;
 
-    CorrectionController(Corrections corrections) {
+    CorrectionController(Corrections corrections, OrganizationPeople people) {
         this.corrections = corrections;
+        this.people = people;
     }
 
     /** The person's requests that came back to them to be corrected, for their inbox. */
     @GetMapping("/returned")
-    List<Corrections.ReturnedRequest> returned(@AuthenticationPrincipal ClaimAccessor user) {
-        return corrections.returnedTo(Person.of(user));
+    List<Corrections.ReturnedRequest> returned(Principal principal) {
+        return corrections.returnedTo(people.signedIn(principal));
     }
 
     /** The request to correct; 404 if it is not returned, or not this person's. */
     @GetMapping("/procedures/{reference}/correction")
-    ResponseEntity<Corrections.Correction> correction(
-            @PathVariable String reference, @AuthenticationPrincipal ClaimAccessor user) {
-        return ResponseEntity.of(corrections.correction(reference, Person.of(user)));
+    ResponseEntity<Corrections.Correction> correction(@PathVariable String reference, Principal principal) {
+        return ResponseEntity.of(corrections.correction(reference, people.signedIn(principal)));
     }
 
     /** 200 with the version it now is and the step it went to; 404 for a request this person did not make. */
     @PostMapping("/procedures/{reference}/resubmission")
     ResponseEntity<Corrections.Resubmitted> resubmit(
-            @PathVariable String reference,
-            @RequestBody Resubmission resubmission,
-            @AuthenticationPrincipal ClaimAccessor user) {
+            @PathVariable String reference, @RequestBody Resubmission resubmission, Principal principal) {
         Map<String, Object> answers = resubmission.answers() == null ? Map.of() : resubmission.answers();
-        return ResponseEntity.of(corrections.resubmit(reference, answers, Person.of(user)));
+        return ResponseEntity.of(corrections.resubmit(reference, answers, people.signedIn(principal)));
     }
 
     /** 422, with what is wrong with each field, by the field's id, as for a submission. */
