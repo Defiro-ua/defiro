@@ -800,6 +800,21 @@ describe('returning and rejecting (UC18)', () => {
     expect(screen.getByText('Passo 1 de 4: Pedido, a corrigir pelo requerente.')).toBeInTheDocument()
   })
 
+  it('offers the requester «Corrigir pedido» on a returned request (UC20)', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...returned, mine: true } })
+    openAt('/pedidos/AC-2026-0147')
+
+    expect(await screen.findByRole('link', { name: 'Corrigir pedido' })).toHaveAttribute('href', '/pedidos/AC-2026-0147/corrigir')
+  })
+
+  it('offers nothing to correct on a rejected request (UC20)', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...rejected, mine: true } })
+    openAt('/pedidos/AC-2026-0147')
+
+    await screen.findByRole('region', { name: /Rejeitado por/ })
+    expect(screen.queryByRole('link', { name: 'Corrigir pedido' })).not.toBeInTheDocument()
+  })
+
   it('shows the requester why the request was rejected', async () => {
     vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...rejected, mine: true } })
     openAt('/pedidos/AC-2026-0147')
