@@ -5,7 +5,6 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
-import com.microsoft.playwright.options.FilePayload;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Then;
@@ -25,6 +24,7 @@ public class CorrectScreenSteps {
 
     private WebBrowser browser;
     private Page page;
+    private RequestFormScreen form;
     private String person;
 
     @Autowired
@@ -41,6 +41,7 @@ public class CorrectScreenSteps {
     public void openTheBrowser() {
         browser = WebBrowser.open(port);
         page = browser.page();
+        form = new RequestFormScreen(page);
     }
 
     @After("@UC20 and @browser")
@@ -100,6 +101,7 @@ public class CorrectScreenSteps {
     public void sendsTheCorrectedRequestAgain(String person, String reference) {
         opensFromTheInbox(person, reference);
         goToTheField("Regresso").click();
+        form.on("Regresso");
         page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName(Pattern.compile("^Data")))
                 .fill("09/11/2026");
         page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName(Pattern.compile("^Hora")))
@@ -110,11 +112,8 @@ public class CorrectScreenSteps {
                         AriaRole.BUTTON,
                         new Locator.GetByRoleOptions().setName(Pattern.compile("Certificado de presença$")))
                 .click();
-        page.locator("input[type=file]")
-                .setInputFiles(new FilePayload(
-                        "certificado_presenca.pdf", "application/pdf", SampleFiles.named("certificado_presenca.pdf")));
-        assertThat(page.getByRole(AriaRole.LIST, new Page.GetByRoleOptions().setName("Ficheiros juntos")))
-                .containsText("certificado_presenca.pdf");
+        form.on("Certificado de presença");
+        form.attach("certificado_presenca.pdf");
         button("Guardar e voltar à revisão").click();
         button("Reenviar pedido").click();
         page.waitForURL("**/caixa-de-tarefas");
