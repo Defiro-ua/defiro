@@ -59,14 +59,17 @@ class Candidates {
         return stored;
     }
 
-    /** The people who may handle the step of this request, by the rule of {@link #ruleOf}. */
-    List<UUID> of(StepSpecification step, String requesterUnit, UUID requester) {
-        List<UUID> chosen = switch (ruleOf(step)) {
+    /**
+     * The people who may handle a step of this request by its rule, which {@link #ruleOf} gives once
+     * and the task keeps.
+     */
+    List<UUID> of(AssigneeRule rule, String requesterUnit, UUID requester) {
+        List<UUID> chosen = switch (rule) {
             case AssigneeRule.ManagersOfRequesterUnit managers -> people.inGroupAndUnit(HEADS, requesterUnit);
             case AssigneeRule.Group(String groupId) -> people.inGroup(UUID.fromString(groupId));
             case AssigneeRule.Unit(String unitId) -> people.inUnit(unitId);
-            // The Designer has no step for the requester yet (UC20)
-            case AssigneeRule.Requester rule -> throw new IllegalStateException("No step is the requester's");
+            // ruleOf never gives it: a returned request waits for its requester with no task (UC18, UC20)
+            case AssigneeRule.Requester requesters -> throw new IllegalStateException("No step is the requester's");
         };
         return chosen.stream().filter(person -> !person.equals(requester)).toList();
     }

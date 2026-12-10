@@ -49,38 +49,36 @@ class CandidatesIT {
 
     @Test
     void theHeadsOfTheRequestersUnitAreItsCandidatesNotTheHeadsOfOthersNorTheRestOfTheUnit() {
-        assertThat(candidates.of(step("Chefias da unidade do requerente"), WORKS, ana.id()))
+        assertThat(candidatesOf("Chefias da unidade do requerente", ana.id()))
                 .containsExactlyInAnyOrder(rui.id(), segunda.id());
     }
 
     @Test
     void theRequesterIsNeverACandidateOfTheirOwnRequest() {
         // Rui makes a request: he is a head of his own unit, but does not decide it (CPA art. 69)
-        assertThat(candidates.of(step("Chefias da unidade do requerente"), WORKS, rui.id()))
-                .containsExactly(segunda.id());
+        assertThat(candidatesOf("Chefias da unidade do requerente", rui.id())).containsExactly(segunda.id());
     }
 
     @Test
     void theMembersOfTheGroupAreItsCandidates() {
-        assertThat(candidates.of(step("RH · Formação"), WORKS, ana.id())).containsExactly(carla.id());
+        assertThat(candidatesOf("RH · Formação", ana.id())).containsExactly(carla.id());
     }
 
     @Test
     void aStepHandledByAUnitHasTheUnitsPeopleAsCandidates() {
-        assertThat(candidates.of(step("Divisão Financeira"), WORKS, ana.id())).containsExactly(carla.id());
+        assertThat(candidatesOf("Divisão Financeira", ana.id())).containsExactly(carla.id());
     }
 
     @Test
     void someoneInactiveIsNotACandidate() {
         staff.deactivate(segunda);
 
-        assertThat(candidates.of(step("Chefias da unidade do requerente"), WORKS, ana.id()))
-                .containsExactly(rui.id());
+        assertThat(candidatesOf("Chefias da unidade do requerente", ana.id())).containsExactly(rui.id());
     }
 
     @Test
     void aStepNobodyCanHandleHasNoCandidates() {
-        assertThat(candidates.of(step("Recursos Humanos"), WORKS, ana.id())).isEmpty();
+        assertThat(candidatesOf("Recursos Humanos", ana.id())).isEmpty();
     }
 
     @Test
@@ -102,6 +100,11 @@ class CandidatesIT {
                 .containsExactly(entry("type", "group"), entry("groupId", "g-1"));
         assertThat(candidates.stored(candidates.ruleOf(step("Divisão Financeira"))))
                 .containsExactly(entry("type", "unit"), entry("unitId", "Divisão Financeira"));
+    }
+
+    // The candidates as Tasks.open chooses them: by the step's rule
+    private List<UUID> candidatesOf(String handledBy, UUID requester) {
+        return candidates.of(candidates.ruleOf(step(handledBy)), WORKS, requester);
     }
 
     private static StepSpecification step(String handledBy) {
