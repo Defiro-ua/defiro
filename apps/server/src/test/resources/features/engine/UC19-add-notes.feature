@@ -18,11 +18,11 @@ Feature: Add notes to a document
   # certificate's dates («Início do certificado», «Fim do certificado»), fixed from 22/11/2026 like
   # the others.
   Background:
-    Given the organization's Entra ID has these accounts
+    Given these people work in the organization
       | name           | unit                        | job title                     | manager      | groups                                                       |
-      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Rui Matos      | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
       | Segunda Chefia | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
+      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Carla Dias     | Divisão Financeira          | Técnica da Divisão Financeira | Rui Matos    | Todos os trabalhadores, Divisão Financeira                   |
       | Joana Pires    | Recursos Humanos            | Técnica de Recursos Humanos   | Rui Matos    | Todos os trabalhadores, Recursos Humanos, RH · Formação      |
     # The reasons of «Validação da chefia» are UC18's, from the prototype.
@@ -48,8 +48,8 @@ Feature: Add notes to a document
     And Rui Matos took the request "AC-2026-0147" from his inbox
 
   Rule: The reviewer can add a note to any field the requester filled in
-    # Every answer of «Dados do pedido» and each file. The «Requerente» section comes from Entra ID
-    # and takes no note. One note per field and reviewer: «Nota» becomes «Editar nota».
+    # Every answer of «Dados do pedido» and each file. The «Requerente» section comes from what defiro
+    # knows of the requester (UC01) and takes no note. One note per field and reviewer: «Nota» becomes «Editar nota».
 
     Scenario: A note on an answer
       When Rui Matos leaves the note "Indicou 10/11/2026; o certificado de presença diz 09/11/2026." on "Regresso"
@@ -60,7 +60,7 @@ Feature: Add notes to a document
       When Rui Matos leaves the note "Falta o certificado de presença com o carimbo da entidade formadora." on the file "fatura_hotel.pdf"
       Then his note on the file "fatura_hotel.pdf" reads "Falta o certificado de presença com o carimbo da entidade formadora."
 
-    Scenario: What comes from Entra ID takes no note
+    Scenario: What defiro knows of the requester takes no note
       When Rui Matos leaves the note "Indicou 10/11/2026; o certificado de presença diz 09/11/2026." on "Unidade orgânica"
       Then the note is refused
 

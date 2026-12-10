@@ -1,14 +1,12 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
 import java.net.URI;
+import java.security.Principal;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.core.ClaimAccessor;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,16 +29,18 @@ class NewRequestController {
     record Submission(Map<String, Object> answers) {}
 
     private final NewRequests newRequests;
+    private final OrganizationPeople people;
 
-    NewRequestController(NewRequests newRequests) {
+    NewRequestController(NewRequests newRequests, OrganizationPeople people) {
         this.newRequests = newRequests;
+        this.people = people;
     }
 
     /** 201 with the reference and the requester's profile; 404 for a workflow never published. */
     @PostMapping
-    ResponseEntity<NewRequests.Started> start(@RequestBody Start start, @AuthenticationPrincipal ClaimAccessor user) {
+    ResponseEntity<NewRequests.Started> start(@RequestBody Start start, Principal principal) {
         return newRequests
-                .start(start.workflow(), Person.of(user))
+                .start(start.workflow(), people.signedIn(principal))
                 .map(started -> ResponseEntity.created(URI.create("/api/engine/procedures/" + started.reference()))
                         .body(started))
                 .orElse(ResponseEntity.notFound().build());
@@ -49,11 +49,9 @@ class NewRequestController {
     /** 200 with the step the request went to; 404 for a request this person did not start. */
     @PostMapping("/{reference}/submission")
     ResponseEntity<NewRequests.Submitted> submit(
-            @PathVariable String reference,
-            @RequestBody Submission submission,
-            @AuthenticationPrincipal ClaimAccessor user) {
+            @PathVariable String reference, @RequestBody Submission submission, Principal principal) {
         Map<String, Object> answers = submission.answers() == null ? Map.of() : submission.answers();
-        return ResponseEntity.of(newRequests.submit(reference, answers, Person.of(user)));
+        return ResponseEntity.of(newRequests.submit(reference, answers, people.signedIn(principal)));
     }
 
     /** 422, with what is wrong with each field, by the field's id, as the requester reads it. */

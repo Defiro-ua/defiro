@@ -36,11 +36,11 @@ Feature: Start a procedure
 
   # People: as in the UC17 draft. Segunda Chefia is UC17's placeholder for a second head of Ana's unit.
   Background:
-    Given defiro knows these people
+    Given these people work in the organization
       | name           | unit                        | job title                     | manager      | groups                                                       |
-      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Rui Matos      | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
       | Segunda Chefia | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
+      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Carla Dias     | Divisão Financeira          | Técnica da Divisão Financeira | Rui Matos    | Todos os trabalhadores, Divisão Financeira                   |
     And the workflow "Ajudas de custo", with the code "AC", has the path
       | step                   | handled by                       |

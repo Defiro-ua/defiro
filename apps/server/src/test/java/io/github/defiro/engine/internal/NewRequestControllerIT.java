@@ -1,15 +1,14 @@
 package io.github.defiro.engine.internal;
 
-import static io.github.defiro.TestTokens.TRUSTED_KEY;
-import static io.github.defiro.TestTokens.bearer;
+import static io.github.defiro.TestPeople.signedInAs;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.github.defiro.TestTokens;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
@@ -19,6 +18,7 @@ import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,7 +29,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-@Import({TestcontainersConfiguration.class, TestTokens.TrustedIssuer.class})
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class NewRequestControllerIT {
@@ -40,12 +40,22 @@ class NewRequestControllerIT {
     @Autowired
     Deployment deployment;
 
-    final String ana = UUID.randomUUID().toString();
+    @Autowired
+    Staff staff;
+
+    Person ana;
+    Person carla;
+    Person sofia;
     final UUID draft = UUID.randomUUID();
 
-    NewRequestControllerIT() {
+    @BeforeEach
+    void theOrganization() {
+        staff.startWithNobody();
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        staff.reportsTo(ana, staff.join("Rui Matos", "Divisão de Obras Municipais", "Chefe de Divisão"));
         // Someone in the unit of the first review step, so a submitted request has someone to review it
-        Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        sofia = staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
     }
 
     @Test
@@ -113,18 +123,18 @@ class NewRequestControllerIT {
         deploy("Todos os trabalhadores");
         String reference = started(ana);
 
-        submit(reference, UUID.randomUUID().toString(), "{\"answers\": {\"destino\": \"Lisboa\"}}")
-                .andExpect(status().isNotFound());
+        submit(reference, carla, "{\"answers\": {\"destino\": \"Lisboa\"}}").andExpect(status().isNotFound());
     }
 
-    private ResultActions start(String person) throws Exception {
+    private ResultActions start(Person person) throws Exception {
         return mvc.perform(post("/api/engine/procedures")
-                .header(HttpHeaders.AUTHORIZATION, tokenOf(person))
+                .with(signedInAs(person.id()))
+                .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"workflow\": \"" + draft + "\"}"));
     }
 
-    private String started(String person) throws Exception {
+    private String started(Person person) throws Exception {
         String body = start(person)
                 .andExpect(status().isCreated())
                 .andReturn()
@@ -133,22 +143,12 @@ class NewRequestControllerIT {
         return JsonPath.read(body, "$.reference");
     }
 
-    private ResultActions submit(String reference, String person, String json) throws Exception {
+    private ResultActions submit(String reference, Person person, String json) throws Exception {
         return mvc.perform(post("/api/engine/procedures/{reference}/submission", reference)
-                .header(HttpHeaders.AUTHORIZATION, tokenOf(person))
+                .with(signedInAs(person.id()))
+                .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json));
-    }
-
-    // Ana Ferreira's token, as Entra ID gives it, for the person with this id
-    private static String tokenOf(String person) {
-        return bearer(
-                TRUSTED_KEY,
-                claims -> claims.subject(person)
-                        .claim("name", "Ana Ferreira")
-                        .claim("jobTitle", "Técnica Superior")
-                        .claim("department", "Divisão de Obras Municipais")
-                        .claim("manager", "Rui Matos"));
     }
 
     private void deploy(String requestedBy) {
@@ -174,6 +174,6 @@ class NewRequestControllerIT {
         deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(sofia.id(), draft, 1));
     }
 }

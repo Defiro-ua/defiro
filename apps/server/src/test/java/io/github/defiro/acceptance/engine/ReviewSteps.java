@@ -19,7 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * The review stories (UC17, UC18, UC19) through the Engine API, as the web app calls it. Each person
- * signs in through Entra ID, as in UC01, in their own browser. Each scenario gets a new instance.
+ * signs in through the identity provider, as in UC01, in their own browser. Each scenario gets a new instance.
  */
 public class ReviewSteps {
 
