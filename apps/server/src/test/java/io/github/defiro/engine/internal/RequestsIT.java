@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
@@ -43,11 +42,14 @@ class RequestsIT {
     final RequestData.Requester asAna =
             new RequestData.Requester("Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos");
 
-    final Person ana = Staff.join("ana", "Divisão de Obras Municipais", "Técnica Superior");
-    final Person carla = Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
-    final Person outra = Staff.join("outra", "Divisão Financeira", "Técnico");
-    final Person rui = Staff.join("rui", "Divisão de Obras Municipais", "Técnico");
-    final Person sofia = Staff.join("sofia", "Modernização Administrativa", "Técnico");
+    Person ana;
+    Person carla;
+    Person outra;
+    Person rui;
+    Person sofia;
+
+    @Autowired
+    Staff staff;
 
     ProcedureSeed.Submitted submitted;
     StepSpecification review;
@@ -56,6 +58,12 @@ class RequestsIT {
 
     @BeforeEach
     void anaSubmittedARequest() {
+        staff.startWithNobody();
+        ana = staff.join("ana", "Divisão de Obras Municipais", "Técnica Superior");
+        carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        outra = staff.join("outra", "Divisão Financeira", "Técnico");
+        rui = staff.join("rui", "Divisão de Obras Municipais", "Técnico");
+        sofia = staff.join("sofia", "Modernização Administrativa", "Técnico");
         StepSpecification request = step("Pedido", "submission", "Todos os trabalhadores");
         // A unit, so the test needs no group ids.
         review = step("Verificação financeira", "review", "Divisão Financeira");
@@ -63,8 +71,8 @@ class RequestsIT {
         version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", List.of(request, review), List.of()),
-                new Publication("sofia", draft, 1));
-        submitted = seed.submit(reference, draft, version, review, Staff.id(ana), asAna, Map.of("destino", "Lisboa"));
+                new Publication(sofia.id(), draft, 1));
+        submitted = seed.submit(reference, draft, version, review, ana.id(), asAna, Map.of("destino", "Lisboa"));
     }
 
     @Test
@@ -114,7 +122,7 @@ class RequestsIT {
         // As the candidates of an earlier task are (UC13)
         jdbc.sql("insert into engine.participant (procedure, person) values (:procedure, :person)")
                 .param("procedure", submitted.procedure())
-                .param("person", Staff.id(rui))
+                .param("person", rui.id())
                 .update();
 
         assertThat(requests.open(reference, rui)).isPresent();
@@ -149,7 +157,7 @@ class RequestsIT {
     @Test
     void aFileOfAnotherRequestIsNotFoundThroughThisOne() {
         ProcedureSeed.Submitted elsewhere =
-                seed.submit(reference + "-b", draft, version, review, Staff.id(ana), asAna, Map.of());
+                seed.submit(reference + "-b", draft, version, review, ana.id(), asAna, Map.of());
         UUID file = seed.attach(elsewhere, "fatura_hotel.pdf", new byte[] {1});
 
         assertThat(requests.file(reference, file, ana)).isEmpty();

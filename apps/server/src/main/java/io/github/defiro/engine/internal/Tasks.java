@@ -1,5 +1,6 @@
 package io.github.defiro.engine.internal;
 
+import io.github.defiro.plugin.AssigneeRule;
 import io.github.defiro.spec.StepSpecification;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -136,11 +137,12 @@ class Tasks {
      * submission and the resubmission too (UC13, UC20).
      */
     UUID open(UUID procedure, UUID requester, String requesterUnit, StepSpecification step) {
-        List<UUID> people = candidates.of(step, requesterUnit, requester);
+        AssigneeRule rule = candidates.ruleOf(step);
+        List<UUID> people = candidates.of(rule, requesterUnit, requester);
         if (people.isEmpty()) {
             throw new NobodyToHandleException(step.name(), step.handledBy());
         }
-        return open(procedure, step, candidates.stored(candidates.ruleOf(step)), people);
+        return open(procedure, step, candidates.stored(rule), people);
     }
 
     private UUID open(UUID procedure, StepSpecification step, Map<String, Object> rule, List<UUID> people) {

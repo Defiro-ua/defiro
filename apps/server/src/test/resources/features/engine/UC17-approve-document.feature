@@ -23,11 +23,11 @@ Feature: Approve a document
   #   needed for «every candidate sees the task» and «the first to act wins». To be replaced by a
   #   person the team defines.
   Background:
-    Given the organization's Entra ID has these accounts
+    Given these people work in the organization
       | name           | unit                        | job title                     | manager      | groups                                                       |
-      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Rui Matos      | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
       | Segunda Chefia | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
+      | Ana Ferreira   | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
       | Carla Dias     | Divisão Financeira          | Técnica da Divisão Financeira | Rui Matos    | Todos os trabalhadores, Divisão Financeira                   |
       | Joana Pires    | Recursos Humanos            | Técnica de Recursos Humanos   | Rui Matos    | Todos os trabalhadores, Recursos Humanos, RH · Formação      |
       | Sofia Almeida  | Modernização Administrativa | Gestora de workflows          | Rui Matos    | Todos os trabalhadores                                       |
@@ -121,11 +121,9 @@ Feature: Approve a document
       Then it took him 2 clicks, with no confirmation asked
 
   Rule: Approving sends the request to the next step and its group, and the reviewer returns to the inbox
-    # A step is handled by a group or a unit of Entra ID, and its members are the candidates.
-    # «Chefias da unidade do requerente» means the members of «Chefias» in the requester's unit.
-    # open question (Candeias, UC05; Daniel, UC01): the Designer keeps the group's name, UC13's
-    #                AssigneeRule.Group its id, and the token carries ids. Until they agree, a
-    #                temporary map in identity finds the id from the name.
+    # A step is handled by a group of the organization, as defiro keeps them (UC01, UC05), and its
+    # members are the candidates. «Chefias da unidade do requerente» means the members of «Chefias»
+    # in the requester's unit.
     # The candidates are chosen when the task is created (UC13), and the requester is never one of
     # them: nobody decides their own request (CPA art. 69).
     # Returning to the inbox is checked by the browser journey below.
@@ -161,7 +159,7 @@ Feature: Approve a document
       # Decision with Pedro (2026-11-29): as UC13 does when a step fails, the decision changes
       # nothing and the history keeps the attempt. The case is solved outside Defiro, with a superior.
       Given Rui Matos approved the request "AC-2026-0147"
-      And nobody in Entra ID belongs to "RH · Formação" any more
+      And nobody in the organization belongs to "RH · Formação" any more
       When Carla Dias approves it at "Verificação financeira"
       Then she is told «Não é possível passar ao passo «Validação final»: ninguém o pode tratar (RH · Formação). Comunique o caso a um superior.»
       And the request is still at "Verificação financeira"
