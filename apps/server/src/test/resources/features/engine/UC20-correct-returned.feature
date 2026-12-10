@@ -18,8 +18,6 @@
 #   - Removing a file of a version already submitted, while correcting, is not possible yet.
 #   - The prototype sends a corrected request back to the step that returned it; #32 says it starts
 #     again from the first step, which these scenarios follow.
-#
-# @wip on each scenario whose steps do not exist yet.
 @UC20
 Feature: Correct a returned document
   As a Requester,
@@ -65,14 +63,14 @@ Feature: Correct a returned document
       When Carla Dias looks at what she has to correct
       Then she has nothing to correct
 
-    @browser @wip
+    @browser
     Scenario: The inbox shows it as a request to correct
       When Ana Ferreira opens her inbox
       Then she sees «Corrigir pedido · Ajudas de custo», «Devolvido para correção», with «Preenchido incorretamente»
 
   Rule: It opens on the summary screen, with the parts to correct highlighted
 
-    @browser @wip
+    @browser
     Scenario: The request opens on its summary
       When Ana Ferreira opens "AC-2026-0147" from her inbox
       Then she sees the summary of the request, with «Regresso» marked to correct
@@ -83,7 +81,7 @@ Feature: Correct a returned document
       When Ana Ferreira opens the request "AC-2026-0147" to correct it
       Then it has the note "O regresso foi a 9 de novembro, como diz o bilhete." on "Regresso", from "Rui Matos, Chefe de Divisão"
 
-    @browser @wip
+    @browser
     Scenario: «Ir para o campo» goes to the field of the note
       When Ana Ferreira chooses «Ir para o campo» on the note on «Regresso»
       Then she is at the question «Regresso», with the note beside it
@@ -106,7 +104,7 @@ Feature: Correct a returned document
       Then the request is at version 2
       And she has nothing to correct
 
-    @browser @wip
+    @browser
     Scenario: The notice after sending it again
       When Ana Ferreira sends the corrected request "AC-2026-0147" again on her screen
       Then she sees the notice «Pedido reenviado»
