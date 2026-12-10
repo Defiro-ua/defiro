@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
@@ -15,6 +14,7 @@ import java.time.Year;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,19 +46,26 @@ class NewRequestsIT {
     @Autowired
     JdbcClient jdbc;
 
-    // Ana makes the requests; she is in no group, and her manager is Rui Matos
-    final Person ana = new Person(
-            UUID.randomUUID().toString(),
-            "Ana Ferreira",
-            "Técnica Superior",
-            "Divisão de Obras Municipais",
-            "Rui Matos",
-            List.of());
+    @Autowired
+    Staff staff;
 
-    // Carla is in the unit of the first review step, so a submitted request has someone to review it
-    final Person carla = Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+    Person ana;
+    Person carla;
+    Person sofia;
 
     final UUID draft = UUID.randomUUID();
+
+    @BeforeEach
+    void theOrganization() {
+        staff.startWithNobody();
+        // Ana makes the requests; she is in no group, and her manager is Rui Matos
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        staff.reportsTo(ana, staff.join("Rui Matos", "Divisão de Obras Municipais", "Chefe de Divisão"));
+        // Carla is in the unit of the first review step, so a submitted request has someone to review it
+        carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        // Sofia publishes the workflows
+        sofia = staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
+    }
 
     @Test
     void novoPedidoOffersTheWorkflowsThePersonMayStart() {
@@ -128,8 +135,8 @@ class NewRequestsIT {
         assertThat(started.state()).isEqualTo(Procedures.STARTED);
         assertThat(started.currentStep())
                 .isEqualTo(specification.steps().getFirst().id());
-        assertThat(started.requester()).isEqualTo(PersonIds.of(ana));
-        assertThat(participants(started.id())).containsExactly(PersonIds.of(ana));
+        assertThat(started.requester()).isEqualTo(ana.id());
+        assertThat(participants(started.id())).containsExactly(ana.id());
     }
 
     @Test
@@ -176,14 +183,6 @@ class NewRequestsIT {
     @Test
     void someoneOfTheUnitThatMakesTheRequestCanStartIt() {
         deploy("Requisição de material", "Divisão Financeira", 1);
-        Person carla = new Person(
-                UUID.randomUUID().toString(),
-                "Carla Dias",
-                "Técnica da Divisão Financeira",
-                "Divisão Financeira",
-                "Rui Matos",
-                List.of());
-
         assertThat(newRequests.start(draft, carla).orElseThrow().reference()).startsWith("RM-");
     }
 
@@ -232,8 +231,8 @@ class NewRequestsIT {
                                 select c.person from engine.task_candidate c
                                 join engine.task t on t.id = c.task join engine.procedure p on p.id = t.procedure
                                 where p.reference = :reference and t.step = p.current_step""").param("reference", reference).query(UUID.class).list())
-                .contains(Staff.id(carla))
-                .doesNotContain(PersonIds.of(ana));
+                .contains(carla.id())
+                .doesNotContain(ana.id());
     }
 
     @Test
@@ -247,7 +246,7 @@ class NewRequestsIT {
                 .singleElement()
                 .satisfies(entry -> {
                     assertThat(entry.action()).isEqualTo("submitted");
-                    assertThat(entry.actor()).isEqualTo(PersonIds.of(ana));
+                    assertThat(entry.actor()).isEqualTo(ana.id());
                     assertThat(entry.details())
                             .containsEntry("version", 1)
                             .containsEntry("name", "Ana Ferreira")
@@ -314,7 +313,7 @@ class NewRequestsIT {
                 .singleElement()
                 .satisfies(entry -> {
                     assertThat(entry.action()).isEqualTo("failed");
-                    assertThat(entry.actor()).isEqualTo(PersonIds.of(ana));
+                    assertThat(entry.actor()).isEqualTo(ana.id());
                     assertThat(entry.details())
                             .containsEntry("decision", "submitted")
                             .containsEntry("nextStep", "Verificação financeira")
@@ -366,7 +365,7 @@ class NewRequestsIT {
         List<StepSpecification> steps = List.of(request, review);
         WorkflowSpecification specification = new WorkflowSpecification(
                 WorkflowSpecification.SCHEMA_VERSION, name, steps, Flows.asTheDesigner(steps));
-        deployment.deploy(specification, new Publication("sofia", draft, revision));
+        deployment.deploy(specification, new Publication(sofia.id(), draft, revision));
         return specification;
     }
 

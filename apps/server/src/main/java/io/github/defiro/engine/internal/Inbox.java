@@ -1,6 +1,5 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -29,7 +28,7 @@ class Inbox {
 
     /** The open tasks the person was given, the oldest first. */
     List<Item> of(Person person) {
-        UUID me = PersonIds.of(person);
+        UUID me = person.id();
         return tasks.openFor(me).stream()
                 .map(task -> new Item(
                         task.id(),
