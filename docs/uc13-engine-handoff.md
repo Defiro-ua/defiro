@@ -322,15 +322,15 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 ## Still open
 
 1. **Units** (Candeias). Will the Designer offer a unit as who handles a step, or only groups? Until we know, `AssigneeRule.Unit` stays as the fallback (decision 9). #73 keeps a person's unit as text, so the rule holds the unit's name.
-2. **Files attached before submitting.** `engine.file` points at a data version, which exists only once the request is submitted. A file attached while the form is being filled in (UC13, UC15) has to be kept until the submission and linked then.
-3. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
-4. **The form of «Ajudas de custo»** (Candeias). Nothing groups fields into its eight screens yet, its expenses have no answer type, and a form cannot say that a date comes after another. NIF and IBAN have answer types now (`nif`, `iban`), which a workflow loaded from a file can use. The designer does not offer them as cards yet, since that is UC04's choice.
+2. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
+3. **The form of «Ajudas de custo»** (Candeias). Nothing groups fields into its eight screens yet, its expenses have no answer type, and a form cannot say that a date comes after another. NIF and IBAN have answer types now (`nif`, `iban`), which a workflow loaded from a file can use. The designer does not offer them as cards yet, since that is UC04's choice.
 
-**Proposed for UC13 (2026-12-02), for the team to confirm:**
+**Proposed for UC13 (2026-12-02) and UC15, for the team to confirm:**
 - **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
 - **NIF and IBAN** are answer types of their own, checked for their check digits as well as their format, as the pending alterations ask (§4, task 06). The NIF and the IBAN in the UC17 draft (234 567 418, PT50 0035 0000 1234 5678 9015 4) fail that check. UC13's feature uses 234 567 414 and PT50 0035 0000 1234 5678 9016 3, which pass it. The review stories seed their requests without UC13's checks, so their examples still work.
 - **The certificate's dates** are not flagged by UC13. UC22's final checks (`FinalChecks`, on `feature/UC22-validate-close`) work out the mismatch from the answers. The form only shows its red warning and lets the requester go on.
 - **The short privacy notice** (pending alterations §2.4) goes on UC13's form, though #30 does not list it. It is the workflow's own notice, with a link to the full one, and says what the workflow's process type says (purpose, legal basis, retention). The Designer does not keep process types yet (UC03, the catalogue of the pending alterations), so the form has no notice to show yet.
+- **Files attached before submitting** (UC15, #84) wait in `engine.pending_file`, and move to `engine.file` with the version they are submitted with, keeping their ids (see [Attaching files](#attaching-files-uc15)). `engine.file` itself does not change.
 
 ## Still to do
 
