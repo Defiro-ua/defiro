@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The files a requester attaches to the request they started, before submitting it (UC15): each
+ * The files a requester attaches to the request they started, before submitting it (UC15), or to
+ * the request that came back to them, before sending it again (UC20): each
  * in one of the files fields of its form, a PDF, JPG or PNG of up to 10 MB, as the prototype has
  * it. They go with the request when it is submitted.
  */
@@ -78,13 +79,15 @@ class Attachments {
                 .orElse(false);
     }
 
-    // The request this person started, if they did; refused once it is submitted
+    // The request this person made, if they did: while they fill it in, or correct it once it came
+    // back to them (UC20); refused while it is with the reviewers, or ended
     private Optional<Procedure> notSubmitted(String reference, Person person) {
         Optional<Procedure> found =
                 procedures.findToChange(reference).filter(p -> p.requester().equals(PersonIds.of(person)));
-        found.filter(p -> !Procedures.STARTED.equals(p.state())).ifPresent(p -> {
-            throw new AlreadySubmittedException(reference);
-        });
+        found.filter(p -> !Procedures.STARTED.equals(p.state()) && !Procedures.RETURNED.equals(p.state()))
+                .ifPresent(p -> {
+                    throw new AlreadySubmittedException(reference);
+                });
         return found;
     }
 

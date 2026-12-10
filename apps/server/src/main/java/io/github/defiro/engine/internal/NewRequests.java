@@ -179,11 +179,7 @@ class NewRequests {
         }
         StepSpecification request = Workflows.request(procedure.specification());
         Map<String, Object> kept = Answers.checked(request.fields(), answers, pendingFiles.byField(procedure.id()));
-        // The Designer only publishes a path whose request goes on to a review step
-        StepSpecification next = Workflows.destination(procedure.specification(), request.id(), SUBMITTED)
-                .filter(Review.class::isInstance)
-                .map(destination -> ((Review) destination).step())
-                .orElseThrow(() -> new IllegalStateException("The request of " + reference + " goes nowhere"));
+        StepSpecification next = firstReview(procedure);
         RequestData.Requester as = requesterOf(person);
         try {
             tasks.open(procedure.id(), requester, as.unit(), next);
@@ -198,6 +194,16 @@ class NewRequests {
         return Optional.of(new Submitted(reference, next.name(), next.handledBy()));
     }
 
+    /** The step a submitted request goes on to: the Designer only publishes a path where it is a review. */
+    static StepSpecification firstReview(Procedure procedure) {
+        StepSpecification request = Workflows.request(procedure.specification());
+        return Workflows.destination(procedure.specification(), request.id(), SUBMITTED)
+                .filter(Review.class::isInstance)
+                .map(destination -> ((Review) destination).step())
+                .orElseThrow(
+                        () -> new IllegalStateException("The request of " + procedure.reference() + " goes nowhere"));
+    }
+
     // The submission in the history: the version, who submitted it as they were then, and where it went
     private static Map<String, Object> submitted(RequestData.Requester as, StepSpecification next) {
         Map<String, Object> details = new LinkedHashMap<>();
@@ -210,8 +216,7 @@ class NewRequests {
     }
 
     // A submission that failed, as the history keeps a decision that failed (Decisions)
-    private static Map<String, Object> failed(
-            RequestData.Requester as, StepSpecification request, StepSpecification next) {
+    static Map<String, Object> failed(RequestData.Requester as, StepSpecification request, StepSpecification next) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("name", as.name());
         details.put("jobTitle", as.jobTitle());
