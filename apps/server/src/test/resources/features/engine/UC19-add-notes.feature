@@ -42,8 +42,8 @@ Feature: Add notes to a document
       | Início do certificado | 08/11/2026                      |
       | Fim do certificado    | 09/11/2026                      |
       | Transporte            | Transportes públicos            |
-      | NIF                   | 234 567 418                     |
-      | IBAN                  | PT50 0035 0000 1234 5678 9015 4 |
+      | NIF                   | 234 567 414                     |
+      | IBAN                  | PT50 0035 0000 1234 5678 9016 3 |
     And with the files "bilhete_comboio.pdf" and "fatura_hotel.pdf"
     And Rui Matos took the request "AC-2026-0147" from his inbox
 
