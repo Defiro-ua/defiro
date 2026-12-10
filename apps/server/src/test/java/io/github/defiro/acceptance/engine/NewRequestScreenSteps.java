@@ -14,6 +14,8 @@ import io.github.defiro.acceptance.WebBrowser;
 import io.github.defiro.spec.FieldSpecification;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.assertj.core.api.Assertions;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,7 +59,7 @@ public class NewRequestScreenSteps {
     @When("{person} types the NIF {string} and the IBAN {string}")
     public void typesTheNifAndTheIban(String person, String nif, String iban) {
         startsOnTheScreen(person, "Ajudas de custo");
-        form.answerUpTo("NIF", NewRequestSteps.example());
+        form.answerUpTo("NIF", answers());
         form.answer(field("NIF"), nif);
         this.nif = form.textbox().inputValue();
         form.next();
@@ -80,7 +82,7 @@ public class NewRequestScreenSteps {
     public void startsARequestOnAndSubmitsIt(String person, String workflow, String day) {
         clock.setDay(LocalDate.parse(day, DAY));
         startsOnTheScreen(person, workflow);
-        form.answerAll(NewRequestSteps.example());
+        form.answerAll(answers());
         page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Submeter pedido"))
                 .click();
         page.waitForURL("**/caixa-de-tarefas");
@@ -95,14 +97,16 @@ public class NewRequestScreenSteps {
         assertThat(notice).containsText(text);
     }
 
-    // As the requester does: «Novo pedido», then «Iniciar pedido» on the workflow
     private void startsOnTheScreen(String person, String workflow) {
         browser.signIn(person);
-        page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Novo pedido"))
-                .click();
-        page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Iniciar pedido de " + workflow))
-                .click();
-        page.waitForURL("**/novo-pedido/*");
+        form.start(workflow);
+    }
+
+    /** The example's answers, and on the screen the certificate it needs (UC15). */
+    static Map<String, String> answers() {
+        Map<String, String> answers = new HashMap<>(NewRequestSteps.example());
+        answers.put("Certificado de presença", "certificado_presenca.pdf");
+        return answers;
     }
 
     private static FieldSpecification field(String label) {
