@@ -1,12 +1,10 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
+import java.security.Principal;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.core.ClaimAccessor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,26 +19,24 @@ import org.springframework.web.bind.annotation.RestController;
 class NoteController {
 
     private final NoteEditor editor;
+    private final OrganizationPeople people;
 
-    NoteController(NoteEditor editor) {
+    NoteController(NoteEditor editor, OrganizationPeople people) {
         this.editor = editor;
+        this.people = people;
     }
 
     record Text(String text) {}
 
     @PutMapping
     ResponseEntity<Notes.Note> put(
-            @PathVariable UUID task,
-            @PathVariable String field,
-            @RequestBody Text body,
-            @AuthenticationPrincipal ClaimAccessor user) {
-        return ResponseEntity.of(editor.put(task, field, body.text(), Person.of(user)));
+            @PathVariable UUID task, @PathVariable String field, @RequestBody Text body, Principal principal) {
+        return ResponseEntity.of(editor.put(task, field, body.text(), people.signedIn(principal)));
     }
 
     @DeleteMapping
-    ResponseEntity<Void> delete(
-            @PathVariable UUID task, @PathVariable String field, @AuthenticationPrincipal ClaimAccessor user) {
-        return editor.delete(task, field, Person.of(user))
+    ResponseEntity<Void> delete(@PathVariable UUID task, @PathVariable String field, Principal principal) {
+        return editor.delete(task, field, people.signedIn(principal))
                 ? ResponseEntity.noContent().build()
                 : ResponseEntity.notFound().build();
     }

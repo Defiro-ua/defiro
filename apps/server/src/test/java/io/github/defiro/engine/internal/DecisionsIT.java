@@ -3,16 +3,14 @@ package io.github.defiro.engine.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.github.defiro.FakeEntraId;
-import io.github.defiro.FakeEntraId.Account;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,20 +46,29 @@ class DecisionsIT {
     @Autowired
     JdbcClient jdbc;
 
+    @Autowired
+    Staff staff;
+
+    @Autowired
+    OrganizationPeople people;
+
     static final RequestData.Requester ANA =
             new RequestData.Requester("Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos");
 
-    // The candidates are chosen when a task is created, from the people defiro knows (Members)
+    // The candidates are chosen when a task is created, from the people defiro knows (UC01)
     static final List<String> REVIEWERS = List.of("carla", "outra", "rui", "segunda", "primeira", "segundo");
+
+    final Map<String, Person> organization = new HashMap<>();
+    Person publisher;
 
     @BeforeEach
     void organization() {
-        List<Account> people = new ArrayList<>();
-        REVIEWERS.forEach(name -> people.add(new Account(name, UNIT, "Técnica da Divisão Financeira", null, null)));
-        people.add(new Account("Rui Matos", UNIT, "Chefe de Divisão", null, null));
+        staff.startWithNobody();
+        REVIEWERS.forEach(name -> organization.put(name, staff.join(name, UNIT, "Técnica da Divisão Financeira")));
+        organization.put("Rui Matos", staff.join("Rui Matos", UNIT, "Chefe de Divisão"));
         // The requester, in another unit: never a candidate
-        people.add(new Account("Ana Ferreira", ANA.unit(), ANA.jobTitle(), null, null));
-        FakeEntraId.instance().directory(people);
+        organization.put("Ana Ferreira", staff.join("Ana Ferreira", ANA.unit(), ANA.jobTitle()));
+        publisher = staff.join("Sofia Almeida", null, null);
     }
 
     final String reference = "IT-" + UUID.randomUUID().toString().substring(0, 8);
@@ -140,7 +147,7 @@ class DecisionsIT {
         StepSpecification second = step("Verificação financeira", "final-validation");
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação da chefia", "review"), second);
-        Person rui = FakeEntraId.instance().account("Rui Matos").person();
+        Person rui = person("Rui Matos");
         UUID next = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
         Person carla = person("carla");
         decisions.take(next, carla);
@@ -155,8 +162,7 @@ class DecisionsIT {
         assertThatThrownBy(() -> decisions.release(next, carla)).hasMessage(wait);
         assertThatThrownBy(() -> noteEditor.delete(next, "regresso", carla)).hasMessage(wait);
         // Only the candidates of the withdrawn task learn who is changing the step before
-        assertThatThrownBy(() -> decisions.release(
-                        next, FakeEntraId.instance().account("Ana Ferreira").person()))
+        assertThatThrownBy(() -> decisions.release(next, person("Ana Ferreira")))
                 .isInstanceOf(NotAllowedException.class);
     }
 
@@ -165,7 +171,7 @@ class DecisionsIT {
         StepSpecification second = step("Verificação financeira", "final-validation");
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação da chefia", "review"), second);
-        Person rui = FakeEntraId.instance().account("Rui Matos").person();
+        Person rui = person("Rui Matos");
         UUID next = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
         // Carla had found the task just before the undo withdrew it
         decisions.undo(submitted.task(), rui);
@@ -295,11 +301,14 @@ class DecisionsIT {
 
     @Test
     void whoHasNoJobTitleIsNamedWithoutOne() {
-        // Entra ID gives a job title only when the organization filled it in
-        FakeEntraId.instance().save(new Account("carla", UNIT, null, null, null));
+        // The organization does not always fill in someone's job title
+        jdbc.sql("update identity.app_user set job_title = null where id = :id")
+                .param("id", person("carla").id())
+                .update();
+        Person carla = people.find(person("carla").id()).orElseThrow();
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
-        decisions.take(submitted.task(), person("carla"));
+        decisions.take(submitted.task(), carla);
 
         assertThatThrownBy(() -> decisions.take(submitted.task(), person("outra")))
                 .isInstanceOf(TakenByOtherException.class)
@@ -337,15 +346,9 @@ class DecisionsIT {
         int version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(publisher.id(), draft, 1));
         return seed.submit(
-                reference,
-                draft,
-                version,
-                reviews[0],
-                UUID.fromString(FakeEntraId.idOf("Ana Ferreira")),
-                ANA,
-                Map.of());
+                reference, draft, version, reviews[0], person("Ana Ferreira").id(), ANA, Map.of());
     }
 
     // A step handled by a unit nobody of the directory is in
@@ -373,7 +376,7 @@ class DecisionsIT {
                 List.of());
     }
 
-    private static Person person(String name) {
-        return FakeEntraId.instance().account(name).person();
+    private Person person(String name) {
+        return organization.get(name);
     }
 }

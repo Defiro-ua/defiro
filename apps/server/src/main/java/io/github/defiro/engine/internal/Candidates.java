@@ -1,14 +1,10 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Directory;
-import io.github.defiro.identity.Members;
-import io.github.defiro.identity.Person;
 import io.github.defiro.plugin.AssigneeRule;
 import io.github.defiro.spec.StepSpecification;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -16,11 +12,12 @@ import org.springframework.stereotype.Component;
  * Who may handle a step: the members of the group or the unit that handles it, as the Designer set
  * it. They are chosen when the task is created (UC13's engine.task_candidate), so later changes in
  * the organization do not move it, and the first of them to act decides it. The requester is never
- * one of them: nobody decides their own request (CPA art. 69).
+ * one of them: nobody decides their own request (CPA art. 69). Nor is anyone defiro has made
+ * inactive.
  *
  * <p>«Chefias da unidade do requerente» is not a group: it is the members of «Chefias» in the
- * requester's unit. Any other name is a group when the directory knows it (UC05, see
- * {@link Directory}), and otherwise a unit, which the token names in {@code department}.
+ * requester's unit. Any other name is a group when the organization has one by that name, and
+ * otherwise a unit, the {@code department} of the people who work in it.
  */
 @Component
 class Candidates {
@@ -28,12 +25,10 @@ class Candidates {
     static final String HEADS_OF_THE_REQUESTERS_UNIT = "Chefias da unidade do requerente";
     static final String HEADS = "Chefias";
 
-    private final Directory directory;
-    private final Members members;
+    private final OrganizationPeople people;
 
-    Candidates(Directory directory, Members members) {
-        this.directory = directory;
-        this.members = members;
+    Candidates(OrganizationPeople people) {
+        this.people = people;
     }
 
     /** The rule the candidates of the step are chosen by, as the plugin contract has it. */
@@ -41,9 +36,8 @@ class Candidates {
         if (HEADS_OF_THE_REQUESTERS_UNIT.equals(step.handledBy())) {
             return new AssigneeRule.ManagersOfRequesterUnit();
         }
-        return directory
-                .groupId(step.handledBy())
-                .<AssigneeRule>map(AssigneeRule.Group::new)
+        return people.groupId(step.handledBy())
+                .<AssigneeRule>map(id -> new AssigneeRule.Group(id.toString()))
                 .orElseGet(() -> new AssigneeRule.Unit(step.handledBy()));
     }
 
@@ -65,29 +59,15 @@ class Candidates {
         return stored;
     }
 
-    /** The people who may handle the step of this request, never its requester. */
+    /** The people who may handle the step of this request, by the rule of {@link #ruleOf}. */
     List<UUID> of(StepSpecification step, String requesterUnit, UUID requester) {
-        return members.all().stream()
-                .filter(person -> canHandle(step.handledBy(), requesterUnit, person))
-                .map(PersonIds::of)
-                .filter(person -> !person.equals(requester))
-                .distinct()
-                .toList();
-    }
-
-    boolean canHandle(String handledBy, String requesterUnit, Person person) {
-        if (HEADS_OF_THE_REQUESTERS_UNIT.equals(handledBy)) {
-            return inGroup(HEADS, person)
-                    && person.unit() != null
-                    && person.unit().equals(requesterUnit);
-        }
-        return directory
-                .groupId(handledBy)
-                .map(id -> person.groups().contains(id))
-                .orElseGet(() -> Objects.equals(handledBy, person.unit()));
-    }
-
-    private boolean inGroup(String name, Person person) {
-        return directory.groupId(name).map(person.groups()::contains).orElse(false);
+        List<UUID> chosen = switch (ruleOf(step)) {
+            case AssigneeRule.ManagersOfRequesterUnit managers -> people.inGroupAndUnit(HEADS, requesterUnit);
+            case AssigneeRule.Group(String groupId) -> people.inGroup(UUID.fromString(groupId));
+            case AssigneeRule.Unit(String unitId) -> people.inUnit(unitId);
+            // The Designer has no step for the requester yet (UC20)
+            case AssigneeRule.Requester rule -> throw new IllegalStateException("No step is the requester's");
+        };
+        return chosen.stream().filter(person -> !person.equals(requester)).toList();
     }
 }

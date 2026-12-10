@@ -1,9 +1,7 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
+import java.security.Principal;
 import java.util.List;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.core.ClaimAccessor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -12,13 +10,15 @@ import org.springframework.web.bind.annotation.RestController;
 class InboxController {
 
     private final Inbox inbox;
+    private final OrganizationPeople people;
 
-    InboxController(Inbox inbox) {
+    InboxController(Inbox inbox, OrganizationPeople people) {
         this.inbox = inbox;
+        this.people = people;
     }
 
     @GetMapping("/api/engine/inbox")
-    List<Inbox.Item> inbox(@AuthenticationPrincipal ClaimAccessor user) {
-        return inbox.of(Person.of(user));
+    List<Inbox.Item> inbox(Principal principal) {
+        return inbox.of(people.signedIn(principal));
     }
 }
