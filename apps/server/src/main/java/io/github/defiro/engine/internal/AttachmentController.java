@@ -1,15 +1,13 @@
 package io.github.defiro.engine.internal;
 
 import io.github.defiro.engine.internal.PendingFiles.PendingFile;
-import io.github.defiro.identity.Person;
 import java.io.IOException;
+import java.security.Principal;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.core.ClaimAccessor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,9 +24,11 @@ import org.springframework.web.multipart.MultipartFile;
 class AttachmentController {
 
     private final Attachments attachments;
+    private final OrganizationPeople people;
 
-    AttachmentController(Attachments attachments) {
+    AttachmentController(Attachments attachments, OrganizationPeople people) {
         this.attachments = attachments;
+        this.people = people;
     }
 
     /**
@@ -40,19 +40,18 @@ class AttachmentController {
             @PathVariable String reference,
             @RequestParam String field,
             @RequestParam MultipartFile file,
-            @AuthenticationPrincipal ClaimAccessor user)
+            Principal principal)
             throws IOException {
         return attachments
-                .attach(reference, field, file.getOriginalFilename(), file.getBytes(), Person.of(user))
+                .attach(reference, field, file.getOriginalFilename(), file.getBytes(), people.signedIn(principal))
                 .map(attached -> ResponseEntity.status(HttpStatus.CREATED).body(attached))
                 .orElse(ResponseEntity.notFound().build());
     }
 
     /** 204 once removed; 404 for a request this person did not start, or a file it does not have. */
     @DeleteMapping("/{id}")
-    ResponseEntity<Void> remove(
-            @PathVariable String reference, @PathVariable UUID id, @AuthenticationPrincipal ClaimAccessor user) {
-        return attachments.remove(reference, id, Person.of(user))
+    ResponseEntity<Void> remove(@PathVariable String reference, @PathVariable UUID id, Principal principal) {
+        return attachments.remove(reference, id, people.signedIn(principal))
                 ? ResponseEntity.noContent().build()
                 : ResponseEntity.notFound().build();
     }

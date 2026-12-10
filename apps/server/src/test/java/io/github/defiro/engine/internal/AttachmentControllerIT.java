@@ -1,12 +1,12 @@
 package io.github.defiro.engine.internal;
 
-import static io.github.defiro.TestTokens.TRUSTED_KEY;
-import static io.github.defiro.TestTokens.bearer;
+import static io.github.defiro.TestPeople.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.github.defiro.TestTokens;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
@@ -31,14 +30,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-@Import({TestcontainersConfiguration.class, TestTokens.TrustedIssuer.class})
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class AttachmentControllerIT {
@@ -52,20 +50,26 @@ class AttachmentControllerIT {
     @Autowired
     JdbcClient jdbc;
 
-    final String ana = UUID.randomUUID().toString();
+    @Autowired
+    Staff staff;
+
+    Person ana;
+    Person carla;
+    Person sofia;
     final UUID draft = UUID.randomUUID();
     String reference;
 
-    AttachmentControllerIT() {
-        // Someone in the unit of the first review step, so a submitted request has someone to review it
-        Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
-    }
-
     @BeforeEach
     void anaStartedARequest() throws Exception {
+        staff.startWithNobody();
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        // Someone in the unit of the first review step, so a submitted request has someone to review it
+        carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        sofia = staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
         deploy();
         String body = mvc.perform(post("/api/engine/procedures")
-                        .header(HttpHeaders.AUTHORIZATION, tokenOf(ana))
+                        .with(signedInAs(ana.id()))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"workflow\": \"" + draft + "\"}"))
                 .andExpect(status().isCreated())
@@ -110,23 +114,26 @@ class AttachmentControllerIT {
         String id = attached(ana, "outros", "bilhete_comboio.pdf");
 
         mvc.perform(delete("/api/engine/procedures/{reference}/files/{id}", reference, id)
-                        .header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
+                        .with(signedInAs(ana.id()))
+                        .with(csrf()))
                 .andExpect(status().isNoContent());
 
         form().andExpect(jsonPath("$.files", hasSize(0)));
         mvc.perform(delete("/api/engine/procedures/{reference}/files/{id}", reference, id)
-                        .header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
+                        .with(signedInAs(ana.id()))
+                        .with(csrf()))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void nobodyElseAttachesOrRemovesFilesOfTheRequest() throws Exception {
         String id = attached(ana, "outros", "bilhete_comboio.pdf");
-        String someoneElse = UUID.randomUUID().toString();
 
-        attach(someoneElse, "outros", "outro.pdf", AttachmentsTest.PDF).andExpect(status().isNotFound());
+        // Carla did not start it
+        attach(carla, "outros", "outro.pdf", AttachmentsTest.PDF).andExpect(status().isNotFound());
         mvc.perform(delete("/api/engine/procedures/{reference}/files/{id}", reference, id)
-                        .header(HttpHeaders.AUTHORIZATION, tokenOf(someoneElse)))
+                        .with(signedInAs(carla.id()))
+                        .with(csrf()))
                 .andExpect(status().isNotFound());
         form().andExpect(jsonPath("$.files", hasSize(1)));
     }
@@ -140,7 +147,8 @@ class AttachmentControllerIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("O pedido " + reference + " já foi submetido."));
         mvc.perform(delete("/api/engine/procedures/{reference}/files/{id}", reference, id)
-                        .header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
+                        .with(signedInAs(ana.id()))
+                        .with(csrf()))
                 .andExpect(status().isConflict());
     }
 
@@ -151,8 +159,7 @@ class AttachmentControllerIT {
 
         submit().andExpect(status().isOk());
 
-        mvc.perform(get("/api/engine/procedures/{reference}", reference)
-                        .header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
+        mvc.perform(get("/api/engine/procedures/{reference}", reference).with(signedInAs(ana.id())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.files[*].filename")
                         .value(containsInAnyOrder("certificado_presenca.pdf", "bilhete_comboio.pdf")))
@@ -177,19 +184,21 @@ class AttachmentControllerIT {
 
     private ResultActions submit() throws Exception {
         return mvc.perform(post("/api/engine/procedures/{reference}/submission", reference)
-                .header(HttpHeaders.AUTHORIZATION, tokenOf(ana))
+                .with(signedInAs(ana.id()))
+                .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"answers\": {\"destino\": \"Lisboa\"}}"));
     }
 
-    private ResultActions attach(String person, String field, String filename, byte[] content) throws Exception {
+    private ResultActions attach(Person person, String field, String filename, byte[] content) throws Exception {
         return mvc.perform(multipart("/api/engine/procedures/{reference}/files", reference)
                 .file(new MockMultipartFile("file", filename, "application/octet-stream", content))
                 .param("field", field)
-                .header(HttpHeaders.AUTHORIZATION, tokenOf(person)));
+                .with(signedInAs(person.id()))
+                .with(csrf()));
     }
 
-    private String attached(String person, String field, String filename) throws Exception {
+    private String attached(Person person, String field, String filename) throws Exception {
         String body = attach(person, field, filename, AttachmentsTest.PDF)
                 .andExpect(status().isCreated())
                 .andReturn()
@@ -200,19 +209,8 @@ class AttachmentControllerIT {
 
     private ResultActions form() throws Exception {
         return mvc.perform(get("/api/engine/procedures/{reference}/form", reference)
-                        .header(HttpHeaders.AUTHORIZATION, tokenOf(ana)))
+                        .with(signedInAs(ana.id())))
                 .andExpect(status().isOk());
-    }
-
-    // A token as Entra ID gives it, for the person with this id
-    private static String tokenOf(String person) {
-        return bearer(
-                TRUSTED_KEY,
-                claims -> claims.subject(person)
-                        .claim("name", "Ana Ferreira")
-                        .claim("jobTitle", "Técnica Superior")
-                        .claim("department", "Divisão de Obras Municipais")
-                        .claim("manager", "Rui Matos"));
     }
 
     // «Ajudas de custo» with a certificate and other documents, as the prototype asks for them
@@ -242,6 +240,6 @@ class AttachmentControllerIT {
         deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(sofia.id(), draft, 1));
     }
 }
