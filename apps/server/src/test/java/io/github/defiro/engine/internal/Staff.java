@@ -1,29 +1,44 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.FakeEntraId;
-import io.github.defiro.FakeEntraId.Account;
-import io.github.defiro.identity.Person;
-import java.util.List;
+import io.github.defiro.TestPeople;
 import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
 
 /**
- * TEST ONLY. The people of the Engine's tests: accounts of the fake Entra ID, which the tests'
- * {@link io.github.defiro.identity.Members} gives the Engine, so they are candidates of the tasks
- * created after they join. Their ids are uuids, as UC13's tables keep people.
+ * TEST ONLY. The people of the Engine's tests, in the {@code identity} schema as UC01 keeps them, so
+ * they are the candidates of the tasks created after they join.
  */
-final class Staff {
+@Component
+class Staff {
 
-    private Staff() {}
+    private final TestPeople people;
 
-    /** Someone joins the organization, in a unit and groups (by name), and signs in as this person. */
-    static Person join(String name, String unit, String jobTitle, String... groups) {
-        Account account = new Account(name, unit, jobTitle, null, null, List.of(groups));
-        FakeEntraId.instance().save(account);
-        return account.person();
+    Staff(JdbcClient jdbc) {
+        this.people = new TestPeople(jdbc);
     }
 
-    /** The person's id in defiro. */
-    static UUID id(Person person) {
-        return PersonIds.of(person);
+    /** Nobody works in the organization: each test starts so. */
+    void startWithNobody() {
+        people.clear();
+    }
+
+    /** Someone joins the organization, in a unit and groups (by name). */
+    Person join(String name, String unit, String jobTitle, String... groups) {
+        UUID person = people.register(name, null, unit, jobTitle, null);
+        for (String group : groups) {
+            people.join(person, people.group(group));
+        }
+        return new Person(person, name, jobTitle);
+    }
+
+    /** The person leaves the group with this name. */
+    void leave(Person person, String group) {
+        people.leave(person.id(), people.group(group));
+    }
+
+    /** defiro makes the person inactive: they can no longer sign in. */
+    void deactivate(Person person) {
+        people.deactivate(person.id());
     }
 }

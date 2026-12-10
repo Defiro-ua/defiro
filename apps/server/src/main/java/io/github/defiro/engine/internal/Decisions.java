@@ -6,7 +6,6 @@ import io.github.defiro.engine.internal.Workflows.Destination;
 import io.github.defiro.engine.internal.Workflows.End;
 import io.github.defiro.engine.internal.Workflows.Requester;
 import io.github.defiro.engine.internal.Workflows.Review;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.LinkedHashMap;
@@ -80,7 +79,7 @@ class Decisions {
             if (!task.isOpen()) {
                 throw alreadyDecided(task, person);
             }
-            UUID me = PersonIds.of(person);
+            UUID me = person.id();
             if (tasks.take(task.id(), me)) {
                 auditLog.append(me, AuditLog.REVIEWER, procedure.id(), TAKEN, task.id(), at(step, person));
             } else if (!me.equals(tasks.find(task.id()).map(Task::takenBy).orElse(null))) {
@@ -94,7 +93,7 @@ class Decisions {
     @Transactional
     Optional<Taken> release(UUID id, Person person) {
         return tasks.find(id).map(task -> {
-            UUID me = PersonIds.of(person);
+            UUID me = person.id();
             if (!tasks.release(task.id(), me)) {
                 throw waits.before(task, me)
                         .<RuntimeException>map(WaitException::new)
@@ -162,8 +161,7 @@ class Decisions {
                 details.put(NEXT_STEP, next.name());
                 details.put(HANDLED_BY, next.handledBy());
             }
-            auditLog.append(
-                    PersonIds.of(person), AuditLog.REVIEWER, procedure.id(), outcome.code(), task.id(), details);
+            auditLog.append(person.id(), AuditLog.REVIEWER, procedure.id(), outcome.code(), task.id(), details);
             return next == null
                     ? new Decided(task.id(), procedure.reference(), null, null, null)
                     : new Decided(task.id(), procedure.reference(), next.name(), next.handledBy(), nextTask);
@@ -189,7 +187,7 @@ class Decisions {
             details.put(DECISION, outcome.code());
             details.put(NEXT_STEP, nobody.step());
             details.put(HANDLED_BY, nobody.handledBy());
-            failures.record(PersonIds.of(person), AuditLog.REVIEWER, procedure.id(), task, details);
+            failures.record(person.id(), AuditLog.REVIEWER, procedure.id(), task, details);
             throw nobody;
         }
     }
@@ -249,7 +247,7 @@ class Decisions {
 
     // Only who took the open task decides it; once decided, whoever comes late is told who did
     private void mustHave(Task task, Outcome outcome, Person person) {
-        UUID me = PersonIds.of(person);
+        UUID me = person.id();
         if (task.isOpen() && !me.equals(task.takenBy())) {
             throw new NotAllowedException();
         }
@@ -276,7 +274,7 @@ class Decisions {
 
     private Undone undo(Task task, Person person) {
         String decision = task.outcome();
-        UUID me = PersonIds.of(person);
+        UUID me = person.id();
         AuditLog.Entry decided = Optional.ofNullable(decision)
                 .flatMap(taken -> auditLog.last(taken, task.id()))
                 .filter(entry -> me.equals(entry.actor()))
@@ -324,7 +322,7 @@ class Decisions {
 
     // Only the people the task was given to, when it was created
     private StepSpecification mustBeCandidate(Task task, WorkflowSpecification specification, Person person) {
-        if (!tasks.isCandidate(task.id(), PersonIds.of(person))) {
+        if (!tasks.isCandidate(task.id(), person.id())) {
             throw new NotAllowedException();
         }
         return Workflows.step(specification, task.step());
@@ -340,7 +338,7 @@ class Decisions {
         // Read again: the task may have been open when this request started. An undone decision is no
         // longer the task's.
         Task now = tasks.find(task.id()).orElse(task);
-        Optional<String> changing = waits.before(now, PersonIds.of(person));
+        Optional<String> changing = waits.before(now, person.id());
         if (changing.isPresent()) {
             return new WaitException(changing.get());
         }
