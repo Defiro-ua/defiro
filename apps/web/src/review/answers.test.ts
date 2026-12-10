@@ -8,7 +8,7 @@ describe('an answer as the screen shows it', () => {
   })
 
   it('shows any other answer as it is', () => {
-    expect(shown('short-text', 'PT50 0035 0000 1234 5678 9015 4')).toBe('PT50 0035 0000 1234 5678 9015 4')
+    expect(shown('short-text', 'PT50 0035 0000 1234 5678 9016 3')).toBe('PT50 0035 0000 1234 5678 9016 3')
     expect(shown('number', 3)).toBe('3')
     expect(shown('short-text', '2026-11-08')).toBe('2026-11-08')
   })

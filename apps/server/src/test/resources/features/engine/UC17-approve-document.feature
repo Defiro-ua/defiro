@@ -51,8 +51,8 @@ Feature: Approve a document
       | Início do certificado | 08/11/2026                      |
       | Fim do certificado    | 09/11/2026                      |
       | Transporte            | Transportes públicos            |
-      | NIF                   | 234 567 418                     |
-      | IBAN                  | PT50 0035 0000 1234 5678 9015 4 |
+      | NIF                   | 234 567 414                     |
+      | IBAN                  | PT50 0035 0000 1234 5678 9016 3 |
     And with the files "bilhete_comboio.pdf" and "fatura_hotel.pdf"
 
   Rule: A request opens from the inbox in one click, and shows the data, the files, the path with the current step and the history
@@ -65,7 +65,7 @@ Feature: Approve a document
 
     Scenario: The request shows its data and files
       When Rui Matos opens the request "AC-2026-0147"
-      Then he sees the answer "Lisboa" for "Destino" and "PT50 0035 0000 1234 5678 9015 4" for "IBAN"
+      Then he sees the answer "Lisboa" for "Destino" and "PT50 0035 0000 1234 5678 9016 3" for "IBAN"
       And he sees the files "bilhete_comboio.pdf" and "fatura_hotel.pdf"
 
     Scenario: The request shows the path with the current step
