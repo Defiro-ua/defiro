@@ -1,5 +1,6 @@
 package io.github.defiro.engine.internal;
 
+import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -39,10 +40,12 @@ class Procedures {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
+    private final ProtectedFields protectedFields;
 
-    Procedures(JdbcClient jdbc, JsonMapper json) {
+    Procedures(JdbcClient jdbc, JsonMapper json, ProtectedFields protectedFields) {
         this.jdbc = jdbc;
         this.json = json;
+        this.protectedFields = protectedFields;
     }
 
     /**
@@ -87,15 +90,17 @@ class Procedures {
 
     /**
      * The procedure's request was submitted, as this version of its data: its answers, and the
-     * requester as they were then.
+     * requester as they were then. Its protected answers, the NIF and the IBAN, are stored encrypted, as
+     * the procedure's own copy of the specification says which they are.
      */
     void addVersion(UUID procedure, int version, RequestData.Requester requester, Map<String, Object> answers) {
+        Map<String, Object> stored = protectedFields.sealed(procedure, formOf(procedure), answers);
         jdbc.sql("""
                         insert into engine.request_data (procedure, version, answers, requester)
                         values (:procedure, :version, cast(:answers as jsonb), cast(:requester as jsonb))""")
                 .param("procedure", procedure)
                 .param("version", version)
-                .param("answers", json.writeValueAsString(answers))
+                .param("answers", json.writeValueAsString(stored))
                 .param("requester", json.writeValueAsString(requester))
                 .update();
     }
@@ -234,7 +239,17 @@ class Procedures {
                 .query((row, n) -> new RequestData(
                         row.getInt("version"),
                         json.readValue(row.getString("requester"), RequestData.Requester.class),
-                        json.readValue(row.getString("answers"), ANSWERS)))
+                        protectedFields.opened(procedure, json.readValue(row.getString("answers"), ANSWERS))))
                 .list();
+    }
+
+    // The questions of the procedure's request, on its own copy of the specification
+    private List<FieldSpecification> formOf(UUID procedure) {
+        String specification = jdbc.sql("select specification from engine.procedure where id = :id")
+                .param("id", procedure)
+                .query(String.class)
+                .single();
+        return Workflows.request(json.readValue(specification, WorkflowSpecification.class))
+                .fields();
     }
 }
