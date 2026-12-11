@@ -148,7 +148,8 @@ record WorkflowDraft(String name, List<Step> steps) {
     private List<Problem> problemsOfStep(int k, Set<PluginRef> catalogue, Groups groups) {
         Step step = steps.get(k);
         String field = "steps[" + k + "]";
-        String where = "Passo " + (k + 1) + (isBlank(step.name()) ? "" : " («" + step.name() + "»)") + ": ";
+        String stepName = "Passo " + (k + 1) + (isBlank(step.name()) ? "" : " («" + step.name() + "»)");
+        String where = stepName + ": ";
         List<Problem> problems = new ArrayList<>();
         if (!catalogue.contains(step.plugin())) {
             problems.add(new Problem(
@@ -168,8 +169,8 @@ record WorkflowDraft(String name, List<Step> steps) {
         if (!is(step, SUBMISSION)) {
             problems.addAll(problemsOfDecision(step, field, where));
         }
-        if (k > 0 && !step.fields().isEmpty()) {
-            problems.add(new Problem(field + ".fields", where + "só o pedido tem perguntas."));
+        if (k > 0) {
+            problems.addAll(problemsOfQuestions(step.fields(), field, stepName));
         }
         return problems;
     }
@@ -194,8 +195,8 @@ record WorkflowDraft(String name, List<Step> steps) {
     }
 
     /**
-     * The request form asks at least one question (UC04, criterion 7), and each question has a
-     * label, an answer type that exists and, for a single choice, at least two options.
+     * The request form asks at least one question (UC04, criterion 7). A review step can ask its
+     * reviewer questions too, or none (#92).
      */
     private static List<Problem> problemsOfForm(List<FieldSpecification> fields) {
         String form = "Formulário do pedido";
@@ -206,10 +207,21 @@ record WorkflowDraft(String name, List<Step> steps) {
                             form
                                     + ": ainda não tem perguntas para quem faz o pedido… crie pelo menos uma pergunta, por exemplo «Material pedido»"));
         }
+        return problemsOfQuestions(fields, "steps[0]", form);
+    }
+
+    /**
+     * Each question of a step has a label, an answer type that exists and, for a single choice, at
+     * least two options.
+     *
+     * @param step the step's field, such as steps[2]
+     * @param form how the messages name the step's form, such as «Passo 3 («Verificação financeira»)»
+     */
+    private static List<Problem> problemsOfQuestions(List<FieldSpecification> fields, String step, String form) {
         List<Problem> problems = new ArrayList<>();
         for (int j = 0; j < fields.size(); j++) {
             FieldSpecification question = fields.get(j);
-            String at = "steps[0].fields[" + j + "]";
+            String at = step + ".fields[" + j + "]";
             String where = form + ", campo " + (j + 1)
                     + (isBlank(question.label()) ? "" : " («" + question.label() + "»)") + ": ";
             if (isBlank(question.label())) {

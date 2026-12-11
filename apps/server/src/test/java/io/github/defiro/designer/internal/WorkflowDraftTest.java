@@ -286,13 +286,57 @@ class WorkflowDraftTest {
                 .isEmpty();
     }
 
+    static final FieldSpecification AMOUNT =
+            new FieldSpecification("amount", "Valor a reembolsar", "number", true, List.of());
+
     @Test
-    void onlyTheRequestAsksQuestions() {
-        Step review = complete("Validação da chefia").withFields(List.of(MATERIAL));
+    void aReviewStepCanAskItsReviewer() {
+        Step review = complete("Verificação financeira").withFields(List.of(AMOUNT));
+
+        assertThat(withSteps(review).problems(CATALOGUE, GROUPS)).isEmpty();
+    }
+
+    @Test
+    void aReviewStepNeedsNoQuestion() {
+        assertThat(withSteps(complete("Verificação financeira")).problems(CATALOGUE, GROUPS))
+                .isEmpty();
+    }
+
+    @Test
+    void aReviewStepsQuestionNeedsALabelAndItsStepSaysWhere() {
+        Step review = complete("Verificação financeira")
+                .withFields(List.of(AMOUNT, new FieldSpecification("q2", " ", "number", false, List.of())));
+
+        assertThat(withSteps(complete("Validação da chefia"), review).problems(CATALOGUE, GROUPS))
+                .containsExactly(new Problem(
+                        "steps[2].fields[1].label", "Passo 3 («Verificação financeira»), campo 2: falta o rótulo."));
+    }
+
+    @Test
+    void aReviewStepsSingleChoiceNeedsTwoOptionsAndAnAnswerTypeThatExists() {
+        Step review = complete("Verificação financeira")
+                .withFields(List.of(
+                        new FieldSpecification("q1", "Parecer", "single-choice", true, List.of("Favorável")),
+                        new FieldSpecification("q2", "Cor", "colour", true, List.of())));
 
         assertThat(withSteps(review).problems(CATALOGUE, GROUPS))
                 .containsExactly(
-                        new Problem("steps[1].fields", "Passo 2 («Validação da chefia»): só o pedido tem perguntas."));
+                        new Problem(
+                                "steps[1].fields[0].options",
+                                "Passo 2 («Verificação financeira»), campo 1 («Parecer»): faltam opções de resposta (pelo menos duas)."),
+                        new Problem(
+                                "steps[1].fields[1].type",
+                                "Passo 2 («Verificação financeira»), campo 2 («Cor»): o tipo de resposta colour não existe."));
+    }
+
+    @Test
+    void aReviewStepsQuestionsGoIntoTheWorkflowFileAndComeBack() {
+        WorkflowDraft draft = withSteps(complete("Verificação financeira").withFields(List.of(AMOUNT)));
+
+        WorkflowSpecification file = draft.specification(OUTCOMES::get);
+
+        assertThat(file.steps().get(1).fields()).containsExactly(AMOUNT);
+        assertThat(WorkflowDraft.from(file)).isEqualTo(draft);
     }
 
     @Test

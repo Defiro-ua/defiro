@@ -247,6 +247,46 @@ describe('the questions of the request form', () => {
   })
 })
 
+const amount = question('amount', 'Valor a reembolsar', { type: 'number' })
+const financial = (...fields: Field[]): Draft => draft(reviewStep('a', 'Validação da chefia'), { ...reviewStep('f', 'Verificação financeira'), fields })
+const reviewLabels = (d: Draft) => d.steps[2].fields.map((f) => f.label)
+
+describe('the fields of a review step (#92)', () => {
+  it('adds a field to the step it is given, and not to the request form', () => {
+    const d = changeDraft(financial(), { t: 'addField', id: 'r1', step: 'f' })
+
+    expect(d.steps[2].fields).toEqual([{ id: 'r1', label: '', type: 'short-text', required: false, options: [] }])
+    expect(d.steps[0].fields).toEqual([material])
+    expect(d.steps[1].fields).toEqual([])
+  })
+
+  it('changes, moves and removes a field in the step that has it', () => {
+    let d = financial(amount, question('r2', 'Parecer'))
+    d = changeDraft(d, { t: 'field', field: 'amount', patch: { required: false } })
+    d = changeDraft(d, { t: 'options', field: 'r2', v: 'Favorável' })
+
+    expect(d.steps[2].fields).toEqual([{ ...amount, required: false }, question('r2', 'Parecer', { options: ['Favorável'] })])
+    expect(reviewLabels(changeDraft(d, { t: 'moveField', field: 'r2', by: -1 }))).toEqual(['Parecer', 'Valor a reembolsar'])
+    expect([canMoveField(d, 'amount', -1), canMoveField(d, 'amount', 1), canMoveField(d, 'r2', 1)]).toEqual([false, true, false])
+    expect(reviewLabels(changeDraft(d, { t: 'removeField', field: 'amount' }))).toEqual(['Parecer'])
+    expect(changeDraft(d, { t: 'removeField', field: 'amount' }).steps[0].fields).toEqual([material])
+  })
+
+  it('needs no field', () => {
+    expect(problemsOf(financial())).toEqual([])
+    expect(problemsOf(financial(amount))).toEqual([])
+  })
+
+  it('asks each field for a label and a single choice for two options, naming the step, as the server does', () => {
+    const d = financial(amount, question('r2', ' '), question('r3', 'Parecer', { type: 'single-choice', options: ['Favorável'] }))
+
+    expect(problemsOf(d)).toEqual([
+      { field: 'steps[2].fields[1].label', message: 'Passo 3 («Verificação financeira»), campo 2: falta o rótulo.' },
+      { field: 'steps[2].fields[2].options', message: 'Passo 3 («Verificação financeira»), campo 3 («Parecer»): faltam opções de resposta (pelo menos duas).' },
+    ])
+  })
+})
+
 describe('the total deadline', () => {
   it('adds the deadlines of every step', () => {
     expect(totalDeadline(draft(reviewStep('a', 'A'), { ...reviewStep('b', 'B'), deadline: 10 }, { ...reviewStep('c', 'C'), deadline: null }))).toBe(15)

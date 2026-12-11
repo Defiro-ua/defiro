@@ -166,6 +166,9 @@ describe('creating a workflow', () => {
     expect(await question()).toHaveTextContent('Porque pode «Validação da chefia» devolver ou rejeitar o pedido?')
     await goOn(user)
 
+    expect(await question()).toHaveTextContent('O que pede «Validação da chefia» a quem revê?')
+    await goOn(user)
+
     expect(await question()).toHaveTextContent('O percurso está completo?')
     const path = screen.getByRole('list', { name: 'Passos do percurso' })
     expect(
@@ -477,6 +480,108 @@ describe('the request form', () => {
     expect(form).toHaveTextContent('JustificaçãoTexto longo · opcional')
     await user.click(within(form).getByRole('button', { name: 'Alterar Formulário do pedido' }))
     expect(await question()).toHaveTextContent('Que dados pede ao requerente?')
+  })
+})
+
+const amount: Field = { id: 'amount', label: 'Valor a reembolsar', type: 'number', required: true, options: [] }
+const financial = (...fields: Field[]) => stored('Ajudas de custo', { ...reviewStep('a', 'Verificação financeira'), fields })
+const reviewerRows = () => within(screen.getByRole('list', { name: 'Campos de «Verificação financeira»' })).getAllByRole('listitem')
+
+describe('the fields of a review step (#92)', () => {
+  it('come after its reasons, ask nothing of the profile and can be left empty', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial())
+    const user = open('/workflows/criar/d1?ecra=pm:a')
+    await question()
+
+    await goOn(user)
+
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+    expect(screen.getByText('Passo 3 de 5')).toBeInTheDocument()
+    expect(screen.queryByText('Do perfil')).not.toBeInTheDocument()
+    await goOn(user)
+    expect(await question()).toHaveTextContent('O percurso está completo?')
+  })
+
+  it('adds a field on its own screen and keeps it in the step', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial())
+    const user = open('/workflows/criar/d1?ecra=pf:a')
+    await question()
+
+    await user.click(screen.getByRole('button', { name: 'Acrescentar campo' }))
+    expect(await question()).toHaveTextContent('Como é o novo campo?')
+    expect(screen.getByText('«Verificação financeira»: campos')).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/^Rótulo/), 'Valor a reembolsar')
+    await user.click(screen.getByRole('radio', { name: /^Número/ }))
+    await user.click(screen.getByRole('checkbox', { name: /^Resposta obrigatória/ }))
+    await user.click(screen.getByRole('button', { name: 'Guardar o campo' }))
+
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+    expect(reviewerRows()[0]).toHaveTextContent('Valor a reembolsar · obrigatório')
+    const saved = vi.mocked(api.saveDraft).mock.calls.at(-1)?.[1]
+    expect(saved?.steps[1].fields).toEqual([expect.objectContaining({ label: 'Valor a reembolsar', type: 'number', required: true })])
+    expect(saved?.steps[0].fields).toEqual([material])
+  })
+
+  it('opens a field to change it, and «Anterior» goes back to the step', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial(amount))
+    const user = open('/workflows/criar/d1?ecra=pf:a')
+    await question()
+
+    await user.click(screen.getByRole('button', { name: 'Alterar Valor a reembolsar' }))
+    expect(await question()).toHaveTextContent('Como é o campo «Valor a reembolsar»?')
+    await user.click(screen.getByRole('button', { name: 'Anterior' }))
+
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+  })
+
+  it('do not move on with a field with no label, and say why', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial({ ...amount, label: '' }))
+    const user = open('/workflows/criar/d1?ecra=pf:a')
+    await question()
+
+    expect(reviewerRows()[0]).toHaveTextContent('Falta o rótulo')
+    await goOn(user)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Passo 2 («Verificação financeira»), campo 1: falta o rótulo.')
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('leave the step incomplete in the path while a field is wrong', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial({ ...amount, label: '' }))
+    open('/workflows/criar/d1?ecra=percurso')
+    await question()
+
+    expect(screen.getByRole('article', { name: /Verificação financeira$/ })).toHaveTextContent('Por completar')
+  })
+
+  it('are shown in the path and in the review', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial(amount))
+    const user = open('/workflows/criar/d1?ecra=percurso')
+    await question()
+
+    expect(screen.getByRole('article', { name: /Verificação financeira$/ })).toHaveTextContent('CamposValor a reembolsar')
+    await goOn(user)
+    expect(await question()).toHaveTextContent('Que dados pede ao requerente?')
+    await goOn(user)
+    expect(await question()).toHaveTextContent('Confira o workflow antes de o criar')
+    expect(screen.getByRole('region', { name: 'Percurso' })).toHaveTextContent('campos: Valor a reembolsar')
+  })
+
+  it('go back to the path when changing a step from it', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial(amount))
+    const user = open('/workflows/criar/d1?ecra=percurso')
+    await question()
+
+    await user.click(screen.getByRole('button', { name: 'Alterar o passo Verificação financeira' }))
+    await goOn(user)
+    await goOn(user)
+    await goOn(user)
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+    expect(screen.getByRole('button', { name: 'Guardar o passo' })).toBeInTheDocument()
+    await goOn(user)
+
+    expect(await question()).toHaveTextContent('O percurso está completo?')
   })
 })
 
