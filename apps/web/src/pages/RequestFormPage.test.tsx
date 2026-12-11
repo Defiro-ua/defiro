@@ -162,6 +162,9 @@ describe('the request form', () => {
     open()
     await answerAllButTheNif()
     await userEvent.type(screen.getByRole('textbox', { name: /NIF/ }), '234567414')
+    await proceed()
+    // «Outros documentos», the last question
+    expect(title()).toHaveTextContent('Outros documentos')
 
     await userEvent.keyboard('{Enter>4/}')
 
