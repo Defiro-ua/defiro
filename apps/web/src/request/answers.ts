@@ -99,7 +99,9 @@ function numberProblem(q: Question, text: string) {
   return /^-?[\d.]+$/.test(text) ? `Em «${q.label}», as casas decimais vão depois de uma vírgula, por exemplo 12,5.` : `«${q.label}» tem de ser um número.`
 }
 
+// No NIF starts with 0, though 000 000 000's check digit works out
 function nifOk(nif: string) {
+  if (nif.startsWith('0')) return false
   const sum = [...nif.slice(0, 8)].reduce((total, d, k) => total + Number(d) * (9 - k), 0)
   const check = 11 - (sum % 11)
   return (check >= 10 ? 0 : check) === Number(nif[8])

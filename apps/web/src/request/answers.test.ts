@@ -72,6 +72,8 @@ describe('what is typed in the form', () => {
   it('points out a NIF or an IBAN that is not right', () => {
     expect(problemOf(nif, { nif: '12345678' })).toBe('O NIF tem 9 algarismos.')
     expect(problemOf(nif, { nif: '234 567 418' })).toBe('O NIF não é válido. Confirme os algarismos.')
+    // Its check digit works out, but no NIF starts with 0
+    expect(problemOf(nif, { nif: '000 000 000' })).toBe('O NIF não é válido. Confirme os algarismos.')
     expect(problemOf(iban, { iban: 'PT5000350000123456789016' })).toBe('O IBAN português começa por PT50 e tem 25 caracteres.')
     expect(problemOf(iban, { iban: 'ES50003500001234567890163' })).toBe('O IBAN português começa por PT50 e tem 25 caracteres.')
     expect(problemOf(iban, { iban: 'PT50 0035 0000 1234 5678 9015 4' })).toBe('O IBAN não é válido. Confirme os algarismos.')

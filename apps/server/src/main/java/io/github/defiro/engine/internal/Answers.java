@@ -157,7 +157,8 @@ final class Answers {
             sum += (digits.charAt(k) - '0') * (9 - k);
         }
         int check = 11 - sum % 11;
-        if ((check >= 10 ? 0 : check) != digits.charAt(8) - '0') {
+        // No NIF starts with 0, though 000 000 000's check digit works out
+        if (digits.charAt(0) == '0' || (check >= 10 ? 0 : check) != digits.charAt(8) - '0') {
             throw new IllegalArgumentException("O NIF não é válido. Confirme os algarismos.");
         }
         return digits;
