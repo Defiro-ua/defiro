@@ -1,6 +1,7 @@
-# Draft for team review: the examples come from the acceptance criteria of issue #28 and the request
-# form of the web prototype (prototype/frontend, apps/web/src/domain/designer.ts). The fields are the
-# questions of the request form: only the request step has them, as agreed for #28.
+# Draft for team review: the examples come from the acceptance criteria of issues #28 and #92 and the
+# request form of the web prototype (prototype/frontend, apps/web/src/domain/designer.ts). The fields
+# of the request are the questions of the request form. A review step can have fields too (#92), for
+# what its reviewer records, such as the amount to reimburse of «Ajudas de custo» (UC15, #31).
 @UC04
 Feature: Define the form fields of each step
   As a Workflow Manager,
@@ -82,3 +83,51 @@ Feature: Define the form fields of each step
       Then "Justificação" says «(opcional)»
       And "Quilómetros" only takes digits
       And "Data de partida" is written as dd/mm/aaaa
+
+  # Fields on review steps (#92)
+  Rule: Any step can have fields, with the same answer types and screens as the request form
+
+    Scenario: A review step asks its reviewer for the amount to reimburse
+      Given the workflow is complete
+      When she gives "Verificação financeira" the field "Valor a reembolsar", a number that is mandatory
+      Then "Verificação financeira" asks its reviewer "Valor a reembolsar", a number that is mandatory
+
+    @browser
+    Scenario: A review step's fields have their own screen, after its reasons
+      Given the path is "Pedido", "Verificação financeira"
+      When she goes on from the reasons of "Verificação financeira"
+      Then she sees the screen «O que pede «Verificação financeira» a quem revê?»
+      And she can add a field there, with the same answer types as the request form
+
+  Rule: A review step's fields follow the same rules as the request's
+
+    Scenario: A review step's field with no label
+      Given the workflow is complete
+      And "Verificação financeira" asks its reviewer a question with no label
+      When she creates the workflow
+      Then it is refused with "Passo 3 («Verificação financeira»), campo 1: falta o rótulo."
+
+  Rule: Only the request needs at least one question
+
+    Scenario: A review step with no fields
+      Given the workflow is complete
+      And "Validação da chefia" asks its reviewer nothing
+      When she creates the workflow
+      Then "Ajudas de custo" is active as version 1
+
+  Rule: A review step's fields go into the published specification
+
+    Scenario: The workflow's file has a review step's fields
+      Given the workflow is complete
+      And "Verificação financeira" asks its reviewer "Valor a reembolsar", a number that is mandatory
+      When she creates the workflow
+      Then "Ajudas de custo" is active as version 1
+      And the workflow's file gives "Verificação financeira" the field "Valor a reembolsar", a number that is mandatory
+
+  @browser
+  Rule: The review shown before creating the workflow lists the fields of each step
+
+    Scenario: The review shows a review step's fields
+      Given "Verificação financeira" asks its reviewer "Valor a reembolsar", a number that is mandatory
+      When she opens the review of the workflow
+      Then she sees "Valor a reembolsar" in the path, under "Verificação financeira"

@@ -212,6 +212,12 @@ final class DesignerScreen implements AutoCloseable {
                 AriaRole.CHECKBOX, new Page.GetByRoleOptions().setName(Pattern.compile("^Resposta obrigatória")));
     }
 
+    /** In «Rever e criar», the row of «Percurso» for this step: its handler, deadline, reasons and fields */
+    Locator reviewOfStep(String step) {
+        return page.locator("section[aria-labelledby='rv-percurso'] .contents")
+                .filter(new Locator.FilterOptions().setHasText(step));
+    }
+
     private Locator button(String name) {
         return page.getByRole(
                 AriaRole.BUTTON, new Page.GetByRoleOptions().setName(name).setExact(true));

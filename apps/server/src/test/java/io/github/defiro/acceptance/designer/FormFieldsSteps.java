@@ -8,6 +8,7 @@ import com.microsoft.playwright.options.AriaRole;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -131,6 +132,103 @@ public class FormFieldsSteps {
         designer.completeThePath();
         designer.requestFields().clear();
         designer.saveDraft();
+    }
+
+    // ——— fields on review steps (#92)
+
+    @When("she gives {string} the field {string}, a number that is mandatory")
+    public void sheGivesTheStepAField(String step, String label) {
+        designer.act();
+        reviewerFields(step).add(field(label, "number", true, List.of()));
+        designer.saveDraft();
+    }
+
+    @Given("{string} asks its reviewer {string}, a number that is mandatory")
+    public void asksItsReviewer(String step, String label) {
+        if (!designer.acted()) {
+            reviewerFields(step).add(field(label, "number", true, List.of()));
+            designer.saveDraft();
+            return;
+        }
+        designer.loadDraft()
+                .then()
+                .body(stepPath(step) + ".fields.label", contains(label))
+                .body(stepPath(step) + ".fields[0].type", equalTo("number"))
+                .body(stepPath(step) + ".fields[0].required", equalTo(true));
+    }
+
+    @Given("{string} asks its reviewer a question with no label")
+    public void asksItsReviewerAQuestionWithNoLabel(String step) {
+        reviewerFields(step).add(field("", "short-text", false, List.of()));
+        designer.saveDraft();
+    }
+
+    @Given("{string} asks its reviewer nothing")
+    public void asksItsReviewerNothing(String step) {
+        reviewerFields(step).clear();
+        designer.saveDraft();
+    }
+
+    @Then("the workflow's file gives {string} the field {string}, a number that is mandatory")
+    public void theWorkflowsFileGivesTheStepTheField(String step, String label) {
+        designer.asSofia()
+                .get("/api/designer/drafts/" + designer.draftId() + "/specification")
+                .then()
+                .statusCode(200)
+                .body(stepPath(step) + ".fields.label", contains(label))
+                .body(stepPath(step) + ".fields[0].type", equalTo("number"))
+                .body(stepPath(step) + ".fields[0].required", equalTo(true));
+    }
+
+    @When("she goes on from the reasons of {string}")
+    public void sheGoesOnFromTheReasonsOf(String step) {
+        designer.act();
+        designer.completeStep(step);
+        screen().signInAs("Sofia Almeida");
+        screen().openDraft(designer.draftId(), "pm:" + designer.stepNamed(step).get("id"));
+        screen().goOn();
+    }
+
+    @Then("she sees the screen «{}»")
+    public void sheSeesTheScreen(String question) {
+        assertThat(screen().question()).containsText(question);
+    }
+
+    @Then("she can add a field there, with the same answer types as the request form")
+    public void sheCanAddAFieldThere() {
+        screen().addQuestion();
+        assertThat(screen().questionLabel()).isVisible();
+        assertThat(screen().answerTypes()).hasCount(8);
+        assertThat(screen().mandatory()).isVisible();
+    }
+
+    @When("she opens the review of the workflow")
+    public void sheOpensTheReviewOfTheWorkflow() {
+        designer.act();
+        screen().signInAs("Sofia Almeida");
+        screen().openDraft(designer.draftId(), "rever");
+    }
+
+    @Then("she sees {string} in the path, under {string}")
+    public void sheSeesInThePathUnder(String label, String step) {
+        assertThat(screen().reviewOfStep(step)).containsText(label);
+    }
+
+    /** The fields of a review step, as the browser holds them, adding the step, complete, if the path does not have it */
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> reviewerFields(String step) {
+        designer.completeStep(step);
+        Map<String, Object> held = designer.stepNamed(step);
+        if (!(held.get("fields") instanceof ArrayList)) {
+            Object fields = held.get("fields");
+            held.put(
+                    "fields", fields == null ? new ArrayList<>() : new ArrayList<>((List<Map<String, Object>>) fields));
+        }
+        return (List<Map<String, Object>>) held.get("fields");
+    }
+
+    private static String stepPath(String name) {
+        return "steps.find { it.name == '%s' }".formatted(name);
     }
 
     private void openTheForm() {
