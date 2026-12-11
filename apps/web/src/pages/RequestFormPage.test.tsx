@@ -167,6 +167,22 @@ describe('the request form', () => {
     expect(api.submitRequest).not.toHaveBeenCalled()
   })
 
+  it('does not ask for the time while the person goes from the date to it', async () => {
+    open()
+    await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+    await proceed()
+    await userEvent.type(screen.getByRole('textbox', { name: /Destino/ }), 'Lisboa')
+    await proceed()
+    await proceed()
+
+    await userEvent.type(screen.getByRole('textbox', { name: /Data/ }), '08112026')
+    await userEvent.click(screen.getByRole('textbox', { name: /Hora/ }))
+    expect(screen.queryByText('Indique a hora de partida.')).not.toBeInTheDocument()
+
+    await userEvent.tab()
+    expect(screen.getByText('Indique a hora de partida.')).toBeInTheDocument()
+  })
+
   it('goes back without losing the answers', async () => {
     open()
     await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })

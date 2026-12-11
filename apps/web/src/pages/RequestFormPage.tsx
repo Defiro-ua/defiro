@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { openForm, submitRequest, type Question, type RequestForm } from '../api/newRequests'
 import { FieldError, Req, StepError, WizardFooter } from '../components/form'
@@ -187,7 +187,11 @@ export function RequestFormPage() {
     const props = {
       'aria-invalid': error ? true : undefined,
       'aria-describedby': describedBy('passo-ajuda', error && errorId(q.id)),
-      onBlur: () => setLeft((l) => ({ ...l, [q.id]: true })),
+      // Going from a date to its time is not leaving the question
+      onBlur: (e: FocusEvent<HTMLElement>) => {
+        const to = (e.relatedTarget as HTMLElement | null)?.id
+        if (to !== inputId(q.id) && to !== inputId(timeKey(q.id))) setLeft((l) => ({ ...l, [q.id]: true }))
+      },
     }
     const text = (key: string, mask?: (v: string) => string) => ({
       value: typed[key] ?? '',
