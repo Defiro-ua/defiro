@@ -203,6 +203,12 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
     (correction?.notes ?? []).filter((n) => n.field === q.id || files.some((f) => f.field === q.id && n.field === FILE_NOTE + f.id))
   const notesOf = (q: Question) => notesOn(q).map((n, i) => <NoteFrom key={i} quem={n.author} texto={n.text} />)
   const verb = correcting ? 'reenviar' : 'submeter'
+  // What the reviewer wrote, if anything, as RequestPage says it: a return with notes needs no message
+  const told = correction
+    ? [correction.returned.message && `«${correction.returned.message}»`, correction.notes.length > 0 && 'As notas estão também junto de cada campo.']
+        .filter(Boolean)
+        .join(' ')
+    : ''
 
   /** The problem the person sees next to a field: after «Continuar», or once they left what they typed */
   const visible = (q: Question) =>
@@ -533,9 +539,7 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
               <Icon name="reset" size={20} className="text-warning" />
               Devolvido por {correction.returned.by} · {correction.returned.reasons.join(', ')}
             </p>
-            <p className="m-0 text-[15px] leading-[23px]">
-              «{correction.returned.message}»{correction.notes.length > 0 && ' As notas estão também junto de cada campo.'}
-            </p>
+            {told && <p className="m-0 text-[15px] leading-[23px]">{told}</p>}
           </div>
         )}
         <ol aria-label="O pedido" className="m-0 flex max-w-reading list-none flex-col gap-4 p-0">

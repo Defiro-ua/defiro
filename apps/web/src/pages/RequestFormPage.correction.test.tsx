@@ -99,6 +99,14 @@ describe('correcting a returned request (UC20)', () => {
     expect(within(await part('Destino')).getByRole('button', { name: 'Alterar Destino' })).toBeInTheDocument()
   })
 
+  it('says nothing of a message when the return has none, only that the notes are next to their fields', async () => {
+    vi.mocked(corrections.openCorrection).mockResolvedValue({ ...correction, returned: { ...correction.returned, message: null } })
+    open()
+
+    expect(await screen.findByText('As notas estão também junto de cada campo.')).toBeInTheDocument()
+    expect(screen.queryByText(/«»/)).not.toBeInTheDocument()
+  })
+
   it('«Ir para o campo» goes to the question, with the note beside it and the answer to correct', async () => {
     open()
 

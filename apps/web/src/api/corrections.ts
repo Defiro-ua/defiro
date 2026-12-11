@@ -21,7 +21,8 @@ export type Correction = {
   answers: Record<string, unknown>
   files: KeptFile[]
   attached: AttachedFile[]
-  returned: { by: string; reasons: string[]; message: string }
+  /** The message is optional when the return has notes (UC18) */
+  returned: { by: string; reasons: string[]; message: string | null }
   notes: NoteFrom[]
 }
 
