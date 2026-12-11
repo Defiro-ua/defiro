@@ -195,6 +195,33 @@ describe('the request form', () => {
     expect(screen.getByRole('textbox', { name: /NIF/ })).toHaveAttribute('inputmode', 'numeric')
   })
 
+  it('keeps the cursor where the person types when a digit goes in the middle of a NIF or a date', async () => {
+    vi.mocked(api.openForm).mockResolvedValue({ ...form, fields: [q('nif', 'NIF', 'nif'), q('certIni', 'Início do certificado', 'date')] })
+    open()
+    await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+    await proceed()
+    const nif = screen.getByRole('textbox', { name: /NIF/ })
+    await userEvent.type(nif, '23456741')
+
+    await userEvent.type(nif, '1', { initialSelectionStart: 4, initialSelectionEnd: 4 })
+
+    expect(nif).toHaveValue('234 156 741')
+    expect(nif).toHaveProperty('selectionStart', 5)
+    await userEvent.keyboard('{Backspace}')
+    expect(nif).toHaveValue('234 567 41')
+    expect(nif).toHaveProperty('selectionStart', 3)
+    await userEvent.clear(nif)
+    await userEvent.type(nif, '234567414')
+    await proceed()
+    const date = screen.getByRole('textbox', { name: /Data/ })
+    await userEvent.type(date, '0811026')
+
+    await userEvent.type(date, '2', { initialSelectionStart: 6, initialSelectionEnd: 6 })
+
+    expect(date).toHaveValue('08/11/2026')
+    expect(date).toHaveProperty('selectionStart', 7)
+  })
+
   it('goes back without losing the answers', async () => {
     open()
     await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router'
 import { openForm, submitRequest, type Question, type RequestForm } from '../api/newRequests'
 import { FieldError, Req, StepError, WizardFooter } from '../components/form'
@@ -21,6 +22,16 @@ const REVIEW = 'rever'
 const questionKey = (id: string) => 'pergunta:' + id
 
 const inputId = (id: string) => 'campo-' + id
+
+// What a mask keeps of what was typed: letters and digits, without its spaces, slashes and colons
+const significant = (text: string) => text.replace(/[^0-9a-zA-Z]/g, '').length
+
+/** Where the cursor goes in a masked text: after this many letters and digits */
+function caretAfter(masked: string, count: number) {
+  let at = 0
+  for (let seen = 0; at < masked.length && seen < count; at++) if (/[0-9a-zA-Z]/.test(masked[at])) seen++
+  return at
+}
 const errorId = (id: string) => 'erro-' + id
 
 /**
@@ -195,7 +206,17 @@ export function RequestFormPage() {
     }
     const text = (key: string, mask?: (v: string) => string) => ({
       value: typed[key] ?? '',
-      onChange: (e: { target: { value: string } }) => change(key, mask ? mask(e.target.value) : e.target.value, q.id),
+      onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        const input = e.target
+        if (!mask) return change(key, input.value, q.id)
+        // The mask writes the whole text again, which would put the cursor at its end: it goes back
+        // after as many letters and digits as were before it
+        const before = significant(input.value.slice(0, input.selectionStart ?? input.value.length))
+        const masked = mask(input.value)
+        flushSync(() => change(key, masked, q.id))
+        const at = caretAfter(masked, before)
+        input.setSelectionRange(at, at)
+      },
     })
     let input: ReactNode
     if (q.type === 'long-text') {
