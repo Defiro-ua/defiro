@@ -32,17 +32,18 @@ export function InboxPage() {
   const [undo, setUndo] = useState(arrived.undo)
   const undoing = useRef(false)
   const [items, setItems] = useState<InboxItem[] | null | 'failed'>(null)
-  const [returned, setReturned] = useState<ReturnedRequest[]>([])
+  const [toCorrect, setToCorrect] = useState<ReturnedRequest[] | null | 'failed'>(null)
 
   useEffect(() => {
     let current = true
-    Promise.all([listInbox(), listReturned()]).then(
-      ([list, toCorrect]) => {
-        if (!current) return
-        setItems(list)
-        setReturned(toCorrect)
-      },
+    // Apart: one list that cannot be read does not hide the other
+    listInbox().then(
+      (list) => current && setItems(list),
       () => current && setItems('failed'),
+    )
+    listReturned().then(
+      (list) => current && setToCorrect(list),
+      () => current && setToCorrect('failed'),
     )
     return () => {
       current = false
@@ -82,7 +83,9 @@ export function InboxPage() {
     navigate(paths.request(item.reference))
   }
 
-  const n = Array.isArray(items) ? returned.length + items.length : 0
+  const tasks = Array.isArray(items) ? items : []
+  const returned = Array.isArray(toCorrect) ? toCorrect : []
+  const n = returned.length + tasks.length
 
   return (
     <AppShell profile={profile} active="inbox" mainClassName="max-w-content gap-7">
@@ -97,7 +100,7 @@ export function InboxPage() {
       <h1 ref={headingRef} tabIndex={-1} className="m-0 text-headline-lg outline-none">
         Caixa de tarefas
       </h1>
-      {items === null && (
+      {(items === null || toCorrect === null) && (
         <p role="status" className="m-0 text-ink-2">
           A carregar…
         </p>
@@ -107,12 +110,17 @@ export function InboxPage() {
           Não foi possível ler as tarefas. Recarregue a página daqui a pouco.
         </p>
       )}
-      {Array.isArray(items) && (
+      {toCorrect === 'failed' && (
+        <p role="alert" className="m-0 font-semibold text-error">
+          Não foi possível ler os pedidos devolvidos para corrigir. Recarregue a página daqui a pouco.
+        </p>
+      )}
+      {items !== null && toCorrect !== null && (Array.isArray(items) || Array.isArray(toCorrect)) && (
         <section aria-labelledby="titulo-tarefas" className="flex flex-col gap-4">
           <h2 id="titulo-tarefas" className="m-0 text-title-lg font-semibold">
             Tarefas à sua espera · {n}
           </h2>
-          {n === 0 ? (
+          {n === 0 && Array.isArray(items) && Array.isArray(toCorrect) ? (
             <div className="edge flex flex-wrap items-center gap-x-5 gap-y-3 rounded-md bg-soft p-6">
               <Icon name="check" size={24} className="text-success" />
               <span className="flex-[1_1_280px] text-[15px] leading-[23px] text-ink-2">
@@ -142,7 +150,7 @@ export function InboxPage() {
                   </Button>
                 </li>
               ))}
-              {items.map((item, i) => (
+              {tasks.map((item, i) => (
                 <li
                   key={item.task}
                   className={

@@ -81,11 +81,33 @@ describe('the inbox of a requester whose request came back (UC20)', () => {
     expect(screen.getByText('Chegou a /pedidos/AC-2026-0147/corrigir')).toBeInTheDocument()
   })
 
-  it('says the tasks could not be read when the requests to correct could not', async () => {
-    vi.mocked(api.listInbox).mockResolvedValue([])
+  it('still shows the tasks when the requests to correct could not be read, and says so', async () => {
+    vi.mocked(api.listInbox).mockResolvedValue([
+      { task: 't1', reference: 'AC-2026-0150', requester: 'Carla Sousa', step: 'Validação da chefia', reviewer: null, mine: false },
+    ])
     vi.mocked(corrections.listReturned).mockRejectedValue(new Error('GET /api/engine/returned answered 500'))
     open()
 
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível ler os pedidos devolvidos para corrigir.')
+    expect(screen.getByRole('heading', { level: 2, name: /Tarefas à sua espera · 1/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Rever.*AC-2026-0150/ })).toBeInTheDocument()
+  })
+
+  it('still shows the requests to correct when the tasks could not be read, and says so', async () => {
+    vi.mocked(api.listInbox).mockRejectedValue(new Error('GET /api/engine/inbox answered 500'))
+    vi.mocked(corrections.listReturned).mockResolvedValue([
+      {
+        reference: 'AC-2026-0147',
+        workflow: 'Ajudas de custo',
+        by: 'Rui Matos, Chefe de Divisão',
+        reasons: ['Preenchido incorretamente'],
+        at: '2026-11-12T10:00:00Z',
+      },
+    ])
+    open()
+
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível ler as tarefas.')
+    expect(screen.getByRole('link', { name: /Corrigir/ })).toBeInTheDocument()
+    expect(screen.queryByText(/Não tem tarefas à sua espera/)).not.toBeInTheDocument()
   })
 })
