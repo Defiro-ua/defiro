@@ -317,7 +317,11 @@ export function RequestFormPage() {
           e.preventDefault()
           next()
         }}
-        onKeyDown={(e) => enterMovesOn(e, next)}
+        onKeyDown={(e) => {
+          // Holding Enter down is one press, and the summary is only submitted by its button
+          if (e.key === 'Enter' && e.repeat) e.preventDefault()
+          else enterMovesOn(e, screen.key === REVIEW ? () => undefined : next)
+        }}
         className="flex w-full max-w-[900px] flex-col gap-7"
       >
         <div className="flex max-w-reading flex-col gap-3">

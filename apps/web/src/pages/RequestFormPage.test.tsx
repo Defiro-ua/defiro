@@ -65,8 +65,8 @@ function open() {
 const title = () => screen.getByRole('heading', { level: 2 })
 const proceed = () => userEvent.click(screen.getByRole('button', { name: /^(Continuar|Rever o pedido|Guardar e voltar à revisão)/ }))
 
-// Answers every screen, up to the summary
-async function answerAll() {
+// Answers every screen up to the NIF's, and stops on it
+async function answerAllButTheNif() {
   await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
   await proceed()
   await userEvent.type(screen.getByRole('textbox', { name: /Destino/ }), 'Lisboa')
@@ -78,6 +78,11 @@ async function answerAll() {
   await userEvent.type(screen.getByRole('textbox', { name: /Data/ }), '10112026')
   await userEvent.type(screen.getByRole('textbox', { name: /Hora/ }), '1940')
   await proceed()
+}
+
+// Answers every screen, up to the summary
+async function answerAll() {
+  await answerAllButTheNif()
   await userEvent.type(screen.getByRole('textbox', { name: /NIF/ }), '234567414')
   await proceed()
 }
@@ -148,6 +153,18 @@ describe('the request form', () => {
     expect(api.submitRequest).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: /^Alterar Destino/ }))
     expect(title()).toHaveTextContent('Destino')
+  })
+
+  it('takes holding Enter down as one press, and on the summary submits only by its button', async () => {
+    open()
+    await answerAllButTheNif()
+    await userEvent.type(screen.getByRole('textbox', { name: /NIF/ }), '234567414')
+
+    await userEvent.keyboard('{Enter>4/}')
+
+    expect(title()).toHaveTextContent('Confira o pedido antes de submeter')
+    await userEvent.keyboard('{Enter}')
+    expect(api.submitRequest).not.toHaveBeenCalled()
   })
 
   it('goes back without losing the answers', async () => {
