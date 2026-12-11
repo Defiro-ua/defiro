@@ -26,11 +26,13 @@ class Attachments {
 
     private final Procedures procedures;
     private final PendingFiles pending;
+    private final Waits waits;
     private final Clock clock;
 
-    Attachments(Procedures procedures, PendingFiles pending, Clock clock) {
+    Attachments(Procedures procedures, PendingFiles pending, Waits waits, Clock clock) {
         this.procedures = procedures;
         this.pending = pending;
+        this.waits = waits;
         this.clock = clock;
     }
 
@@ -41,6 +43,7 @@ class Attachments {
      * @throws FileRefusedException if the field takes no files, or the file is not a PDF, JPG or
      *     PNG of up to 10 MB
      * @throws AlreadySubmittedException if the request was submitted
+     * @throws WaitException while the reviewer who returned it is undoing that (UC18)
      */
     @Transactional
     public Optional<PendingFile> attach(
@@ -70,6 +73,7 @@ class Attachments {
      *
      * @return false if the person started no request with this reference, or it has no such file
      * @throws AlreadySubmittedException if the request was submitted
+     * @throws WaitException while the reviewer who returned it is undoing that (UC18)
      */
     @Transactional
     public boolean remove(String reference, UUID file, Person person) {
@@ -79,10 +83,14 @@ class Attachments {
     }
 
     // The request this person made, if they did: while they fill it in, or correct it once it came
-    // back to them (UC20); refused while it is with the reviewers, or ended
+    // back to them (UC20); refused while it is with the reviewers, or ended. While the reviewer
+    // undoes the return, the requester waits, as a resubmission does.
     private Optional<Procedure> notSubmitted(String reference, Person person) {
         Optional<Procedure> found =
                 procedures.findToChange(reference).filter(p -> p.requester().equals(person.id()));
+        found.flatMap(p -> waits.forRequester(p.id())).ifPresent(who -> {
+            throw new WaitException(who);
+        });
         found.filter(p -> !Procedures.STARTED.equals(p.state()) && !Procedures.RETURNED.equals(p.state()))
                 .ifPresent(p -> {
                     throw new AlreadySubmittedException(reference);

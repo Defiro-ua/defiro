@@ -91,11 +91,21 @@ class Corrections {
                 .toList();
     }
 
-    /** The request to correct, or empty if this person has no request with this reference to correct. */
+    /**
+     * The request to correct, or empty if this person has no request with this reference to correct.
+     *
+     * @throws WaitException while the reviewer who returned it is undoing that (UC18)
+     */
     public Optional<Correction> correction(String reference, Person person) {
         return procedures
                 .find(reference)
                 .filter(procedure -> procedure.requester().equals(person.id()))
+                .map(procedure -> {
+                    waits.forRequester(procedure.id()).ifPresent(who -> {
+                        throw new WaitException(who);
+                    });
+                    return procedure;
+                })
                 .flatMap(procedure -> requests.whyReturned(procedure).map(why -> {
                     List<FieldSpecification> fields =
                             Workflows.request(procedure.specification()).fields();

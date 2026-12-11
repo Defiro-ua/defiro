@@ -4,6 +4,7 @@ import static io.github.defiro.TestPeople.signedInAs;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -56,6 +58,7 @@ class CorrectionControllerIT {
     Person ana;
     Person carla;
     String reference;
+    UUID returnedTask;
 
     @BeforeEach
     void carlaReturnedTheRequestAnaSubmitted() {
@@ -94,6 +97,26 @@ class CorrectionControllerIT {
                 .id();
         decisions.take(task, carla);
         decisions.sendBack(task, List.of("Preenchido incorretamente"), "Corrija o destino.", carla);
+        returnedTask = task;
+    }
+
+    @Test
+    void whileTheReturnIsUndoneTheRequesterIsToldToWait() throws Exception {
+        decisions.undo(returnedTask, carla);
+        String carlaIsChangingIt =
+                "Aguarde um momento, Carla Dias, Técnica da Divisão Financeira, está a alterar o passo anterior.";
+
+        mvc.perform(get("/api/engine/procedures/{reference}/correction", reference)
+                        .with(signedInAs(ana.id())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(carlaIsChangingIt));
+        mvc.perform(multipart("/api/engine/procedures/{reference}/files", reference)
+                        .file(new MockMultipartFile("file", "bilhete.pdf", "application/pdf", AttachmentsTest.PDF))
+                        .param("field", "destino")
+                        .with(signedInAs(ana.id()))
+                        .with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(carlaIsChangingIt));
     }
 
     @Test

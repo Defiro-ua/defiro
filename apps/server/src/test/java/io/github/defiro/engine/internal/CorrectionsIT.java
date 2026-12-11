@@ -28,6 +28,8 @@ class CorrectionsIT {
     static final String INCORRECT = "Preenchido incorretamente";
     static final String MESSAGE = "Corrija o destino, por favor.";
     static final String NOTE = "O destino é a cidade da formação.";
+    static final String CARLA_IS_CHANGING_IT =
+            "Aguarde um momento, Carla Dias, Técnica da Divisão Financeira, está a alterar o passo anterior.";
 
     @Autowired
     Corrections corrections;
@@ -194,6 +196,27 @@ class CorrectionsIT {
                 .hasMessage(
                         "Aguarde um momento, Carla Dias, Técnica da Divisão Financeira, está a alterar o passo anterior.");
         assertThat(procedures.request(procedure).version()).isEqualTo(1);
+    }
+
+    @Test
+    void theCorrectionWaitsWhileTheReviewerUndoesTheReturn() {
+        decisions.undo(returnedTask, carla);
+
+        assertThatThrownBy(() -> corrections.correction(reference, ana))
+                .isInstanceOf(WaitException.class)
+                .hasMessage(CARLA_IS_CHANGING_IT);
+    }
+
+    @Test
+    void attachingAndRemovingWaitWhileTheReviewerUndoesTheReturn() {
+        decisions.undo(returnedTask, carla);
+
+        assertThatThrownBy(() -> attachments.attach(reference, "outros", "bilhete.pdf", AttachmentsTest.PDF, ana))
+                .isInstanceOf(WaitException.class)
+                .hasMessage(CARLA_IS_CHANGING_IT);
+        assertThatThrownBy(() -> attachments.remove(reference, UUID.fromString(certificate), ana))
+                .isInstanceOf(WaitException.class)
+                .hasMessage(CARLA_IS_CHANGING_IT);
     }
 
     @Test
