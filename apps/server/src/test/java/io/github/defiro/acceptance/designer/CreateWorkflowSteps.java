@@ -15,6 +15,7 @@ import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
+import io.github.defiro.acceptance.AccessSteps;
 import io.github.defiro.acceptance.Browser;
 import io.github.defiro.acceptance.Organization;
 import io.restassured.http.ContentType;
@@ -54,6 +55,10 @@ public class CreateWorkflowSteps {
     private DesignerScreen screen;
     private Map<String, Object> file;
     private boolean acted;
+
+    // «she is not allowed to» is shared with the other stories.
+    @Autowired
+    AccessSteps access;
 
     @Autowired
     Organization organization;
@@ -105,16 +110,13 @@ public class CreateWorkflowSteps {
     @When("she starts designing the workflow {string}")
     public void sheStartsDesigningTheWorkflow(String name) {
         response = as(ana).body(Map.of("name", name)).post(DRAFTS);
+        access.answered(response);
     }
 
     @When("she tries to create the workflow Sofia Almeida is designing")
     public void sheTriesToCreateTheWorkflowSofiaIsDesigning() {
         response = as(ana).post(DRAFTS + "/" + draftId + "/publish");
-    }
-
-    @Then("she is not allowed to")
-    public void sheIsNotAllowedTo() {
-        response.then().statusCode(403);
+        access.answered(response);
     }
 
     @When("she adds the review step {string} handled by {string} with a deadline of {int} working days")
@@ -462,7 +464,12 @@ public class CreateWorkflowSteps {
 
     /** A review step with every answer, so that only what a scenario is about is missing */
     void completeThePath() {
-        giveReasons("Validação da chefia", List.of("Preenchido incorretamente"), List.of("Pedido não autorizado"));
+        completeStep("Validação da chefia");
+    }
+
+    /** This review step with a reason of each kind, added to the path first if it does not have it (UC06) */
+    void completeStep(String name) {
+        giveReasons(name, List.of("Preenchido incorretamente"), List.of("Pedido não autorizado"));
     }
 
     /** Gives the step these reasons, adding it first, complete, if the path does not have it. */

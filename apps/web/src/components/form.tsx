@@ -9,12 +9,29 @@ export const Req = () => (
   </span>
 )
 
-export function FieldError({ id, children, className }: { id?: string; children: ReactNode; className?: string }) {
+/** `alert` is for an error that appears while typing: one that appears when moving on is announced by StepError */
+export function FieldError({ id, children, className, alert }: { id?: string; children: ReactNode; className?: string; alert?: boolean }) {
   return (
-    <span id={id} className={cx('error-line flex items-center gap-1.5 text-[14px] leading-5 font-semibold text-error', className)}>
+    <span
+      id={id}
+      role={alert ? 'alert' : undefined}
+      className={cx('error-line flex items-center gap-1.5 text-[14px] leading-5 font-semibold text-error', className)}
+    >
       <Icon name="alertCircle" size={16} />
       {children}
     </span>
+  )
+}
+
+/** A note someone left on a field, as the prototype shows it: «Nota de Rui Matos, Chefe de Divisão: …» */
+export function NoteFrom({ quem, texto }: { quem: string; texto: string }) {
+  return (
+    <p className="edge m-0 flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2.5 text-[14px] leading-[21px] text-ink">
+      <Icon name="message" size={16} className="mt-0.5" />
+      <span>
+        <strong className="font-semibold">Nota de {quem}:</strong> {texto}
+      </span>
+    </p>
   )
 }
 
