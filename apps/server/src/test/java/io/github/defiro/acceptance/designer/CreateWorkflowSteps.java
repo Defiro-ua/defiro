@@ -465,7 +465,12 @@ public class CreateWorkflowSteps {
 
     /** A review step with every answer, so that only what a scenario is about is missing */
     void completeThePath() {
-        giveReasons("Validação da chefia", List.of("Preenchido incorretamente"), List.of("Pedido não autorizado"));
+        completeStep("Validação da chefia");
+    }
+
+    /** This review step with a reason of each kind, added to the path first if it does not have it (UC06) */
+    void completeStep(String name) {
+        giveReasons(name, List.of("Preenchido incorretamente"), List.of("Pedido não autorizado"));
     }
 
     /** Gives the step these reasons, adding it first, complete, if the path does not have it. */

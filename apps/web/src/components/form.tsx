@@ -9,9 +9,14 @@ export const Req = () => (
   </span>
 )
 
-export function FieldError({ id, children, className }: { id?: string; children: ReactNode; className?: string }) {
+/** `alert` is for an error that appears while typing: one that appears when moving on is announced by StepError */
+export function FieldError({ id, children, className, alert }: { id?: string; children: ReactNode; className?: string; alert?: boolean }) {
   return (
-    <span id={id} className={cx('error-line flex items-center gap-1.5 text-[14px] leading-5 font-semibold text-error', className)}>
+    <span
+      id={id}
+      role={alert ? 'alert' : undefined}
+      className={cx('error-line flex items-center gap-1.5 text-[14px] leading-5 font-semibold text-error', className)}
+    >
       <Icon name="alertCircle" size={16} />
       {children}
     </span>
