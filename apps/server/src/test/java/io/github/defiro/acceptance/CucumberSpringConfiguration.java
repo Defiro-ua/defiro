@@ -20,7 +20,7 @@ import org.springframework.test.context.DynamicPropertySource;
  */
 @CucumberContextConfiguration
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@Import({TestcontainersConfiguration.class, WebApp.class})
+@Import({TestcontainersConfiguration.class, WebApp.class, SettableClock.Configuration.class})
 public class CucumberSpringConfiguration {
 
     @DynamicPropertySource

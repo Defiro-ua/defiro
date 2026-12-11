@@ -3,6 +3,7 @@ package io.github.defiro.engine.internal;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -14,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The procedures (UC13's engine.procedure) and the versions of their request's data
- * (engine.request_data). Creating them is UC13 (Dinis); until then only the acceptance tests do.
+ * (engine.request_data). A requester starts and submits them (UC13, NewRequests).
  */
 @Repository
 class Procedures {
@@ -55,6 +56,79 @@ class Procedures {
             String state,
             String currentStep,
             UUID requester) {}
+
+    /**
+     * A procedure starts on its own copy of this version of the workflow, with its reference, and
+     * waits at the request's step for its requester, who takes part in it from now on.
+     *
+     * @return the procedure's id
+     */
+    UUID start(UUID draft, SpecificationVersions.Version version, String reference, UUID requester, OffsetDateTime at) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                        insert into engine.procedure
+                            (id, draft, version, specification, reference, current_step, requester, started_at)
+                        values (:id, :draft, :version, cast(:specification as jsonb), :reference, :step, :requester, :at)""")
+                .param("id", id)
+                .param("draft", draft)
+                .param("version", version.number())
+                .param("specification", json.writeValueAsString(version.specification()))
+                .param("reference", reference)
+                .param("step", Workflows.request(version.specification()).id())
+                .param("requester", requester)
+                .param("at", at)
+                .update();
+        jdbc.sql("insert into engine.participant (procedure, person) values (:procedure, :person)")
+                .param("procedure", id)
+                .param("person", requester)
+                .update();
+        return id;
+    }
+
+    /**
+     * The procedure's request was submitted, as this version of its data: its answers, and the
+     * requester as they were then.
+     */
+    void addVersion(UUID procedure, int version, RequestData.Requester requester, Map<String, Object> answers) {
+        jdbc.sql("""
+                        insert into engine.request_data (procedure, version, answers, requester)
+                        values (:procedure, :version, cast(:answers as jsonb), cast(:requester as jsonb))""")
+                .param("procedure", procedure)
+                .param("version", version)
+                .param("answers", json.writeValueAsString(answers))
+                .param("requester", json.writeValueAsString(requester))
+                .update();
+    }
+
+    /** The request was submitted for the first time, and the procedure goes on at this step (UC13). */
+    void submitted(UUID procedure, String step, OffsetDateTime at) {
+        jdbc.sql("""
+                        update engine.procedure set state = :state, current_step = :step, submitted_at = :at
+                        where id = :id""")
+                .param("state", IN_PROGRESS)
+                .param("step", step)
+                .param("at", at)
+                .param("id", procedure)
+                .update();
+    }
+
+    /**
+     * The procedure, locked until the transaction ends, so whoever comes next at the same time waits
+     * and finds it as this one left it: a request submitted twice at once, or a file attached while
+     * it is submitted (UC13, UC15).
+     *
+     * <p>{@code for no key update}, not {@code for update}: rows that only point at the procedure,
+     * such as the history entry of a failed submission written in a transaction of its own
+     * ({@link Failures}), go in without waiting for this one to end, which would be never.
+     */
+    Optional<Procedure> findToChange(String reference) {
+        return jdbc.sql("""
+                        select id, reference, specification, state, current_step, requester
+                        from engine.procedure where reference = :reference for no key update""")
+                .param("reference", reference)
+                .query(this::procedure)
+                .optional();
+    }
 
     Optional<Procedure> find(String reference) {
         return jdbc.sql("""

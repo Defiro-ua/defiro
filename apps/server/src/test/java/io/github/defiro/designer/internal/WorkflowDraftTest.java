@@ -279,7 +279,7 @@ class WorkflowDraftTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"short-text", "long-text", "number", "date", "date-time", "yes-no", "files"})
+    @ValueSource(strings = {"short-text", "long-text", "number", "date", "date-time", "yes-no", "files", "nif", "iban"})
     void everyAnswerTypeButTheSingleChoiceNeedsNoOptions(String type) {
         assertThat(asking(new FieldSpecification("q1", "Pergunta", type, false, List.of()))
                         .problems(CATALOGUE, GROUPS))

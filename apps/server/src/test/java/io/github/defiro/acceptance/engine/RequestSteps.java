@@ -43,6 +43,7 @@ public class RequestSteps {
 
     private static final String DATE = "date";
     private static final String DATE_TIME = "date-time";
+    private static final String FILES = "files";
 
     // The form of «Ajudas de custo» (UC04), with the prototype's field ids and choices
     // (apps/web/src/pages/RequestFormPage.tsx). The dates of the certificate are two dates, «Início
@@ -60,14 +61,17 @@ public class RequestSteps {
             new FieldSpecification("regresso", "Regresso", DATE_TIME, true, List.of()),
             new FieldSpecification("certIni", "Início do certificado", DATE, true, List.of()),
             new FieldSpecification("certFim", "Fim do certificado", DATE, true, List.of()),
+            // UC15: the file of the certificate, and any other document
+            new FieldSpecification("certificado", "Certificado de presença", FILES, true, List.of()),
             new FieldSpecification(
                     "transporte",
                     "Transporte",
                     FieldSpecification.SINGLE_CHOICE,
                     true,
                     List.of("Viatura própria", "Transportes públicos", "Viatura de serviço")),
-            new FieldSpecification("nif", "NIF", "short-text", true, List.of()),
-            new FieldSpecification("iban", "IBAN", "short-text", true, List.of()));
+            new FieldSpecification("nif", "NIF", "nif", true, List.of()),
+            new FieldSpecification("iban", "IBAN", "iban", true, List.of()),
+            new FieldSpecification("outros", "Outros documentos", FILES, false, List.of()));
 
     // As the scenarios write them, as the screen shows them
     private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -99,9 +103,20 @@ public class RequestSteps {
 
     record Deployed(UUID draft, int version, WorkflowSpecification specification) {}
 
+    /** The workflow as a scenario deployed it, with the given name. */
+    Deployed deployed(String workflow) {
+        Deployed deployed = workflows.get(workflow);
+        assertThat(deployed).as("the workflow " + workflow).isNotNull();
+        return deployed;
+    }
+
     @Given("the workflow {string} has the path")
     public void theWorkflowHasThePath(String name, DataTable path) {
-        List<Map<String, String>> rows = path.asMaps();
+        deploy(name, path.asMaps());
+    }
+
+    /** The workflow, with a step for each row: its «step» and who it is «handled by». */
+    void deploy(String name, List<Map<String, String>> rows) {
         List<StepSpecification> steps = new ArrayList<>();
         for (int k = 0; k < rows.size(); k++) {
             steps.add(new StepSpecification(
@@ -291,7 +306,7 @@ public class RequestSteps {
         return "Unidade orgânica".equals(label) ? "unit" : field(label);
     }
 
-    private static String field(String label) {
+    static String field(String label) {
         return question(label).id();
     }
 
@@ -303,6 +318,12 @@ public class RequestSteps {
     }
 
     /** An answer as the Engine keeps it (UC13): dates and times as ISO 8601. */
+    /** Whether the form's field with this label takes a date, or a date and a time. */
+    static boolean isADate(String label) {
+        String type = question(label).type();
+        return DATE.equals(type) || DATE_TIME.equals(type);
+    }
+
     static Object stored(String label, String shown) {
         return switch (question(label).type()) {
             case DATE -> LocalDate.parse(shown, SHOWN_DATE).toString();

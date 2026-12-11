@@ -1,0 +1,541 @@
+import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { useNavigate, useParams } from 'react-router'
+import { attachFile, openForm, removeFile, submitRequest, type AttachedFile, type Question, type RequestForm } from '../api/newRequests'
+import { IconButton } from '../components/Button'
+import { Flash, type Notice } from '../components/Flash'
+import { FieldError, FileDrop, Req, StepError, WizardFooter } from '../components/form'
+import { Icon } from '../components/Icon'
+import { WizardLayout } from '../components/layout/WizardLayout'
+import { cx } from '../lib/cx'
+import { focusSoon } from '../lib/focus'
+import { cardClass, describedBy, enterMovesOn, inputClass, radioClass, secondarySmall, textareaClass } from '../lib/formStyles'
+import {
+  answersOf,
+  dateFromText,
+  fileProblem,
+  maskDate,
+  maskIban,
+  maskNif,
+  maskTime,
+  problems,
+  shown,
+  sizeOf,
+  takesFiles,
+  timeKey,
+  timeOk,
+  type Typed,
+} from '../request/answers'
+import type { ReviewState } from '../review/notices'
+import { paths } from '../routes'
+
+/** A screen of the form: the profile, one question, or the summary */
+type Screen = { key: string; name: string; q: string; help: string; question?: Question }
+
+// A question's screen is told by its id, which a workflow loaded from a file chooses: its key has
+// a prefix, so that no id can be taken for the profile's screen or the summary's
+const PROFILE = 'dados'
+const REVIEW = 'rever'
+const questionKey = (id: string) => 'pergunta:' + id
+
+const inputId = (id: string) => 'campo-' + id
+
+// What a mask keeps of what was typed: letters and digits, without its spaces, slashes and colons
+const significant = (text: string) => text.replace(/[^0-9a-zA-Z]/g, '').length
+
+/** Where the cursor goes in a masked text: after this many letters and digits */
+function caretAfter(masked: string, count: number) {
+  let at = 0
+  for (let seen = 0; at < masked.length && seen < count; at++) if (/[0-9a-zA-Z]/.test(masked[at])) seen++
+  return at
+}
+const errorId = (id: string) => 'erro-' + id
+
+/**
+ * E04 · The request form (UC13): one screen per question, as the prototype does for a workflow
+ * whose screens the Designer does not group yet, after the requester's profile, and before a
+ * summary with «Alterar» for each part. «Continuar» only moves on when the screen is right, with the
+ * Engine's messages; «Submeter pedido» sends it, and the inbox says where it went. A files question
+ * (UC15) attaches each file as soon as it is chosen, and says so: «Ficheiro junto».
+ */
+export function RequestFormPage() {
+  const { reference = '' } = useParams()
+  const navigate = useNavigate()
+  const [form, setForm] = useState<RequestForm | null | 'gone' | 'failed'>(null)
+  const [typed, setTyped] = useState<Typed>({})
+  const [at, setAt] = useState(PROFILE)
+  const [fromReview, setFromReview] = useState(false)
+  // where «Continuar» was tried, and the fields the person left with something typed in them
+  const [tried, setTried] = useState<Record<string, boolean>>({})
+  const [triedAll, setTriedAll] = useState(false)
+  const [left, setLeft] = useState<Record<string, boolean>>({})
+  // what the Engine refused, by field, until the field changes; or why it refused the request
+  const [refused, setRefused] = useState<Record<string, string>>({})
+  const [refusal, setRefusal] = useState('')
+  const sending = useRef(false)
+  // the files attached so far, why the last ones chosen were not, by question, and the short notice
+  const [files, setFiles] = useState<AttachedFile[]>([])
+  const [notAttached, setNotAttached] = useState<Record<string, string>>({})
+  const [notice, setNotice] = useState<{ n: number; notice: Notice } | null>(null)
+  // the files still on their way, and whether the person tried to go on meanwhile: a file still
+  // uploading when the request is submitted would not go with it
+  const [uploading, setUploading] = useState<Array<{ field: string; name: string; n: number }>>([])
+  const [waited, setWaited] = useState(false)
+  const uploads = useRef(0)
+
+  useEffect(() => {
+    let current = true
+    openForm(reference).then(
+      (opened) => {
+        if (!current) return
+        setForm(opened ?? 'gone')
+        setFiles(opened?.files ?? [])
+      },
+      () => current && setForm('failed'),
+    )
+    return () => {
+      current = false
+    }
+  }, [reference])
+
+  useEffect(() => {
+    if (form && typeof form === 'object') focusSoon('passo-titulo')
+  }, [form])
+
+  if (form === null || form === 'gone' || form === 'failed') {
+    return (
+      <WizardLayout title="Novo pedido" pct={0} exitTo={paths.newRequest} exitSr="e voltar a «Novo pedido»">
+        <div className="flex w-full max-w-[900px] flex-col gap-4">
+          {form === null && (
+            <p role="status" className="m-0 text-ink-2">
+              A carregar…
+            </p>
+          )}
+          {form === 'gone' && (
+            <p role="alert" className="m-0 text-[17px] leading-[27px] font-semibold">
+              Este pedido já foi submetido, ou não é seu. Para fazer outro, escolha o procedimento em «Novo pedido».
+            </p>
+          )}
+          {form === 'failed' && (
+            <p role="alert" className="m-0 font-semibold text-error">
+              Não foi possível abrir o formulário. Recarregue a página daqui a pouco.
+            </p>
+          )}
+        </div>
+      </WizardLayout>
+    )
+  }
+
+  const fields = form.fields
+  const questions = fields
+  const screens: Screen[] = [
+    { key: PROFILE, name: 'Os seus dados', q: 'Confirme os seus dados', help: 'Entram no pedido automaticamente, a partir do seu perfil.' },
+    ...questions.map((question) => ({
+      key: questionKey(question.id),
+      name: question.label,
+      q: question.label,
+      help: takesFiles(question)
+        ? (question.required ? 'Junte pelo menos um ficheiro. ' : 'Se não tiver, continue. ') + 'PDF, JPG ou PNG, até 10 MB cada.'
+        : question.required
+          ? 'Resposta obrigatória.'
+          : 'Pode deixar em branco.',
+      question,
+    })),
+    { key: REVIEW, name: 'Rever e submeter', q: 'Confira o pedido antes de submeter', help: 'Pode alterar qualquer parte antes de submeter.' },
+  ]
+  const idx = Math.max(
+    0,
+    screens.findIndex((s) => s.key === at),
+  )
+  const screen = screens[idx]
+  const found = { ...problems(fields, typed, files), ...refused }
+  const count = Object.keys(found).length
+
+  /** The problem the person sees next to a field: after «Continuar», or once they left what they typed */
+  const visible = (q: Question) =>
+    found[q.id] && (tried[q.id] || triedAll || refused[q.id] || (left[q.id] && !!(typed[q.id] || typed[timeKey(q.id)]))) ? found[q.id] : ''
+
+  function change(key: string, value: string, field: string) {
+    setTyped((t) => ({ ...t, [key]: value }))
+    setRefused(({ [field]: _gone, ...rest }) => rest)
+    setRefusal('')
+  }
+
+  function tell(titulo: string) {
+    setNotice((last) => ({ n: (last?.n ?? 0) + 1, notice: { tom: 'ok', titulo } }))
+  }
+
+  // Each file chosen is checked, then attached on its own; those that are not say why
+  async function attach(q: Question, chosen: File[]) {
+    const reasons = chosen.map(fileProblem).filter(Boolean)
+    let attached = 0
+    const good = chosen.filter((f) => !fileProblem(f)).map((file) => ({ file, n: ++uploads.current }))
+    setUploading((u) => [...u, ...good.map(({ file, n }) => ({ field: q.id, name: file.name, n }))])
+    for (const { file, n } of good) {
+      try {
+        const attachment = await attachFile(reference, q.id, file)
+        if (attachment.done) {
+          attached++
+          setFiles((fs) => [...fs, attachment.file])
+        } else reasons.push(attachment.reason)
+      } catch {
+        reasons.push(`Não foi possível juntar «${file.name}». Tente outra vez daqui a pouco.`)
+      }
+      setUploading((u) => u.filter((x) => x.n !== n))
+    }
+    setNotAttached((n) => ({ ...n, [q.id]: reasons.join(' ') }))
+    if (attached) {
+      setRefused(({ [q.id]: _gone, ...rest }) => rest)
+      setRefusal('')
+      tell(attached === 1 ? 'Ficheiro junto' : `${attached} ficheiros juntos`)
+    }
+  }
+
+  async function remove(q: Question, file: AttachedFile) {
+    try {
+      // false: it was already gone
+      await removeFile(reference, file.id)
+      setFiles((fs) => fs.filter((f) => f.id !== file.id))
+      setNotAttached((n) => ({ ...n, [q.id]: '' }))
+      tell('Ficheiro removido')
+      focusSoon(inputId(q.id))
+    } catch {
+      setNotAttached((n) => ({ ...n, [q.id]: `Não foi possível remover «${file.filename}». Tente outra vez daqui a pouco.` }))
+    }
+  }
+
+  function go(key: string, review = false) {
+    setAt(key)
+    setFromReview(review)
+    focusSoon('passo-titulo')
+  }
+
+  // «Continuar» and «Submeter» wait for the files still on their way
+  function stillUploading() {
+    if (!uploading.length) return false
+    setWaited(true)
+    focusSoon('passo-erro')
+    return true
+  }
+
+  async function submit() {
+    if (count) {
+      setTriedAll(true)
+      focusSoon('passo-erro')
+      return
+    }
+    if (sending.current) return
+    sending.current = true
+    try {
+      const submission = await submitRequest(reference, answersOf(fields, typed))
+      if (submission.done) {
+        const { step, handledBy } = submission.result
+        const state: ReviewState = {
+          notice: { tom: 'ok', titulo: 'Pedido submetido', texto: `Referência ${reference}. Seguiu para o passo «${step}», com ${handledBy}.` },
+        }
+        navigate(paths.inbox, { state })
+        return
+      }
+      if (Object.keys(submission.fields).length) {
+        setRefused(submission.fields)
+        setTriedAll(true)
+      } else setRefusal(submission.reason)
+      focusSoon('passo-erro')
+    } catch {
+      setRefusal('Não foi possível submeter o pedido. Tente outra vez daqui a pouco.')
+      focusSoon('passo-erro')
+    } finally {
+      sending.current = false
+    }
+  }
+
+  function next() {
+    if (stillUploading()) return
+    if (screen.key === REVIEW) {
+      void submit()
+      return
+    }
+    const q = screen.question
+    if (q && found[q.id]) {
+      setTried((t) => ({ ...t, [q.id]: true }))
+      // a good date with a wrong time sends the person to the time
+      const toTime = q.type === 'date-time' && !!dateFromText(typed[q.id] ?? '') && !timeOk(typed[timeKey(q.id)] ?? '')
+      focusSoon(toTime ? inputId(timeKey(q.id)) : inputId(q.id))
+      return
+    }
+    go(fromReview ? REVIEW : screens[idx + 1].key)
+  }
+
+  const previous = fromReview ? () => go(REVIEW) : idx > 0 ? () => go(screens[idx - 1].key) : undefined
+
+  let stepError: ReactNode = refusal
+  if (waited && uploading.length)
+    stepError = uploading.length === 1 ? `Aguarde: ainda está a juntar «${uploading[0].name}».` : `Aguarde: ainda está a juntar ${uploading.length} ficheiros.`
+  else if (screen.key === REVIEW && triedAll && count)
+    stepError =
+      count === 1
+        ? 'Ainda não pode submeter: falta corrigir 1 coisa, assinalada abaixo.'
+        : `Ainda não pode submeter: faltam corrigir ${count} coisas, assinaladas abaixo.`
+  else if (screen.question && visible(screen.question) && tried[screen.question.id]) stepError = 'Para continuar, corrija o campo assinalado.'
+
+  const nextText =
+    screen.key === REVIEW ? 'Submeter pedido' : fromReview ? 'Guardar e voltar à revisão' : screens[idx + 1].key === REVIEW ? 'Rever o pedido' : 'Continuar'
+
+  // ——— a files question: where to drop them, and the files attached, each with «Remover»
+  function filesField(q: Question) {
+    const error = visible(q)
+    const mine = files.filter((f) => f.field === q.id)
+    return (
+      <div className="flex max-w-reading flex-col gap-4">
+        <FileDrop
+          inputId={inputId(q.id)}
+          labelledBy="passo-titulo"
+          describedBy={describedBy('passo-ajuda', error && errorId(q.id), notAttached[q.id] && 'nao-junto-' + q.id)}
+          required={q.required}
+          wrong={!!error || !!notAttached[q.id]}
+          multiple
+          onFiles={(chosen) => void attach(q, chosen)}
+          className="flex flex-col items-center gap-2 bg-bg px-6 py-7 text-center"
+        >
+          <span aria-hidden="true" className="grid size-12 place-items-center rounded-md bg-soft text-accent-ink">
+            <Icon name="upload" size={22} />
+          </span>
+          <span className="text-[15px] font-semibold">
+            Arraste os ficheiros para aqui ou <span className="text-accent-ink underline underline-offset-4">escolha do computador</span>
+          </span>
+        </FileDrop>
+        <p role="status" className="m-0 text-[15px] leading-[22px] text-ink-2 empty:hidden">
+          {uploading
+            .filter((u) => u.field === q.id)
+            .map((u) => `A juntar «${u.name}»…`)
+            .join(' ')}
+        </p>
+        {notAttached[q.id] && (
+          <span role="alert">
+            <FieldError id={'nao-junto-' + q.id}>{notAttached[q.id]}</FieldError>
+          </span>
+        )}
+        {error && <FieldError id={errorId(q.id)}>{error}</FieldError>}
+        {mine.length > 0 && (
+          <ul aria-label="Ficheiros juntos" className="edge m-0 list-none rounded-md bg-soft px-5 py-1">
+            {mine.map((f, i) => (
+              <li key={f.id} className={cx('flex items-center gap-3.5 py-3', i > 0 && 'border-t border-line-strong')}>
+                <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-tile bg-bg text-accent-ink">
+                  <Icon name="fileText" size={20} />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{f.filename}</span>
+                  <span className="text-label-sm text-ink-3">{sizeOf(f.size)}</span>
+                </span>
+                <IconButton icon="trash" danger label={`Remover ${f.filename}`} onClick={() => void remove(q, f)} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    )
+  }
+
+  // ——— one question
+  function field(q: Question) {
+    if (takesFiles(q)) return filesField(q)
+    const error = visible(q)
+    const props = {
+      'aria-invalid': error ? true : undefined,
+      'aria-describedby': describedBy('passo-ajuda', error && errorId(q.id)),
+      // Going from a date to its time is not leaving the question
+      onBlur: (e: FocusEvent<HTMLElement>) => {
+        const to = (e.relatedTarget as HTMLElement | null)?.id
+        if (to !== inputId(q.id) && to !== inputId(timeKey(q.id))) setLeft((l) => ({ ...l, [q.id]: true }))
+      },
+    }
+    const text = (key: string, mask?: (v: string) => string) => ({
+      value: typed[key] ?? '',
+      onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        const input = e.target
+        if (!mask) return change(key, input.value, q.id)
+        // The mask writes the whole text again, which would put the cursor at its end: it goes back
+        // after as many letters and digits as were before it
+        const before = significant(input.value.slice(0, input.selectionStart ?? input.value.length))
+        const masked = mask(input.value)
+        flushSync(() => change(key, masked, q.id))
+        const at = caretAfter(masked, before)
+        input.setSelectionRange(at, at)
+      },
+    })
+    let input: ReactNode
+    if (q.type === 'long-text') {
+      input = <textarea id={inputId(q.id)} aria-labelledby="passo-titulo" rows={5} className={textareaClass(!!error)} {...props} {...text(q.id)} />
+    } else if (q.type === 'single-choice' || q.type === 'yes-no') {
+      const options = q.type === 'yes-no' ? ['sim', 'não'] : q.options
+      input = (
+        <fieldset id={inputId(q.id)} tabIndex={-1} className="m-0 flex flex-col gap-3 border-0 p-0 outline-none" {...props}>
+          <legend className="sr-only">{q.label}</legend>
+          {options.map((option) => (
+            <label key={option} className={cardClass(typed[q.id] === option, 'min-h-14')}>
+              <input
+                type="radio"
+                name={q.id}
+                value={option}
+                checked={typed[q.id] === option}
+                onChange={() => change(q.id, option, q.id)}
+                className={cx(radioClass, 'mt-0.5')}
+              />
+              <span className="text-[16px] leading-[22px] font-semibold">{q.type === 'yes-no' ? (option === 'sim' ? 'Sim' : 'Não') : option}</span>
+            </label>
+          ))}
+        </fieldset>
+      )
+    } else if (q.type === 'date' || q.type === 'date-time') {
+      input = (
+        <div className="flex flex-wrap gap-4">
+          <label className="flex flex-col gap-2 text-[15px] font-semibold">
+            Data <span className="font-normal text-ink-3">dd/mm/aaaa</span>
+            <input id={inputId(q.id)} inputMode="numeric" autoComplete="off" className={inputClass(!!error, 'w-44')} {...props} {...text(q.id, maskDate)} />
+          </label>
+          {q.type === 'date-time' && (
+            <label className="flex flex-col gap-2 text-[15px] font-semibold">
+              Hora <span className="font-normal text-ink-3">hh:mm</span>
+              <input
+                id={inputId(timeKey(q.id))}
+                inputMode="numeric"
+                autoComplete="off"
+                className={inputClass(!!error, 'w-28')}
+                {...props}
+                {...text(timeKey(q.id), maskTime)}
+              />
+            </label>
+          )}
+        </div>
+      )
+    } else {
+      const mask = q.type === 'nif' ? maskNif : q.type === 'iban' ? maskIban : undefined
+      input = (
+        <input
+          id={inputId(q.id)}
+          aria-labelledby="passo-titulo"
+          inputMode={q.type === 'number' ? 'decimal' : q.type === 'nif' ? 'numeric' : undefined}
+          autoComplete="off"
+          className={inputClass(!!error, q.type === 'nif' ? 'max-w-56' : q.type === 'iban' ? 'max-w-[26rem]' : 'max-w-reading')}
+          {...props}
+          {...text(q.id, mask)}
+        />
+      )
+    }
+    return (
+      <div className="flex max-w-reading flex-col gap-2.5">
+        {input}
+        {error && <FieldError id={errorId(q.id)}>{error}</FieldError>}
+      </div>
+    )
+  }
+
+  const profile: Array<[string, string | null]> = [
+    ['Nome', form.requester.name],
+    ['Cargo', form.requester.jobTitle],
+    ['Unidade orgânica', form.requester.unit],
+    ['Chefia direta', form.requester.manager],
+  ]
+  const profileList = (
+    <dl className="m-0 grid max-w-reading grid-cols-[max-content_1fr] gap-x-6 gap-y-2.5 text-[16px] leading-6">
+      {profile.map(([label, value]) => (
+        <div key={label} className="contents">
+          <dt className="font-semibold">{label}</dt>
+          <dd className="m-0 text-ink-2">{value || '—'}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+
+  let body: ReactNode
+  if (screen.key === PROFILE) body = profileList
+  else if (screen.question) body = field(screen.question)
+  else
+    body = (
+      <ol aria-label="O pedido" className="m-0 flex max-w-reading list-none flex-col gap-4 p-0">
+        <li className="flex flex-col gap-3 rounded-md border border-line bg-panel p-5">
+          <h3 className="m-0 text-[17px] font-semibold">Os seus dados</h3>
+          {profileList}
+        </li>
+        {questions.map((q) => {
+          const error = triedAll || refused[q.id] ? found[q.id] : ''
+          return (
+            <li key={q.id} className={cx('flex flex-col gap-2 rounded-md border bg-panel p-5', error ? 'border-2 border-error' : 'border-line')}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="m-0 text-[17px] font-semibold">{q.label}</h3>
+                <button type="button" className={secondarySmall} onClick={() => go(questionKey(q.id), true)}>
+                  <Icon name="pen" size={16} />
+                  {'Alterar '}
+                  <span className="sr-only">{q.label}</span>
+                </button>
+              </div>
+              <p className="m-0 text-[16px] leading-6 text-ink-2 [overflow-wrap:anywhere]">{shown(q, typed, files)}</p>
+              {error && <FieldError>{error}</FieldError>}
+            </li>
+          )
+        })}
+      </ol>
+    )
+
+  const required = screen.question?.required
+  return (
+    <WizardLayout title={form.workflow} pct={Math.round(((idx + 1) / screens.length) * 100)} exitTo={paths.newRequest} exitSr="sem submeter o pedido">
+      <Flash key={notice?.n} notice={notice?.notice ?? null} onClose={() => setNotice(null)} />
+      <form
+        noValidate
+        aria-labelledby="passo-titulo"
+        onSubmit={(e) => {
+          e.preventDefault()
+          next()
+        }}
+        onKeyDown={(e) => {
+          // Holding Enter down is one press, and the summary is only submitted by its button
+          if (e.key === 'Enter' && e.repeat) e.preventDefault()
+          else enterMovesOn(e, screen.key === REVIEW ? () => undefined : next)
+        }}
+        className="flex w-full max-w-[900px] flex-col gap-7"
+      >
+        <div className="flex max-w-reading flex-col gap-3">
+          <p aria-hidden="true" className="m-0 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] leading-5 font-semibold text-accent-ink">
+            <span>
+              Passo {idx + 1} de {screens.length}
+            </span>
+            <span>·</span>
+            <span>{screen.name}</span>
+          </p>
+          <h2 id="passo-titulo" tabIndex={-1} className="m-0 text-[32px] leading-10 font-extrabold tracking-question outline-none">
+            <span className="sr-only">
+              Passo {idx + 1} de {screens.length}:
+            </span>{' '}
+            {screen.q}
+            {required && (
+              <>
+                {' '}
+                <Req />
+                <span className="sr-only"> (obrigatório)</span>
+              </>
+            )}
+            {required === false && (
+              <>
+                {' '}
+                <span className="text-[20px] font-semibold text-ink-3">(opcional)</span>
+              </>
+            )}
+          </h2>
+          <p id="passo-ajuda" className="m-0 text-[17px] leading-[27px] text-ink-2">
+            {screen.help}
+          </p>
+        </div>
+        {stepError && <StepError>{stepError}</StepError>}
+        {body}
+        <WizardFooter
+          previous={previous}
+          previousText={fromReview ? 'Voltar à revisão' : 'Anterior'}
+          next={next}
+          nextText={nextText}
+          last={screen.key === REVIEW}
+        />
+      </form>
+    </WizardLayout>
+  )
+}

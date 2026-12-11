@@ -93,6 +93,26 @@ class CandidatesIT {
     }
 
     @Test
+    void everyoneMayMakeARequestEveryoneMakes() {
+        // Ana is in no group at all
+        assertThat(candidates.mayRequest(step("Todos os trabalhadores"), ana.id()))
+                .isTrue();
+    }
+
+    @Test
+    void onlyItsMembersMayMakeARequestAGroupMakes() {
+        assertThat(candidates.mayRequest(step("RH · Formação"), carla.id())).isTrue();
+        assertThat(candidates.mayRequest(step("RH · Formação"), rui.id())).isFalse();
+    }
+
+    @Test
+    void onlyThePeopleOfTheUnitMayMakeARequestAUnitMakes() {
+        assertThat(candidates.mayRequest(step("Divisão Financeira"), carla.id()))
+                .isTrue();
+        assertThat(candidates.mayRequest(step("Divisão Financeira"), ana.id())).isFalse();
+    }
+
+    @Test
     void aTaskKeepsTheRuleItsCandidatesWereChosenBy() {
         assertThat(candidates.stored(candidates.ruleOf(step("Chefias da unidade do requerente"))))
                 .containsExactly(entry("type", "managers-of-requester-unit"));

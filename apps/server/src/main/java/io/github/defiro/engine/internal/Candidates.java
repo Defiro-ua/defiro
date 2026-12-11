@@ -18,12 +18,16 @@ import org.springframework.stereotype.Component;
  * <p>«Chefias da unidade do requerente» is not a group: it is the members of «Chefias» in the
  * requester's unit. Any other name is a group when the organization has one by that name, and
  * otherwise a unit, the {@code department} of the people who work in it.
+ *
+ * <p>The request step is handled by the people who may make the request (UC05): «Todos os
+ * trabalhadores», which is everyone, or a group or a unit.
  */
 @Component
 class Candidates {
 
     static final String HEADS_OF_THE_REQUESTERS_UNIT = "Chefias da unidade do requerente";
     static final String HEADS = "Chefias";
+    static final String EVERYONE = "Todos os trabalhadores";
 
     private final OrganizationPeople people;
 
@@ -39,6 +43,21 @@ class Candidates {
         return people.groupId(step.handledBy())
                 .<AssigneeRule>map(id -> new AssigneeRule.Group(id.toString()))
                 .orElseGet(() -> new AssigneeRule.Unit(step.handledBy()));
+    }
+
+    /** Whether the person may make the requests of a workflow with this request step. */
+    boolean mayRequest(StepSpecification request, UUID person) {
+        if (EVERYONE.equals(request.handledBy())) {
+            return true;
+        }
+        return switch (ruleOf(request)) {
+            case AssigneeRule.Group(String groupId) ->
+                people.inGroup(UUID.fromString(groupId)).contains(person);
+            case AssigneeRule.Unit(String unitId) -> people.inUnit(unitId).contains(person);
+            // The Designer offers neither for the request step (UC05's GroupOptions.requesters)
+            case AssigneeRule.ManagersOfRequesterUnit managers -> false;
+            case AssigneeRule.Requester requesters -> false;
+        };
     }
 
     /** The rule, as a task keeps it (UC13's assignee_rule), only to show it. */

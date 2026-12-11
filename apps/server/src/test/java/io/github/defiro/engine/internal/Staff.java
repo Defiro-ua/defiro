@@ -13,9 +13,11 @@ import org.springframework.stereotype.Component;
 class Staff {
 
     private final TestPeople people;
+    private final JdbcClient jdbc;
 
     Staff(JdbcClient jdbc) {
         this.people = new TestPeople(jdbc);
+        this.jdbc = jdbc;
     }
 
     /** Nobody works in the organization: each test starts so. */
@@ -30,6 +32,14 @@ class Staff {
             people.join(person, people.group(group));
         }
         return new Person(person, name, jobTitle);
+    }
+
+    /** The person's manager, their «Chefia direta», is now this one. */
+    void reportsTo(Person person, Person manager) {
+        jdbc.sql("update identity.app_user set manager_id = :manager where id = :person")
+                .param("manager", manager.id())
+                .param("person", person.id())
+                .update();
     }
 
     /** The person leaves the group with this name. */

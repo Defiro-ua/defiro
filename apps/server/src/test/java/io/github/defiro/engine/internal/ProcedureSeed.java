@@ -2,6 +2,7 @@ package io.github.defiro.engine.internal;
 
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,19 +10,17 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * TEST ONLY. Stands in for UC13 (Dinis), the request form: it starts and submits a request the way
- * UC13's handoff (docs/uc13-engine-handoff.md, «A request, from start to submission») says the
- * Engine will, so the review stories (UC17, UC18, UC19) can run before UC13's start and submit
- * exist. When they do, the acceptance tests submit through them and this class goes away.
+ * TEST ONLY. A request submitted for the review stories (UC17, UC18, UC19), with the reference,
+ * the requester and the first review step the test chooses. It starts and submits it with UC13's
+ * own code (Procedures), only without UC13's checks (NewRequests), so a test needs no form and no
+ * counter. The resubmission stands in for UC20 (Dinis) until it exists.
  */
 @Component
 public class ProcedureSeed {
 
     private final JdbcClient jdbc;
-    private final JsonMapper json;
     private final SpecificationVersions versions;
     private final Files files;
     private final Tasks tasks;
@@ -31,7 +30,6 @@ public class ProcedureSeed {
 
     ProcedureSeed(
             JdbcClient jdbc,
-            JsonMapper json,
             SpecificationVersions versions,
             Files files,
             Tasks tasks,
@@ -39,7 +37,6 @@ public class ProcedureSeed {
             AuditLog auditLog,
             Waits waits) {
         this.jdbc = jdbc;
-        this.json = json;
         this.versions = versions;
         this.files = files;
         this.tasks = tasks;
@@ -71,32 +68,16 @@ public class ProcedureSeed {
             Map<String, Object> answers) {
         forget(reference);
         WorkflowSpecification specification = versions.version(draft, version).orElseThrow();
-        UUID procedure = UUID.randomUUID();
         // Started: the procedure, its reference and its requester
-        jdbc.sql("""
-                        insert into engine.procedure (id, draft, version, specification, reference, current_step, requester)
-                        values (:id, :draft, :version, cast(:specification as jsonb), :reference, :step, :requester)""")
-                .param("id", procedure)
-                .param("draft", draft)
-                .param("version", version)
-                .param("specification", json.writeValueAsString(specification))
-                .param("reference", reference)
-                .param("step", Workflows.request(specification).id())
-                .param("requester", requester)
-                .update();
-        jdbc.sql("insert into engine.participant (procedure, person) values (:procedure, :person)")
-                .param("procedure", procedure)
-                .param("person", requester)
-                .update();
+        UUID procedure = procedures.start(
+                draft,
+                new SpecificationVersions.Version(version, specification),
+                reference,
+                requester,
+                OffsetDateTime.now());
         // Submitted: version 1 of the answers, and the procedure moves to the first review step
-        addVersion(procedure, 1, as, answers);
-        jdbc.sql("""
-                        update engine.procedure set state = :state, current_step = :step, submitted_at = now()
-                        where id = :id""")
-                .param("state", Procedures.IN_PROGRESS)
-                .param("step", nextStep.id())
-                .param("id", procedure)
-                .update();
+        procedures.addVersion(procedure, 1, as, answers);
+        procedures.submitted(procedure, nextStep.id(), OffsetDateTime.now());
         UUID task = tasks.open(procedure, requester, as.unit(), nextStep);
         auditLog.append(requester, AuditLog.REQUESTER, procedure, "submitted", null, said(1, as));
         return new Submitted(procedure, task);
@@ -133,7 +114,7 @@ public class ProcedureSeed {
         });
         UUID requester = procedures.find(request.procedure()).orElseThrow().requester();
         int version = procedures.request(request.procedure()).version() + 1;
-        addVersion(request.procedure(), version, as, answers);
+        procedures.addVersion(request.procedure(), version, as, answers);
         List<UUID> added = newFiles.entrySet().stream()
                 .map(file -> attach(request.procedure(), version, file.getKey(), file.getValue()))
                 .toList();
@@ -147,17 +128,6 @@ public class ProcedureSeed {
     }
 
     public record Resubmitted(Submitted request, int version, List<UUID> newFiles) {}
-
-    private void addVersion(UUID procedure, int version, RequestData.Requester as, Map<String, Object> answers) {
-        jdbc.sql("""
-                        insert into engine.request_data (procedure, version, answers, requester)
-                        values (:procedure, :version, cast(:answers as jsonb), cast(:requester as jsonb))""")
-                .param("procedure", procedure)
-                .param("version", version)
-                .param("answers", json.writeValueAsString(answers))
-                .param("requester", json.writeValueAsString(as))
-                .update();
-    }
 
     // The version, and who submitted it as they were then
     private static Map<String, Object> said(int version, RequestData.Requester as) {
