@@ -196,6 +196,23 @@ class CorrectionsIT {
         assertThat(procedures.request(procedure).version()).isEqualTo(1);
     }
 
+    @Test
+    void nothingIsSentAgainWhenNobodyCanHandleTheFirstReviewAndTheHistoryKeepsTheAttempt() {
+        // Carla was the only one in the unit of the first review step
+        staff.deactivate(carla);
+
+        assertThatThrownBy(() -> corrections.resubmit(reference, Map.of("destino", "Lisboa"), ana))
+                .isInstanceOf(NobodyToHandleException.class);
+
+        assertThat(procedures.request(procedure).version()).isEqualTo(1);
+        assertThat(procedures.find(reference).orElseThrow().state()).isEqualTo(Procedures.RETURNED);
+        assertThat(auditLog.of(procedure).getLast()).satisfies(entry -> {
+            assertThat(entry.action()).isEqualTo("failed");
+            assertThat(entry.actor()).isEqualTo(ana.id());
+            assertThat(entry.details()).containsEntry("nextStep", "Verificação financeira");
+        });
+    }
+
     // A request with a destination and a certificate, then a review that may send it back
     private void deploy(UUID draft) {
         StepSpecification request = new StepSpecification(
