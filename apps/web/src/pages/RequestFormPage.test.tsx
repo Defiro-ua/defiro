@@ -66,8 +66,8 @@ function open() {
 const title = () => screen.getByRole('heading', { level: 2 })
 const proceed = () => userEvent.click(screen.getByRole('button', { name: /^(Continuar|Rever o pedido|Guardar e voltar à revisão)/ }))
 
-// Answers every screen, up to the summary
-async function answerAll() {
+// Answers every screen up to the NIF's, and stops on it
+async function answerAllButTheNif() {
   await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
   await proceed()
   await userEvent.type(screen.getByRole('textbox', { name: /Destino/ }), 'Lisboa')
@@ -79,6 +79,11 @@ async function answerAll() {
   await userEvent.type(screen.getByRole('textbox', { name: /Data/ }), '10112026')
   await userEvent.type(screen.getByRole('textbox', { name: /Hora/ }), '1940')
   await proceed()
+}
+
+// Answers every screen, up to the summary
+async function answerAll() {
+  await answerAllButTheNif()
   await userEvent.type(screen.getByRole('textbox', { name: /NIF/ }), '234567414')
   await proceed()
   // «Outros documentos»: optional
@@ -133,6 +138,91 @@ describe('the request form', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /Destino/ }), 'Lisboa{Enter}')
 
     expect(title()).toHaveTextContent('Descrição')
+  })
+
+  it('works whatever the ids of the questions, even those of its own screens', async () => {
+    vi.mocked(api.openForm).mockResolvedValue({ ...form, fields: [q('dados', 'Destino', 'short-text'), q('rever', 'Motivo', 'short-text')] })
+    open()
+    await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+    await proceed()
+    await userEvent.type(screen.getByRole('textbox', { name: /Destino/ }), 'Lisboa')
+    await proceed()
+    expect(title()).toHaveTextContent('Motivo')
+
+    await userEvent.type(screen.getByRole('textbox', { name: /Motivo/ }), 'Formação')
+    await proceed()
+
+    expect(title()).toHaveTextContent('Confira o pedido antes de submeter')
+    expect(api.submitRequest).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: /^Alterar Destino/ }))
+    expect(title()).toHaveTextContent('Destino')
+  })
+
+  it('takes holding Enter down as one press, and on the summary submits only by its button', async () => {
+    open()
+    await answerAllButTheNif()
+    await userEvent.type(screen.getByRole('textbox', { name: /NIF/ }), '234567414')
+
+    await userEvent.keyboard('{Enter>4/}')
+
+    expect(title()).toHaveTextContent('Confira o pedido antes de submeter')
+    await userEvent.keyboard('{Enter}')
+    expect(api.submitRequest).not.toHaveBeenCalled()
+  })
+
+  it('does not ask for the time while the person goes from the date to it', async () => {
+    open()
+    await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+    await proceed()
+    await userEvent.type(screen.getByRole('textbox', { name: /Destino/ }), 'Lisboa')
+    await proceed()
+    await proceed()
+
+    await userEvent.type(screen.getByRole('textbox', { name: /Data/ }), '08112026')
+    await userEvent.click(screen.getByRole('textbox', { name: /Hora/ }))
+    expect(screen.queryByText('Indique a hora de partida.')).not.toBeInTheDocument()
+
+    await userEvent.tab()
+    expect(screen.getByText('Indique a hora de partida.')).toBeInTheDocument()
+  })
+
+  it('opens a keyboard with a comma for a number, and one of digits for the NIF', async () => {
+    vi.mocked(api.openForm).mockResolvedValue({ ...form, fields: [q('km', 'Quilómetros', 'number'), q('nif', 'NIF', 'nif')] })
+    open()
+    await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+    await proceed()
+
+    expect(screen.getByRole('textbox', { name: /Quilómetros/ })).toHaveAttribute('inputmode', 'decimal')
+    await userEvent.type(screen.getByRole('textbox', { name: /Quilómetros/ }), '312,5')
+    await proceed()
+    expect(screen.getByRole('textbox', { name: /NIF/ })).toHaveAttribute('inputmode', 'numeric')
+  })
+
+  it('keeps the cursor where the person types when a digit goes in the middle of a NIF or a date', async () => {
+    vi.mocked(api.openForm).mockResolvedValue({ ...form, fields: [q('nif', 'NIF', 'nif'), q('certIni', 'Início do certificado', 'date')] })
+    open()
+    await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+    await proceed()
+    const nif = screen.getByRole('textbox', { name: /NIF/ })
+    await userEvent.type(nif, '23456741')
+
+    await userEvent.type(nif, '1', { initialSelectionStart: 4, initialSelectionEnd: 4 })
+
+    expect(nif).toHaveValue('234 156 741')
+    expect(nif).toHaveProperty('selectionStart', 5)
+    await userEvent.keyboard('{Backspace}')
+    expect(nif).toHaveValue('234 567 41')
+    expect(nif).toHaveProperty('selectionStart', 3)
+    await userEvent.clear(nif)
+    await userEvent.type(nif, '234567414')
+    await proceed()
+    const date = screen.getByRole('textbox', { name: /Data/ })
+    await userEvent.type(date, '0811026')
+
+    await userEvent.type(date, '2', { initialSelectionStart: 6, initialSelectionEnd: 6 })
+
+    expect(date).toHaveValue('08/11/2026')
+    expect(date).toHaveProperty('selectionStart', 7)
   })
 
   it('goes back without losing the answers', async () => {

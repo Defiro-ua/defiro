@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router'
 import { attachFile, openForm, removeFile, submitRequest, type AttachedFile, type Question, type RequestForm } from '../api/newRequests'
 import { IconButton } from '../components/Button'
@@ -31,10 +32,23 @@ import { paths } from '../routes'
 /** A screen of the form: the profile, one question, or the summary */
 type Screen = { key: string; name: string; q: string; help: string; question?: Question }
 
+// A question's screen is told by its id, which a workflow loaded from a file chooses: its key has
+// a prefix, so that no id can be taken for the profile's screen or the summary's
 const PROFILE = 'dados'
 const REVIEW = 'rever'
+const questionKey = (id: string) => 'pergunta:' + id
 
 const inputId = (id: string) => 'campo-' + id
+
+// What a mask keeps of what was typed: letters and digits, without its spaces, slashes and colons
+const significant = (text: string) => text.replace(/[^0-9a-zA-Z]/g, '').length
+
+/** Where the cursor goes in a masked text: after this many letters and digits */
+function caretAfter(masked: string, count: number) {
+  let at = 0
+  for (let seen = 0; at < masked.length && seen < count; at++) if (/[0-9a-zA-Z]/.test(masked[at])) seen++
+  return at
+}
 const errorId = (id: string) => 'erro-' + id
 
 /**
@@ -117,7 +131,7 @@ export function RequestFormPage() {
   const screens: Screen[] = [
     { key: PROFILE, name: 'Os seus dados', q: 'Confirme os seus dados', help: 'Entram no pedido automaticamente, a partir do seu perfil.' },
     ...questions.map((question) => ({
-      key: question.id,
+      key: questionKey(question.id),
       name: question.label,
       q: question.label,
       help: takesFiles(question)
@@ -329,11 +343,25 @@ export function RequestFormPage() {
     const props = {
       'aria-invalid': error ? true : undefined,
       'aria-describedby': describedBy('passo-ajuda', error && errorId(q.id)),
-      onBlur: () => setLeft((l) => ({ ...l, [q.id]: true })),
+      // Going from a date to its time is not leaving the question
+      onBlur: (e: FocusEvent<HTMLElement>) => {
+        const to = (e.relatedTarget as HTMLElement | null)?.id
+        if (to !== inputId(q.id) && to !== inputId(timeKey(q.id))) setLeft((l) => ({ ...l, [q.id]: true }))
+      },
     }
     const text = (key: string, mask?: (v: string) => string) => ({
       value: typed[key] ?? '',
-      onChange: (e: { target: { value: string } }) => change(key, mask ? mask(e.target.value) : e.target.value, q.id),
+      onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        const input = e.target
+        if (!mask) return change(key, input.value, q.id)
+        // The mask writes the whole text again, which would put the cursor at its end: it goes back
+        // after as many letters and digits as were before it
+        const before = significant(input.value.slice(0, input.selectionStart ?? input.value.length))
+        const masked = mask(input.value)
+        flushSync(() => change(key, masked, q.id))
+        const at = caretAfter(masked, before)
+        input.setSelectionRange(at, at)
+      },
     })
     let input: ReactNode
     if (q.type === 'long-text') {
@@ -386,7 +414,7 @@ export function RequestFormPage() {
         <input
           id={inputId(q.id)}
           aria-labelledby="passo-titulo"
-          inputMode={q.type === 'number' || q.type === 'nif' ? 'numeric' : undefined}
+          inputMode={q.type === 'number' ? 'decimal' : q.type === 'nif' ? 'numeric' : undefined}
           autoComplete="off"
           className={inputClass(!!error, q.type === 'nif' ? 'max-w-56' : q.type === 'iban' ? 'max-w-[26rem]' : 'max-w-reading')}
           {...props}
@@ -435,7 +463,7 @@ export function RequestFormPage() {
             <li key={q.id} className={cx('flex flex-col gap-2 rounded-md border bg-panel p-5', error ? 'border-2 border-error' : 'border-line')}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="m-0 text-[17px] font-semibold">{q.label}</h3>
-                <button type="button" className={secondarySmall} onClick={() => go(q.id, true)}>
+                <button type="button" className={secondarySmall} onClick={() => go(questionKey(q.id), true)}>
                   <Icon name="pen" size={16} />
                   {'Alterar '}
                   <span className="sr-only">{q.label}</span>
@@ -460,7 +488,11 @@ export function RequestFormPage() {
           e.preventDefault()
           next()
         }}
-        onKeyDown={(e) => enterMovesOn(e, next)}
+        onKeyDown={(e) => {
+          // Holding Enter down is one press, and the summary is only submitted by its button
+          if (e.key === 'Enter' && e.repeat) e.preventDefault()
+          else enterMovesOn(e, screen.key === REVIEW ? () => undefined : next)
+        }}
         className="flex w-full max-w-[900px] flex-col gap-7"
       >
         <div className="flex max-w-reading flex-col gap-3">
