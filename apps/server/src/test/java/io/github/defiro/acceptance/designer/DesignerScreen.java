@@ -144,6 +144,21 @@ final class DesignerScreen implements AutoCloseable {
                 AriaRole.ARTICLE, new Page.GetByRoleOptions().setName(Pattern.compile(": " + name + "$")));
     }
 
+    // ——— the legal deadline of each step (UC06)
+
+    Locator deadline() {
+        return page.getByLabel(Pattern.compile("^Prazo legal"));
+    }
+
+    Locator help(String text) {
+        return page.getByText(text);
+    }
+
+    /** Everything on the screen that is open */
+    Locator content() {
+        return page.locator("body");
+    }
+
     // ——— the request form (UC04)
 
     private Locator formFields() {
