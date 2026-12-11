@@ -90,6 +90,15 @@ function dateProblem(q: Question, text: string) {
   return dateFromText(text) ? '' : `A data de ${inSentence(q.label)} não é possível.`
 }
 
+// As written in Portugal: 1.500 is a thousand and five hundred, 12,5 has a decimal
+const NUMBER = /^-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$/
+const numberOf = (text: string) => Number(text.replace(/\./g, '').replace(',', '.'))
+
+function numberProblem(q: Question, text: string) {
+  if (NUMBER.test(text)) return ''
+  return /^-?[\d.]+$/.test(text) ? `Em «${q.label}», as casas decimais vão depois de uma vírgula, por exemplo 12,5.` : `«${q.label}» tem de ser um número.`
+}
+
 function nifOk(nif: string) {
   const sum = [...nif.slice(0, 8)].reduce((total, d, k) => total + Number(d) * (9 - k), 0)
   const check = 11 - (sum % 11)
@@ -120,7 +129,7 @@ export function problemOf(q: Question, typed: Typed): string {
       if (!time) return `Indique a hora de ${inSentence(q.label)}.`
       return timeOk(time) ? '' : WRONG_TIME
     case 'number':
-      return /^-?\d+([.,]\d+)?$/.test(text) ? '' : `«${q.label}» tem de ser um número.`
+      return numberProblem(q, text)
     case 'single-choice':
       return q.options.includes(text) ? '' : `Escolha uma das opções de «${q.label}».`
     case 'nif': {
@@ -182,7 +191,7 @@ export function answersOf(questions: Question[], typed: Typed): Record<string, u
         answers[q.id] = isoOf(q.id, typed)
         break
       case 'number':
-        answers[q.id] = Number(text.replace(',', '.'))
+        answers[q.id] = numberOf(text)
         break
       case 'yes-no':
         answers[q.id] = text === 'sim'

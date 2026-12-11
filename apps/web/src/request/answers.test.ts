@@ -95,6 +95,7 @@ describe('what is typed in the form', () => {
 
   it('points out a number or a choice that is not one', () => {
     expect(problemOf(km, { km: 'trezentos' })).toBe('«Quilómetros» tem de ser um número.')
+    expect(problemOf(km, { km: '312.5' })).toBe('Em «Quilómetros», as casas decimais vão depois de uma vírgula, por exemplo 12,5.')
     expect(problemOf(motivo, { motivo: 'Passeio' })).toBe('Escolha uma das opções de «Motivo».')
   })
 
@@ -111,6 +112,16 @@ describe('what is typed in the form', () => {
       nif: '234567414',
       iban: 'PT50003500001234567890163',
     })
+  })
+
+  it('reads a number as it is written in Portugal: a point between thousands, a comma before decimals', () => {
+    const typedAs = (km: string) => answersOf(form, { ...complete(), km })
+
+    expect(typedAs('1.500').km).toBe(1500)
+    expect(typedAs('1.500,25').km).toBe(1500.25)
+    expect(typedAs('-12,5').km).toBe(-12.5)
+    expect(problemOf(km, { km: '1.500' })).toBe('')
+    expect(problemOf(km, { km: '1.50' })).toBe('Em «Quilómetros», as casas decimais vão depois de uma vírgula, por exemplo 12,5.')
   })
 
   it('shows each answer in the summary as it was typed', () => {
