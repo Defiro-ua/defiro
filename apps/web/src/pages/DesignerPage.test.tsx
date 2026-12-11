@@ -518,3 +518,236 @@ describe('who handles each step', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível abrir o rascunho.')
   })
 })
+
+describe('the legal deadline of a step', () => {
+  const help = /De 1 a 90 dias úteis/
+  const missing = 'Passo 2 («Validação da chefia»): indique o prazo legal, de 1 a 90 dias úteis.'
+  const outOfRange = 'Passo 2 («Validação da chefia»): o prazo legal tem de ser de 1 a 90 dias úteis.'
+  const anyError = /indique o prazo legal|o prazo legal tem de ser/
+  const wholePath = /o percurso todo pode demorar/
+
+  async function openDeadline(deadline: number | null = null) {
+    vi.mocked(api.loadDraft).mockResolvedValue(stored('Ajudas de custo', { ...reviewStep('a', 'Validação da chefia'), deadline }))
+    const user = open('/workflows/criar/d1?ecra=pp:a')
+    return { user, field: await screen.findByLabelText(/Prazo legal/) }
+  }
+
+  it('says what it takes before anything is typed', async () => {
+    const { field } = await openDeadline()
+
+    expect(field).toHaveAccessibleDescription(help)
+  })
+
+  it('has no error while it is empty and nobody tried to move on', async () => {
+    const { field } = await openDeadline()
+
+    expect(field).not.toHaveAccessibleDescription(anyError)
+  })
+
+  it.each(['0', '91', '200'])('says %s is out of range while typing, before leaving the field or moving on', async (days) => {
+    const { user, field } = await openDeadline()
+
+    await user.type(field, days)
+
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(outOfRange))
+    expect(field).toHaveFocus()
+  })
+
+  it.each(['1', '90'])('has no error while typing %s, an end of the range', async (days) => {
+    const { user, field } = await openDeadline()
+
+    await user.type(field, days)
+
+    expect(field).not.toHaveAccessibleDescription(anyError)
+  })
+
+  it('takes the error away as soon as the value is corrected', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '200')
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(outOfRange))
+
+    await user.type(field, '{Backspace}')
+
+    expect(field).not.toHaveAccessibleDescription(anyError)
+  })
+
+  it('takes the error away when the value is emptied, as an empty field is not out of range', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '200')
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(outOfRange))
+
+    await user.clear(field)
+
+    expect(field).not.toHaveAccessibleDescription(anyError)
+  })
+
+  it('does not ask for a deadline that was emptied until trying to move on', async () => {
+    const { user, field } = await openDeadline(5)
+
+    await user.clear(field)
+
+    expect(field).not.toHaveAccessibleDescription(anyError)
+  })
+
+  it('asks for the deadline when trying to move on without one, and stays', async () => {
+    const { user, field } = await openDeadline()
+
+    await goOn(user)
+
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(missing))
+    expect(await question()).toHaveTextContent('Em quanto tempo tem de ser tratado «Validação da chefia»?')
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('says a value is out of range while typing after trying to move on without one', async () => {
+    const { user, field } = await openDeadline()
+    await goOn(user)
+
+    await user.type(field, '91')
+
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(outOfRange))
+  })
+
+  it('does not move on with a value out of range', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '91')
+
+    await goOn(user)
+
+    expect(await question()).toHaveTextContent('Em quanto tempo tem de ser tratado «Validação da chefia»?')
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('announces that the value is out of range as soon as it is, and not before', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '9')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    await user.type(field, '1')
+
+    expect(screen.getByRole('alert')).toHaveTextContent(outOfRange)
+  })
+
+  it('says how long the whole path can take with a valid deadline', async () => {
+    const { user, field } = await openDeadline()
+
+    await user.type(field, '5')
+
+    expect(document.body).toHaveTextContent('Com este prazo, o percurso todo pode demorar até 5 dias úteis.')
+  })
+
+  it.each(['0', '91'])('does not say how long the whole path can take with %s, out of range', async (days) => {
+    const { user, field } = await openDeadline(5)
+    expect(document.body).toHaveTextContent(wholePath)
+
+    await user.clear(field)
+    await user.type(field, days)
+
+    expect(document.body).not.toHaveTextContent(wholePath)
+  })
+
+  it('says again how long the whole path can take once the value is corrected', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '200')
+    expect(document.body).not.toHaveTextContent(wholePath)
+
+    await user.type(field, '{Backspace}')
+
+    expect(document.body).toHaveTextContent('Com este prazo, o percurso todo pode demorar até 20 dias úteis.')
+  })
+
+  it.each(['0', '91'])('marks the field invalid while typing %s, out of range', async (days) => {
+    const { user, field } = await openDeadline()
+
+    await user.type(field, days)
+
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it.each(['1', '90'])('does not mark the field invalid with %s, an end of the range', async (days) => {
+    const { user, field } = await openDeadline()
+
+    await user.type(field, days)
+
+    expect(field).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('no longer marks the field invalid once the value is corrected', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '200')
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+
+    await user.type(field, '{Backspace}')
+
+    expect(field).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('no longer marks the field invalid when it is emptied before trying to move on', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '200')
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+
+    await user.clear(field)
+
+    expect(field).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('is not asked for the request', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(stored('Ajudas de custo'))
+    const user = open('/workflows/criar/d1?ecra=quem')
+    await question()
+
+    await goOn(user)
+
+    expect(await question()).toHaveTextContent('O percurso está completo?')
+  })
+
+  it('adds up to the total deadline in the summary of the workflow', async () => {
+    const steps = [reviewStep('a', 'Validação da chefia'), { ...reviewStep('b', 'Verificação financeira'), deadline: 10 }]
+    vi.mocked(api.loadDraft).mockResolvedValue(stored('Ajudas de custo', ...steps))
+    open('/workflows/criar/d1?ecra=rever')
+
+    expect(await question()).toHaveTextContent('Confira o workflow antes de o criar')
+    expect(document.body).toHaveTextContent(/Prazo total\D*15 dias úteis/)
+  })
+})
+
+describe('the screens that only flag errors when trying to move on', () => {
+  it('asks a new review step for its name and who handles it only then', async () => {
+    const errors = /Passo 2.*: (falta o nome|escolha quem trata)\./
+    vi.mocked(api.loadDraft).mockResolvedValue(stored('Ajudas de custo'))
+    const user = open('/workflows/criar/d1?ecra=percurso')
+    await question()
+    await user.click(screen.getByRole('button', { name: /^Revisão/ }))
+    expect(await question()).toHaveTextContent('Como se chama o passo 2 e quem o trata?')
+    expect(document.body).not.toHaveTextContent(errors)
+
+    await user.clear(screen.getByLabelText(/Nome do passo/))
+    expect(document.body).not.toHaveTextContent(errors)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/Nome do passo/)).not.toHaveAttribute('aria-invalid', 'true')
+
+    await goOn(user)
+    expect(document.body).toHaveTextContent('Passo 2: falta o nome.')
+    expect(document.body).toHaveTextContent('Passo 2: escolha quem trata.')
+  })
+
+  it('asks a new question for its label and its options only then', async () => {
+    const errors = /falta o rótulo|faltam opções de resposta/i
+    vi.mocked(api.loadDraft).mockResolvedValue(asking(material))
+    const user = open('/workflows/criar/d1?ecra=campos')
+    await question()
+    await user.click(screen.getByRole('button', { name: 'Acrescentar campo' }))
+    expect(await question()).toHaveTextContent('Como é o novo campo?')
+    expect(document.body).not.toHaveTextContent(errors)
+
+    await user.click(screen.getByRole('radio', { name: /^Escolha única/ }))
+    expect(document.body).not.toHaveTextContent(errors)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/^Rótulo/)).not.toHaveAttribute('aria-invalid', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Guardar o campo' }))
+    expect(screen.getByLabelText(/^Rótulo/)).toHaveAccessibleDescription(/falta o rótulo/)
+    expect(screen.getByLabelText(/^Opções de resposta/)).toHaveAccessibleDescription(/faltam opções de resposta/)
+  })
+})
