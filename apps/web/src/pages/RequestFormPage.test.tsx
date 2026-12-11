@@ -132,6 +132,24 @@ describe('the request form', () => {
     expect(title()).toHaveTextContent('Descrição')
   })
 
+  it('works whatever the ids of the questions, even those of its own screens', async () => {
+    vi.mocked(api.openForm).mockResolvedValue({ ...form, fields: [q('dados', 'Destino', 'short-text'), q('rever', 'Motivo', 'short-text')] })
+    open()
+    await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+    await proceed()
+    await userEvent.type(screen.getByRole('textbox', { name: /Destino/ }), 'Lisboa')
+    await proceed()
+    expect(title()).toHaveTextContent('Motivo')
+
+    await userEvent.type(screen.getByRole('textbox', { name: /Motivo/ }), 'Formação')
+    await proceed()
+
+    expect(title()).toHaveTextContent('Confira o pedido antes de submeter')
+    expect(api.submitRequest).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: /^Alterar Destino/ }))
+    expect(title()).toHaveTextContent('Destino')
+  })
+
   it('goes back without losing the answers', async () => {
     open()
     await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })

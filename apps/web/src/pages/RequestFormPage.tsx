@@ -14,8 +14,11 @@ import { paths } from '../routes'
 /** A screen of the form: the profile, one question, or the summary */
 type Screen = { key: string; name: string; q: string; help: string; question?: Question }
 
+// A question's screen is told by its id, which a workflow loaded from a file chooses: its key has
+// a prefix, so that no id can be taken for the profile's screen or the summary's
 const PROFILE = 'dados'
 const REVIEW = 'rever'
+const questionKey = (id: string) => 'pergunta:' + id
 
 const inputId = (id: string) => 'campo-' + id
 const errorId = (id: string) => 'erro-' + id
@@ -86,7 +89,7 @@ export function RequestFormPage() {
   const screens: Screen[] = [
     { key: PROFILE, name: 'Os seus dados', q: 'Confirme os seus dados', help: 'Entram no pedido automaticamente, a partir do seu perfil.' },
     ...questions.map((question) => ({
-      key: question.id,
+      key: questionKey(question.id),
       name: question.label,
       q: question.label,
       help: question.required ? 'Resposta obrigatória.' : 'Pode deixar em branco.',
@@ -290,7 +293,7 @@ export function RequestFormPage() {
             <li key={q.id} className={cx('flex flex-col gap-2 rounded-md border bg-panel p-5', error ? 'border-2 border-error' : 'border-line')}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="m-0 text-[17px] font-semibold">{q.label}</h3>
-                <button type="button" className={secondarySmall} onClick={() => go(q.id, true)}>
+                <button type="button" className={secondarySmall} onClick={() => go(questionKey(q.id), true)}>
                   <Icon name="pen" size={16} />
                   {'Alterar '}
                   <span className="sr-only">{q.label}</span>
