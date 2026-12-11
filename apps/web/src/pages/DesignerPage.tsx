@@ -132,9 +132,9 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   /** What a screen answers: «Percurso» and «Formulário» answer their own screens too */
   const answers = (screen: string) => (kind === 'percurso' ? ofPath(screen) : kind === 'campos' ? ofForm(screen) : screen === known)
   const listScreen = kind === 'percurso' || kind === 'campos'
-  const errorOf = (field: string) => visible.find((p) => p.field === field)?.message || ''
-  const fieldState = (field: string, help?: string) => {
-    const error = errorOf(field)
+  /** A field shows its problem after trying to move on, or straight away if what it holds can already be wrong */
+  const fieldState = (field: string, help?: string, straightAway = false) => {
+    const error = (straightAway ? problems : visible).find((p) => p.field === field)?.message || ''
     return { id: domId(field), wrong: !!error, error, desc: describedBy(help, error && 'erro-' + domId(field)) }
   }
   const complete = (s: Step) => !problems.some((p) => screenOf(p.field).split(':')[1] === s.id)
@@ -410,7 +410,9 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
       </div>
     )
   } else if (step && kind === 'pp') {
-    const f = fieldState(fieldOf(step) + '.deadline', 'ajuda-prazo dias-uteis')
+    // UC06: a deadline out of range is wrong while typing; an empty one is only missing when moving on
+    const filled = step.deadline !== null
+    const f = fieldState(fieldOf(step) + '.deadline', 'ajuda-prazo dias-uteis', filled)
     const others = total - (step.deadline ?? 0)
     body = (
       <div className="flex flex-col gap-2.5">
@@ -441,11 +443,15 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             dias úteis
           </span>
         </span>
-        {f.error && <FieldError id={'erro-' + f.id}>{f.error}</FieldError>}
+        {f.error && (
+          <FieldError id={'erro-' + f.id} alert={filled}>
+            {f.error}
+          </FieldError>
+        )}
         <p aria-live="polite" className="edge mt-2.5 mb-0 flex items-start gap-2 rounded-md bg-soft px-4 py-3.5 text-[15px] leading-[22px]">
           <Icon name="clock" size={18} className="mt-px text-accent-ink" />
           <span>
-            {step.deadline ? `Com este prazo, o percurso todo pode demorar até ${total} dias úteis.` : `Os outros passos somam ${others} dias úteis.`}
+            {filled && !f.wrong ? `Com este prazo, o percurso todo pode demorar até ${total} dias úteis.` : `Os outros passos somam ${others} dias úteis.`}
           </span>
         </p>
       </div>
