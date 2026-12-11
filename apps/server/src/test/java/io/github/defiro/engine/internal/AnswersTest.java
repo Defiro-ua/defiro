@@ -97,6 +97,7 @@ class AnswersTest {
             nif  | 2345674140                 | O NIF tem 9 algarismos.
             nif  | 23456741A                  | O NIF tem 9 algarismos.
             nif  | 234567418                  | O NIF não é válido. Confirme os algarismos.
+            nif  | 000000000                  | O NIF não é válido. Confirme os algarismos.
             iban | ''                         | Indique o IBAN.
             iban | PT5000350000123456789016   | O IBAN português começa por PT50 e tem 25 caracteres.
             iban | ES50003500001234567890163  | O IBAN português começa por PT50 e tem 25 caracteres.

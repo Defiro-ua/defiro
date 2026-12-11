@@ -1,8 +1,8 @@
 # Procedures, tasks and history: what UC13 and the review stories share
 
-**For UC13, UC15, UC17–UC20 and UC25.** These are the Engine's tables and the plugin contract on `feature/UC13-step-contracts` (#65), as the architecture design gives them (2026-10-19, §5 and §7.1), with the decisions below. Pedro confirmed decisions 1 to 8 on #65 (2026-11-29). Decision 9 came after his questions on #74 (2026-12-01).
+**For UC13, UC15, UC17–UC20 and UC25.** These are the Engine's tables and the plugin contract, which #65 took to `develop` on 2026-12-10, as the architecture design gives them (2026-10-19, §5 and §7.1), with the decisions below. Pedro confirmed decisions 1 to 8 on #65 (2026-11-29). Decision 9 came after his questions on #74 (2026-12-01).
 
-**Where things are.** The review stories (UC17, UC18 and UC19, #74) moved onto these tables and were merged into this branch on 2026-11-30. #65 takes UC13's foundation and the review stories to `develop` together. UC13's start and submit are on `feature/UC13-start-submit`, the next PR after #65 (see [A request, from start to submission](#a-request-from-start-to-submission)). The review stories' tests still submit their requests through a test seed (`ProcedureSeed`), which now writes with UC13's own code.
+**Where things are.** The review stories (UC17, UC18 and UC19, #74) moved onto these tables, and #65 took them to `develop` together with UC13's foundation. UC13's start, form and submit are in #83 (see [A request, from start to submission](#a-request-from-start-to-submission)), UC15's files in #84 and UC20's correction in #85. The review stories' tests still submit their requests through a test seed (`ProcedureSeed`), which now writes with UC13's own code.
 
 `ProcedureTablesIT` shows UC13's table rules working against Postgres, and the review stories' tests show the rest.
 
@@ -329,7 +329,7 @@ Pedro's answers to the open points of the first draft (2026-11-29):
 2. **A return gives the requester no task.** The request is `returned` at the request step, and UC20 and UC27 find it by its state.
 3. **The review is Engine code for the MVP** (see [The plugin contract](#the-plugin-contract-packagesplugin-sdk)).
 4. **Files:** `engine.file` and the temporary `engine.file_content`, behind `FileStore`. UC15 replaces the temporary store.
-5. **Merge order:** the review stories into this branch first (done, #74), then #65 takes both to `develop`.
+5. **Merge order:** the review stories into this branch first (done, #74), then #65 took both to `develop` (2026-12-10).
 
 Settled since `develop` came into this branch (f03823c, 2026-12-10):
 

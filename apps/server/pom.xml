@@ -15,13 +15,13 @@
     <name>server</name>
 
     <properties>
-        <spring-modulith.version>2.1.2</spring-modulith.version>
+        <spring-modulith.version>2.2.0</spring-modulith.version>
         <!-- Acceptance tests: Cucumber scenarios over the REST API. Spring Boot manages neither. -->
-        <cucumber.version>8.0.4</cucumber.version>
+        <cucumber.version>8.1.0</cucumber.version>
         <rest-assured.version>6.3.0</rest-assured.version>
         <!-- The Keycloak of deploy/compose.yaml, in a test: the same image, in KeycloakIT. -->
-        <testcontainers-keycloak.version>4.4.0</testcontainers-keycloak.version>
-        <playwright.version>1.64.0</playwright.version>
+        <testcontainers-keycloak.version>4.4.1</testcontainers-keycloak.version>
+        <playwright.version>1.65.2</playwright.version>
     </properties>
 
     <dependencies>
