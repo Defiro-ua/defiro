@@ -195,6 +195,17 @@ describe('correcting a returned request (UC20)', () => {
     expect(await screen.findByRole('button', { name: 'Remover certificado_carimbado.pdf' })).toBeInTheDocument()
   })
 
+  it('tells the requester to wait while the reviewer undoes the return', async () => {
+    vi.mocked(corrections.openCorrection).mockResolvedValue({
+      waiting: 'Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.',
+    })
+    open()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior. Recarregue a página daqui a pouco.',
+    )
+  })
+
   it('says so when the request is no longer waiting to be corrected', async () => {
     vi.mocked(corrections.openCorrection).mockResolvedValue(null)
     open()

@@ -38,6 +38,14 @@ describe('the API of correcting a request', () => {
     await expect(openCorrection('AC-2026-0147')).resolves.toBeNull()
   })
 
+  it('gives what to wait for while the reviewer undoes the return', async () => {
+    answer(409, { detail: 'Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.' })
+
+    await expect(openCorrection('AC-2026-0147')).resolves.toEqual({
+      waiting: 'Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.',
+    })
+  })
+
   it('sends the corrected request again, with the CSRF token', async () => {
     document.cookie = 'XSRF-TOKEN=token-1'
     const result = { reference: 'AC-2026-0147', version: 2, step: 'Validação da chefia', handledBy: 'Chefias da unidade do requerente' }

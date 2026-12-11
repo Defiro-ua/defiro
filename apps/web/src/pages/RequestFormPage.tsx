@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router'
-import { openCorrection, resubmit, type Correction } from '../api/corrections'
+import { openCorrection, resubmit, type Correction, type Waiting } from '../api/corrections'
 import { attachFile, openForm, removeFile, submitRequest, type AttachedFile, type Question, type RequestForm } from '../api/newRequests'
 import { IconButton } from '../components/Button'
 import { Flash, type Notice } from '../components/Flash'
@@ -59,13 +59,13 @@ const FILE_NOTE = 'file:'
 /** What the form starts with: the request just started (UC13), or the one that came back to be corrected (UC20) */
 type Opened = { form: RequestForm; typed: Typed; correction: Correction | null }
 
-async function open(reference: string, correcting: boolean): Promise<Opened | null> {
+async function open(reference: string, correcting: boolean): Promise<Opened | Waiting | null> {
   if (!correcting) {
     const form = await openForm(reference)
     return form && { form, typed: {}, correction: null }
   }
   const correction = await openCorrection(reference)
-  if (!correction) return null
+  if (!correction || 'waiting' in correction) return correction
   const { fields, answers, files, attached } = correction
   // The files of the versions already sent stay with the request; the Engine has not their size
   const sent = files.map((f) => ({ ...f, size: 0 }))
@@ -90,7 +90,7 @@ async function open(reference: string, correcting: boolean): Promise<Opened | nu
 export function RequestFormPage({ correcting = false }: { correcting?: boolean }) {
   const { reference = '' } = useParams()
   const navigate = useNavigate()
-  const [form, setForm] = useState<RequestForm | null | 'gone' | 'failed'>(null)
+  const [form, setForm] = useState<RequestForm | null | 'gone' | 'failed' | Waiting>(null)
   const [correction, setCorrection] = useState<Correction | null>(null)
   const [typed, setTyped] = useState<Typed>({})
   const [at, setAt] = useState(correcting ? REVIEW : PROFILE)
@@ -118,6 +118,7 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
     open(reference, correcting).then(
       (opened) => {
         if (!current) return
+        if (opened && 'waiting' in opened) return setForm(opened)
         setForm(opened?.form ?? 'gone')
         setFiles(opened?.form.files ?? [])
         setTyped(opened?.typed ?? {})
@@ -134,7 +135,7 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
     if (form && typeof form === 'object') focusSoon('passo-titulo')
   }, [form])
 
-  if (form === null || form === 'gone' || form === 'failed') {
+  if (form === null || form === 'gone' || form === 'failed' || 'waiting' in form) {
     return (
       <WizardLayout
         title={correcting ? 'Corrigir pedido' : 'Novo pedido'}
@@ -158,6 +159,11 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
           {form === 'failed' && (
             <p role="alert" className="m-0 font-semibold text-error">
               Não foi possível abrir o formulário. Recarregue a página daqui a pouco.
+            </p>
+          )}
+          {typeof form === 'object' && form && 'waiting' in form && (
+            <p role="alert" className="m-0 text-[17px] leading-[27px] font-semibold">
+              {form.waiting} Recarregue a página daqui a pouco.
             </p>
           )}
         </div>

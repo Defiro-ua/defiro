@@ -26,6 +26,9 @@ export type Correction = {
   notes: NoteFrom[]
 }
 
+/** While the reviewer who returned the request undoes that, its requester waits: what they read */
+export type Waiting = { waiting: string }
+
 /** The request sent again: the version it now is, and the step it went to */
 export type Resubmitted = { reference: string; version: number; step: string; handledBy: string }
 
@@ -40,11 +43,15 @@ export async function listReturned(): Promise<ReturnedRequest[]> {
   return (await response.json()) as ReturnedRequest[]
 }
 
-/** The request to correct, or null if it is not waiting to be corrected, or not this person's */
-export async function openCorrection(reference: string): Promise<Correction | null> {
+/**
+ * The request to correct, what to wait for while its return is being undone, or null if it is not
+ * waiting to be corrected, or not this person's
+ */
+export async function openCorrection(reference: string): Promise<Correction | Waiting | null> {
   const url = `${PROCEDURES}/${encodeURIComponent(reference)}/correction`
   const response = await send('GET', url)
   if (response.status === 404) return null
+  if (response.status === 409) return { waiting: ((await response.json()) as { detail: string }).detail }
   if (!response.ok) throw unexpected('GET', url, response)
   return (await response.json()) as Correction
 }
