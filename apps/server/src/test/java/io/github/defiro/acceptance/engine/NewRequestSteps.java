@@ -15,6 +15,7 @@ import io.github.defiro.acceptance.designer.AssignGroupsSteps;
 import io.github.defiro.acceptance.designer.CreateWorkflowSteps;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -71,7 +72,7 @@ public class NewRequestSteps {
     private final Map<String, UUID> created = new HashMap<>();
 
     // Each scenario counts its requests from its own Given, so none of another scenario is left
-    @Before("@UC13")
+    @Before("@UC13 or @UC15")
     public void noRequestsYet() {
         jdbc.sql("truncate engine.procedure, engine.file_content, engine.reference_counter cascade")
                 .update();
@@ -276,10 +277,24 @@ public class NewRequestSteps {
         submits(person, "Ajudas de custo", answers, Map.of());
     }
 
-    // As the web app does: the request is started, then «Submeter» on its last screen
+    // As the web app does: the request is started, its certificate attached (UC15), then «Submeter»
+    // on its last screen
     private void submits(String person, String workflow, Map<String, String> shown, Map<String, String> profile) {
         startsARequestFor(person, workflow);
         assertThat(started.statusCode()).as(person + " starts the request").isEqualTo(201);
+        assertThat(attach(person, reference, "Certificado de presença", "certificado_presenca.pdf", SampleFiles.pdf())
+                        .statusCode())
+                .as(person + " attaches the certificate")
+                .isEqualTo(201);
+        submitsTheRequestStarted(person, shown, profile);
+    }
+
+    /** The requester submits the request they started, with a complete request's answers (UC15). */
+    public void submitsTheRequestStarted() {
+        submitsTheRequestStarted(requester, example(), Map.of());
+    }
+
+    private void submitsTheRequestStarted(String person, Map<String, String> shown, Map<String, String> profile) {
         Map<String, Object> answers = new LinkedHashMap<>();
         shown.forEach((label, answer) -> answers.put(RequestSteps.field(label), iso(label, answer)));
         Map<String, Object> body = new LinkedHashMap<>();
@@ -294,6 +309,32 @@ public class NewRequestSteps {
                 .body(body)
                 .post(PROCEDURES + "/" + reference + "/submission");
         access.answered(submitted);
+    }
+
+    /** The person attaches a file in the files field with this label of the request (UC15). */
+    public Response attach(String person, String reference, String label, String filename, byte[] content) {
+        return as(person)
+                .multiPart("file", filename, content)
+                .multiPart("field", RequestSteps.field(label))
+                .post(PROCEDURES + "/" + reference + "/files");
+    }
+
+    /** A request to the server as the person, signed in. */
+    public RequestSpecification as(String person) {
+        return people.of(person).request();
+    }
+
+    /** The request the scenario started, and who started it. */
+    public String reference() {
+        return reference;
+    }
+
+    public String requester() {
+        return requester;
+    }
+
+    public Response submitted() {
+        return submitted;
     }
 
     // The names «Novo pedido» shows for this scenario's workflow: other scenarios publish workflows

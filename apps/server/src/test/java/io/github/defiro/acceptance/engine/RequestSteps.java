@@ -43,6 +43,7 @@ public class RequestSteps {
 
     private static final String DATE = "date";
     private static final String DATE_TIME = "date-time";
+    private static final String FILES = "files";
 
     // The form of «Ajudas de custo» (UC04), with the prototype's field ids and choices
     // (apps/web/src/pages/RequestFormPage.tsx). The dates of the certificate are two dates, «Início
@@ -60,6 +61,8 @@ public class RequestSteps {
             new FieldSpecification("regresso", "Regresso", DATE_TIME, true, List.of()),
             new FieldSpecification("certIni", "Início do certificado", DATE, true, List.of()),
             new FieldSpecification("certFim", "Fim do certificado", DATE, true, List.of()),
+            // UC15: the file of the certificate, and any other document
+            new FieldSpecification("certificado", "Certificado de presença", FILES, true, List.of()),
             new FieldSpecification(
                     "transporte",
                     "Transporte",
@@ -67,7 +70,8 @@ public class RequestSteps {
                     true,
                     List.of("Viatura própria", "Transportes públicos", "Viatura de serviço")),
             new FieldSpecification("nif", "NIF", "nif", true, List.of()),
-            new FieldSpecification("iban", "IBAN", "iban", true, List.of()));
+            new FieldSpecification("iban", "IBAN", "iban", true, List.of()),
+            new FieldSpecification("outros", "Outros documentos", FILES, false, List.of()));
 
     // As the scenarios write them, as the screen shows them
     private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");

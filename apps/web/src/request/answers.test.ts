@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Question } from '../api/newRequests'
-import { answersOf, dateFromText, maskDate, maskIban, maskNif, maskTime, problemOf, problems, shown, timeKey, type Typed } from './answers'
+import { answersOf, dateFromText, fileProblem, sizeOf, maskDate, maskIban, maskNif, maskTime, problemOf, problems, shown, timeKey, type Typed } from './answers'
 
 const q = (id: string, label: string, type: string, required = true, options: string[] = []): Question => ({ id, label, type, required, options })
 
@@ -131,5 +131,42 @@ describe('what is typed in the form', () => {
     expect(shown(partida, typed)).toBe('08/11/2026 07:30')
     expect(shown(viatura, typed)).toBe('Não')
     expect(shown(desc, typed)).toBe('Sem resposta')
+  })
+
+  it('asks for a file in a required files question, and shows the names of its files', () => {
+    const certificado = q('certificado', 'Certificado de presença', 'files')
+    const attached = [
+      { id: 'f1', field: 'outros', filename: 'convocatoria.pdf', size: 1200 },
+      { id: 'f2', field: 'outros', filename: 'programa.pdf', size: 800 },
+    ]
+
+    expect(problems([certificado, outros], {}, attached)).toEqual({ certificado: 'Junte um ficheiro em «Certificado de presença».' })
+    expect(problems([certificado], {}, [{ id: 'f3', field: 'certificado', filename: 'certificado.pdf', size: 900 }])).toEqual({})
+    expect(shown(outros, {}, attached)).toBe('convocatoria.pdf, programa.pdf')
+    expect(shown(certificado, {}, attached)).toBe('Sem ficheiros')
+    expect(answersOf([certificado, outros, destino], { destino: 'Lisboa' })).toEqual({ destino: 'Lisboa' })
+  })
+
+  it('points out a certificate that ends before it starts, and takes one of a day', () => {
+    const certFim = q('certFim', 'Fim do certificado', 'date')
+
+    expect(problems([certIni, certFim], { certIni: '09/11/2026', certFim: '08/11/2026' })).toEqual({
+      certFim: 'O fim do certificado tem de ser igual ou depois do início.',
+    })
+    expect(problems([certIni, certFim], { certIni: '09/11/2026', certFim: '09/11/2026' })).toEqual({})
+  })
+
+  it('checks a file before sending it, as the Engine does', () => {
+    expect(fileProblem({ name: 'certificado.PDF', size: 2048 })).toBe('')
+    expect(fileProblem({ name: 'recibo.jpeg', size: 2048 })).toBe('')
+    expect(fileProblem({ name: 'programa.docx', size: 2048 })).toBe('Não foi possível juntar «programa.docx»: não é PDF, JPG nem PNG.')
+    expect(fileProblem({ name: 'vazio.pdf', size: 0 })).toBe('Não foi possível juntar «vazio.pdf»: está vazio.')
+    expect(fileProblem({ name: 'scan.pdf', size: 10 * 1024 * 1024 + 1 })).toBe('Não foi possível juntar «scan.pdf»: tem mais de 10 MB.')
+  })
+
+  it('writes the size of a file as people read it', () => {
+    expect(sizeOf(240 * 1024)).toBe('240 KB')
+    expect(sizeOf(100)).toBe('1 KB')
+    expect(sizeOf(2.4 * 1024 * 1024)).toBe('2,4 MB')
   })
 })

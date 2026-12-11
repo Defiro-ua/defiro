@@ -14,6 +14,11 @@ import java.time.Year;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -175,7 +180,8 @@ class NewRequestsIT {
                         "Ajudas de custo",
                         new RequestData.Requester(
                                 "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
-                        List.of(DESTINO)));
+                        List.of(DESTINO),
+                        List.of()));
     }
 
     @Test
@@ -304,6 +310,30 @@ class NewRequestsIT {
                         .request(procedures.find(reference).orElseThrow().id())
                         .answers())
                 .containsEntry("destino", "Lisboa");
+    }
+
+    @Test
+    void twoSubmissionsAtOnceSubmitTheRequestOnce() throws Exception {
+        deploy("Ajudas de custo", "Todos os trabalhadores", 1);
+        String reference = newRequests.start(draft, ana).orElseThrow().reference();
+        // Both wait at the gate, so they reach the request together, as a double click does
+        CountDownLatch gate = new CountDownLatch(1);
+        Callable<String> submitting = () -> {
+            gate.await();
+            try {
+                newRequests.submit(reference, Map.of("destino", "Lisboa"), ana);
+                return "submitted";
+            } catch (AlreadySubmittedException already) {
+                return "already submitted";
+            }
+        };
+        try (ExecutorService two = Executors.newFixedThreadPool(2)) {
+            List<Future<String>> results = List.of(two.submit(submitting), two.submit(submitting));
+            gate.countDown();
+
+            assertThat(List.of(results.get(0).get(), results.get(1).get()))
+                    .containsExactlyInAnyOrder("submitted", "already submitted");
+        }
     }
 
     @Test

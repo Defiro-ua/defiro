@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listStartable, openForm, startRequest, submitRequest } from './newRequests'
+import { attachFile, listStartable, openForm, removeFile, startRequest, submitRequest } from './newRequests'
 
 function answer(status: number, body?: unknown) {
   const fetch = vi.fn().mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), { status }))
@@ -89,5 +89,42 @@ describe('the API of a new request', () => {
     await expect(startRequest('w1')).rejects.toThrow('answered 500')
     await expect(openForm('AC-2026-0147')).rejects.toThrow('answered 500')
     await expect(submitRequest('AC-2026-0147', {})).rejects.toThrow('answered 500')
+  })
+
+  it('attaches a file in its question, as a multipart form with the CSRF token', async () => {
+    document.cookie = 'XSRF-TOKEN=token-1'
+    const attached = { id: 'f1', field: 'certificado', filename: 'certificado.pdf', size: 8 }
+    const fetch = answer(201, attached)
+    const file = new File(['%PDF-1.7'], 'certificado.pdf', { type: 'application/pdf' })
+
+    await expect(attachFile('AC-2026-0147', 'certificado', file)).resolves.toEqual({ done: true, file: attached })
+    const [url, init] = fetch.mock.calls[0]
+    expect(url).toBe('/api/engine/procedures/AC-2026-0147/files')
+    expect(init.headers).toMatchObject({ 'X-XSRF-TOKEN': 'token-1' })
+    expect(init.headers).not.toHaveProperty('Content-Type')
+    expect((init.body as FormData).get('field')).toBe('certificado')
+    expect((init.body as FormData).get('file')).toBe(file)
+  })
+
+  it('gives the reason a file is not attached', async () => {
+    const file = new File(['PK'], 'programa.pdf')
+    answer(422, { detail: 'Não foi possível juntar «programa.pdf»: não é PDF, JPG nem PNG.' })
+    await expect(attachFile('AC-2026-0147', 'outros', file)).resolves.toEqual({
+      done: false,
+      reason: 'Não foi possível juntar «programa.pdf»: não é PDF, JPG nem PNG.',
+    })
+
+    answer(413, { detail: 'Não foi possível juntar o ficheiro: tem mais de 10 MB.' })
+    await expect(attachFile('AC-2026-0147', 'outros', file)).resolves.toEqual({ done: false, reason: 'Não foi possível juntar o ficheiro: tem mais de 10 MB.' })
+  })
+
+  it('removes a file of the request', async () => {
+    const fetch = answer(204)
+    await expect(removeFile('AC-2026-0147', 'f1')).resolves.toBe(true)
+    expect(fetch.mock.calls[0][0]).toBe('/api/engine/procedures/AC-2026-0147/files/f1')
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'DELETE' })
+
+    answer(404)
+    await expect(removeFile('AC-2026-0147', 'f1')).resolves.toBe(false)
   })
 })

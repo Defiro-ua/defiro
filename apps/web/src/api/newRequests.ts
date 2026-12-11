@@ -1,4 +1,4 @@
-import { send, unexpected } from './http'
+import { csrfHeader, send, unexpected } from './http'
 
 /** A workflow the person may start, as «Novo pedido» lists it (GET /api/engine/workflows) */
 export type Startable = {
@@ -17,11 +17,17 @@ export type Requester = { name: string; jobTitle: string | null; unit: string | 
 /** A question of the request's form (UC04), with its answer type: short-text, date-time, nif… */
 export type Question = { id: string; label: string; type: string; required: boolean; options: string[] }
 
-/** A request started and not submitted yet, with what its form asks */
-export type RequestForm = { reference: string; workflow: string; requester: Requester; fields: Question[] }
+/** A file attached to a request not submitted yet, in the files question with the id `field` (UC15) */
+export type AttachedFile = { id: string; field: string; filename: string; size: number }
+
+/** A request started and not submitted yet, with what its form asks and the files attached so far */
+export type RequestForm = { reference: string; workflow: string; requester: Requester; fields: Question[]; files: AttachedFile[] }
 
 /** Where the submitted request went: the first review step and who handles it */
 export type Submitted = { reference: string; step: string; handledBy: string }
+
+/** The file attached, or why not, as the requester reads it */
+export type Attachment = { done: true; file: AttachedFile } | { done: false; reason: string }
 
 export type Started = { started: true; reference: string } | { started: false; status: 403 | 404 }
 
@@ -64,4 +70,28 @@ export async function submitRequest(reference: string, answers: Record<string, u
   }
   if (!response.ok) throw unexpected('POST', url, response)
   return { done: true, result: (await response.json()) as Submitted }
+}
+
+/** Attaches a file in a files question of the request (UC15): a PDF, JPG or PNG of up to 10 MB */
+export async function attachFile(reference: string, field: string, file: File): Promise<Attachment> {
+  const url = `${PROCEDURES}/${encodeURIComponent(reference)}/files`
+  const body = new FormData()
+  body.append('field', field)
+  body.append('file', file)
+  // the browser writes the multipart Content-Type, with its boundary
+  const response = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', ...csrfHeader() }, body })
+  if (response.status === 422 || response.status === 413 || response.status === 409) {
+    return { done: false, reason: ((await response.json()) as { detail: string }).detail }
+  }
+  if (!response.ok) throw unexpected('POST', url, response)
+  return { done: true, file: (await response.json()) as AttachedFile }
+}
+
+/** Removes a file attached to the request; false if the request has no such file */
+export async function removeFile(reference: string, id: string): Promise<boolean> {
+  const url = `${PROCEDURES}/${encodeURIComponent(reference)}/files/${encodeURIComponent(id)}`
+  const response = await send('DELETE', url)
+  if (response.status === 404) return false
+  if (!response.ok) throw unexpected('DELETE', url, response)
+  return true
 }

@@ -5,6 +5,7 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.FilePayload;
 import io.github.defiro.spec.FieldSpecification;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -20,6 +21,15 @@ final class RequestFormScreen {
 
     RequestFormScreen(Page page) {
         this.page = page;
+    }
+
+    /** As the requester starts it, once signed in: «Novo pedido», then «Iniciar pedido» on the workflow. */
+    void start(String workflow) {
+        page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Novo pedido"))
+                .click();
+        page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Iniciar pedido de " + workflow))
+                .click();
+        page.waitForURL("**/novo-pedido/*");
     }
 
     /** Answers every screen before the question with this label, and stops on it. */
@@ -72,8 +82,36 @@ final class RequestFormScreen {
                 textbox("^Data").pressSequentially(dateAndTime[0]);
                 textbox("^Hora").pressSequentially(dateAndTime[1]);
             }
+            case "files" -> attach(answer.split(", "));
             default -> form().getByRole(AriaRole.TEXTBOX).pressSequentially(answer);
         }
+    }
+
+    /** Chooses these files on the screen of a files question, and waits until each is attached (UC15). */
+    void attach(String... filenames) {
+        FilePayload[] files = new FilePayload[filenames.length];
+        for (int i = 0; i < filenames.length; i++) {
+            files[i] = new FilePayload(filenames[i], "application/octet-stream", SampleFiles.named(filenames[i]));
+        }
+        page.locator("input[type=file]").setInputFiles(files);
+        for (String filename : filenames) {
+            assertThat(attached()).containsText(filename);
+        }
+    }
+
+    /** «Remover» on this file. */
+    void remove(String filename) {
+        page.getByRole(
+                        AriaRole.BUTTON,
+                        new Page.GetByRoleOptions()
+                                .setName("Remover " + filename)
+                                .setExact(true))
+                .click();
+    }
+
+    /** The files attached to the question of this screen. */
+    Locator attached() {
+        return page.getByRole(AriaRole.LIST, new Page.GetByRoleOptions().setName("Ficheiros juntos"));
     }
 
     /** «Continuar», or «Rever o pedido» on the last question. */

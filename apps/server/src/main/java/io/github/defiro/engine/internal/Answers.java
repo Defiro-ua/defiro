@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -17,7 +18,8 @@ import java.util.stream.Collectors;
  * they are kept (UC13): by the field's id, with typed values, dates and times as ISO 8601, and null
  * for a field left empty. The messages are the ones the requester reads next to the field.
  *
- * <p>Files are not answers: they are attached to the request on their own (UC15).
+ * <p>Files are not answers: they are attached to the request on their own (UC15), each in a files
+ * field. The answer of a files field is the list of the ids of its files, or null if it has none.
  */
 final class Answers {
 
@@ -26,21 +28,39 @@ final class Answers {
     static final String IBAN = "iban";
     static final String DEPARTURE = "partida";
     static final String RETURN = "regresso";
+    static final String CERTIFICATE_START = "certIni";
+    static final String CERTIFICATE_END = "certFim";
     static final String NOT_IN_THE_FORM = "Este campo não faz parte do pedido.";
 
     private Answers() {}
 
+    /** The answers to keep, for a request with no files attached. */
+    static Map<String, Object> checked(List<FieldSpecification> form, Map<String, Object> given) {
+        return checked(form, given, Map.of());
+    }
+
     /**
      * The answers to keep, one for every field of the form.
      *
+     * @param attached the ids of the files attached in each files field, by the field's id
      * @throws InvalidAnswersException if a required field is empty, an answer is not of its field's
      *     type, or a field is not in the form
      */
-    static Map<String, Object> checked(List<FieldSpecification> form, Map<String, Object> given) {
+    static Map<String, Object> checked(
+            List<FieldSpecification> form, Map<String, Object> given, Map<String, List<UUID>> attached) {
         Map<String, Object> kept = new LinkedHashMap<>();
         Map<String, String> problems = new LinkedHashMap<>();
         for (FieldSpecification field : form) {
             if (FILES.equals(field.type())) {
+                List<UUID> files = attached.getOrDefault(field.id(), List.of());
+                kept.put(
+                        field.id(),
+                        files.isEmpty()
+                                ? null
+                                : files.stream().map(UUID::toString).toList());
+                if (files.isEmpty() && field.required()) {
+                    problems.put(field.id(), missing(field));
+                }
                 continue;
             }
             Object answer = given.get(field.id());
@@ -58,6 +78,7 @@ final class Answers {
             }
         }
         aReturnAfterTheDeparture(form, kept, problems);
+        theCertificateEndsOnOrAfterItStarts(form, kept, problems);
         Set<String> answered = form.stream()
                 .filter(field -> !FILES.equals(field.type()))
                 .map(FieldSpecification::id)
@@ -88,6 +109,25 @@ final class Answers {
         }
     }
 
+    // TEMPORARY, for UC04 (Candeias), as the rule above: the certificate of attendance of «Ajudas de
+    // custo» cannot end before it starts (UC15)
+    private static void theCertificateEndsOnOrAfterItStarts(
+            List<FieldSpecification> form, Map<String, Object> kept, Map<String, String> problems) {
+        boolean asked = form.stream()
+                        .filter(field -> CERTIFICATE_START.equals(field.id()) || CERTIFICATE_END.equals(field.id()))
+                        .filter(field -> "date".equals(field.type()))
+                        .count()
+                == 2;
+        if (asked
+                && kept.get(CERTIFICATE_START) instanceof String start
+                && kept.get(CERTIFICATE_END) instanceof String end
+                && !problems.containsKey(CERTIFICATE_START)
+                && !problems.containsKey(CERTIFICATE_END)
+                && LocalDate.parse(end).isBefore(LocalDate.parse(start))) {
+            problems.put(CERTIFICATE_END, "O fim do certificado tem de ser igual ou depois do início.");
+        }
+    }
+
     private static boolean isEmpty(Object answer) {
         return answer == null || answer instanceof String text && text.isBlank();
     }
@@ -100,6 +140,7 @@ final class Answers {
             case "yes-no" -> "Responda sim ou não a «" + field.label() + "».";
             case NIF -> "Indique o NIF.";
             case IBAN -> "Indique o IBAN.";
+            case FILES -> "Junte um ficheiro em «" + field.label() + "».";
             default -> "Preencha «" + field.label() + "».";
         };
     }

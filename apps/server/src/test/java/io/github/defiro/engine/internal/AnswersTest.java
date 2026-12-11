@@ -8,6 +8,7 @@ import io.github.defiro.spec.FieldSpecification;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -45,6 +46,7 @@ class AnswersTest {
                         entry("certIni", "2026-11-08"),
                         entry("km", 312),
                         entry("viatura", true),
+                        entry("outros", null),
                         entry("nif", "234567414"),
                         entry("iban", "PT50003500001234567890163"));
     }
@@ -195,8 +197,42 @@ class AnswersTest {
         answers.put("outros", "bilhete.pdf");
 
         assertThat(problems(answers)).containsExactly(entry("outros", "Este campo não faz parte do pedido."));
-        answers.remove("outros");
-        assertThat(Answers.checked(FORM, answers)).doesNotContainKey("outros");
+    }
+
+    @Test
+    void aFilesFieldKeepsTheIdsOfTheFilesAttachedInIt() {
+        UUID ticket = UUID.randomUUID();
+        UUID invoice = UUID.randomUUID();
+
+        assertThat(Answers.checked(FORM, complete(), Map.of("outros", List.of(ticket, invoice))))
+                .containsEntry("outros", List.of(ticket.toString(), invoice.toString()));
+    }
+
+    @Test
+    void aRequiredFilesFieldNeedsAFile() {
+        List<FieldSpecification> form =
+                List.of(new FieldSpecification("certificado", "Certificado de presença", "files", true, List.of()));
+
+        assertThat(catchThrowableOfType(InvalidAnswersException.class, () -> Answers.checked(form, Map.of()))
+                        .fields())
+                .containsExactly(entry("certificado", "Junte um ficheiro em «Certificado de presença»."));
+        assertThat(Answers.checked(form, Map.of(), Map.of("certificado", List.of(UUID.randomUUID()))))
+                .containsKey("certificado");
+    }
+
+    @Test
+    void theCertificateCannotEndBeforeItStarts() {
+        List<FieldSpecification> form = List.of(
+                new FieldSpecification("certIni", "Início do certificado", "date", true, List.of()),
+                new FieldSpecification("certFim", "Fim do certificado", "date", true, List.of()));
+
+        assertThat(catchThrowableOfType(
+                                InvalidAnswersException.class,
+                                () -> Answers.checked(form, Map.of("certIni", "2026-11-09", "certFim", "2026-11-08")))
+                        .fields())
+                .containsExactly(entry("certFim", "O fim do certificado tem de ser igual ou depois do início."));
+        assertThat(Answers.checked(form, Map.of("certIni", "2026-11-08", "certFim", "2026-11-08")))
+                .containsEntry("certFim", "2026-11-08");
     }
 
     @Test

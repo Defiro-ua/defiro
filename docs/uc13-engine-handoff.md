@@ -175,6 +175,10 @@
 
 See [What the review stories added](#what-the-review-stories-added).
 
+### `engine.pending_file`: a file attached before the request is submitted (UC15)
+
+`engine.file` only has the files of a submitted version, so a file the requester attaches while filling in the request waits here: the procedure, the files field it is in (`field`, the field's id), its name, `storage_key`, `sha256`, `size` and `attached_at`. Its bytes go to the File store under its id, as every file's do. When the request is submitted, its pending files move to `engine.file` with the version (`PendingFiles.submitted`), keeping their ids, and the answer of each files field becomes the list of its files' ids. A file removed before then is deleted, bytes included (`FileStore.delete`).
+
 ## Common operations
 
 **Inbox: the open tasks I may act on**
@@ -209,6 +213,22 @@ where procedure = :procedure order by version desc limit 2;
 - **Return:** `state = 'returned'`, `current_step` back to the request step, and a `returned` entry with the task, the reasons and the message in `details`. **The requester gets no task:** UC20 and UC27 find returned requests by their state.
 - **Reject:** `state = 'rejected'`, `closed_at = now()`, and a `rejected` entry with the task, the reasons and the message.
 - **Undo** (`Decisions.undo`), possible until the next step is decided: the task the decision opened is completed as `withdrawn` and its notes are deleted; the decided task opens again; the procedure goes back to that step, `in-progress`, with `closed_at` empty; and an `undone` entry names the task, with the withdrawn task in `details.withdrew`.
+
+## Attaching files (UC15)
+
+While the request is `started`, only its requester can attach and remove files:
+
+```
+POST   /api/engine/procedures/{reference}/files        multipart: field (the files field's id), file
+DELETE /api/engine/procedures/{reference}/files/{id}
+```
+
+- 201 with `{id, field, filename, size}`; 204 once removed.
+- 422 with the reason in `detail`: «Não foi possível juntar «programa.docx»: não é PDF, JPG nem PNG.», «…: está vazio.», or a field that takes no files. A file is told by its first bytes, whatever its name says.
+- 413 for a file of more than 10 MB: «Não foi possível juntar o ficheiro: tem mais de 10 MB.» Spring reads the file when the controller asks for it (`spring.servlet.multipart.resolve-lazily`), so the controller can answer it; nginx lets bodies of up to 11 MB through.
+- 404 for anyone else's request, or a file it does not have; 409 once the request is submitted.
+- `GET …/form` lists the files attached so far, so they are still there when the page is opened again.
+- On submit, a required files field needs a file: «Junte um ficheiro em «Certificado de presença».» The certificate cannot end before it starts: «O fim do certificado tem de ser igual ou depois do início.», found by the ids `certIni` and `certFim`, as the return after the departure is.
 
 ## A request, from start to submission
 
@@ -302,21 +322,22 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 ## Still open
 
 1. **Units** (Candeias). Will the Designer offer a unit as who handles a step, or only groups? Until we know, `AssigneeRule.Unit` stays as the fallback (decision 9). #73 keeps a person's unit as text, so the rule holds the unit's name.
-2. **Files attached before submitting.** `engine.file` points at a data version, which exists only once the request is submitted. A file attached while the form is being filled in (UC13, UC15) has to be kept until the submission and linked then.
-3. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
-4. **The form of «Ajudas de custo»** (Candeias). Nothing groups fields into its eight screens yet, its expenses have no answer type, and a form cannot say that a date comes after another. NIF and IBAN have answer types now (`nif`, `iban`), which a workflow loaded from a file can use. The designer does not offer them as cards yet, since that is UC04's choice.
-5. **Requests started and never submitted** (Pedro, on #83). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, so those rows pile up. Who removes them, and after how long?
+2. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
+3. **The form of «Ajudas de custo»** (Candeias). Nothing groups fields into its eight screens yet, its expenses have no answer type, and a form cannot say that a date comes after another. NIF and IBAN have answer types now (`nif`, `iban`), which a workflow loaded from a file can use. The designer does not offer them as cards yet, since that is UC04's choice.
+4. **Requests started and never submitted, and their files** (Pedro, on #83 and #84). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, and the files attached to it stay with it, so those rows and their bytes pile up. Who removes them, and after how long? And should a request have a limit on how many files it takes?
 
-**Proposed for UC13 (2026-12-02), for the team to confirm:**
+**Proposed for UC13 (2026-12-02) and UC15, for the team to confirm:**
 - **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
 - **Who may start a workflow** is checked when the request is started, not again when it is submitted. A request someone started stays theirs to submit, even if they leave the workflow's group meanwhile (Pedro, on #83).
 - **NIF and IBAN** are answer types of their own, checked for their check digits as well as their format, as the pending alterations ask (§4, task 06). UC13's feature uses 234 567 414 and PT50 0035 0000 1234 5678 9016 3, which pass it, and since #87 the examples of UC17 to UC19 use them too.
 - **The certificate's dates** are not flagged by UC13. UC22's final checks (`FinalChecks`, on `feature/UC22-validate-close`) work out the mismatch from the answers. The form's red warning, once it is built, only warns: the requester can go on.
 - **The short privacy notice** (pending alterations §2.4) goes on UC13's form, though #30 does not list it. It is the workflow's own notice, with a link to the full one, and says what the workflow's process type says (purpose, legal basis, retention). The Designer does not keep process types yet (UC03, the catalogue of the pending alterations), so the form has no notice to show yet.
+- **Files attached before submitting** (UC15, #84) wait in `engine.pending_file`, and move to `engine.file` with the version they are submitted with, keeping their ids (see [Attaching files](#attaching-files-uc15)). `engine.file` itself does not change.
 
 ## Still to do
 
 - **UC13 · the screens of «Ajudas de custo».** «Novo pedido» and the form are in the web app (`NewRequestPage`, `RequestFormPage`). The form asks one question per screen, as the prototype does for a workflow without a form model. The eight screens of «Ajudas de custo» («Deslocação», «Datas», «Certificado de presença», …), its expenses and its calendar button wait for the form model (Candeias), and so do UC13's `@browser` scenarios, which are written for them.
 - **UC13 · NIF and IBAN kept encrypted and shown masked** (legal requirements §3.2, §7.2).
 - **UC20 · resubmit.** First call `Waits.forRequester(procedure)`, and refuse with `WaitException` (409) while a reviewer is still changing an undone return. Then add the next data version, withdraw any task still open (`Tasks.withdraw`), move the procedure back to its first review step, open that step's task through `Tasks.open`, and record a `resubmitted` entry with the version. That is what `ProcedureSeed.resubmit` does today, and it then goes away.
-- **UC15 · files.** The File store replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`.
+- **UC15 · expenses.** Criteria 1 to 4 and 8 of #31: an expense is a row of type, date, amount and receipt, and the form fields of UC04 have no answer type for it. They wait for the form model (Candeias), as the eight screens do.
+- **UC15 · the File store.** The real one replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`. Attaching does not depend on which one it is. Unlike the temporary one, its `put` and `delete` will not be part of the transaction: the bytes of a file whose transaction rolls back after `put` stay behind, and a `delete` before the commit loses the bytes even if the transaction then rolls back. So it should delete only after the commit, and something has to remove what a rolled-back `put` leaves (Pedro, on #84).
