@@ -248,7 +248,7 @@ export function RequestFormPage() {
         <input
           id={inputId(q.id)}
           aria-labelledby="passo-titulo"
-          inputMode={q.type === 'number' || q.type === 'nif' ? 'numeric' : undefined}
+          inputMode={q.type === 'number' ? 'decimal' : q.type === 'nif' ? 'numeric' : undefined}
           autoComplete="off"
           className={inputClass(!!error, q.type === 'nif' ? 'max-w-56' : q.type === 'iban' ? 'max-w-[26rem]' : 'max-w-reading')}
           {...props}

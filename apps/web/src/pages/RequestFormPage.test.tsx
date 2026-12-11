@@ -183,6 +183,18 @@ describe('the request form', () => {
     expect(screen.getByText('Indique a hora de partida.')).toBeInTheDocument()
   })
 
+  it('opens a keyboard with a comma for a number, and one of digits for the NIF', async () => {
+    vi.mocked(api.openForm).mockResolvedValue({ ...form, fields: [q('km', 'Quilómetros', 'number'), q('nif', 'NIF', 'nif')] })
+    open()
+    await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+    await proceed()
+
+    expect(screen.getByRole('textbox', { name: /Quilómetros/ })).toHaveAttribute('inputmode', 'decimal')
+    await userEvent.type(screen.getByRole('textbox', { name: /Quilómetros/ }), '312,5')
+    await proceed()
+    expect(screen.getByRole('textbox', { name: /NIF/ })).toHaveAttribute('inputmode', 'numeric')
+  })
+
   it('goes back without losing the answers', async () => {
     open()
     await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
