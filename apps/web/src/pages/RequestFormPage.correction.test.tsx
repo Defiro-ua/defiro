@@ -107,6 +107,20 @@ describe('correcting a returned request (UC20)', () => {
     expect(screen.queryByText(/«»/)).not.toBeInTheDocument()
   })
 
+  it('says which file a note on a file is about', async () => {
+    vi.mocked(corrections.openCorrection).mockResolvedValue({
+      ...correction,
+      answers: { ...correction.answers, certificado: ['f1', 'f2'] },
+      files: [...correction.files, { id: 'f2', field: 'certificado', filename: 'bilhete.pdf' }],
+      notes: [{ field: 'file:f2', label: 'bilhete.pdf', text: 'Está ilegível.', author: 'Carla Sousa, Técnica Superior' }],
+    })
+    open()
+
+    const certificado = await part('Certificado de presença')
+    expect(within(certificado).getByText(/Nota de Carla Sousa, Técnica Superior, sobre «bilhete\.pdf»/)).toBeInTheDocument()
+    expect(within(certificado).getByText(/Está ilegível\./)).toBeInTheDocument()
+  })
+
   it('«Ir para o campo» goes to the question, with the note beside it and the answer to correct', async () => {
     open()
 

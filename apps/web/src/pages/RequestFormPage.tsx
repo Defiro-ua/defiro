@@ -201,7 +201,9 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
   const sent = correction?.files.map((f) => f.id) ?? []
   const notesOn = (q: Question) =>
     (correction?.notes ?? []).filter((n) => n.field === q.id || files.some((f) => f.field === q.id && n.field === FILE_NOTE + f.id))
-  const notesOf = (q: Question) => notesOn(q).map((n, i) => <NoteFrom key={i} quem={n.author} texto={n.text} />)
+  // A note on a file says which, as a files question can have several (its label is the file's name)
+  const notesOf = (q: Question) =>
+    notesOn(q).map((n, i) => <NoteFrom key={i} quem={n.author} texto={n.text} sobre={n.field.startsWith(FILE_NOTE) ? n.label : undefined} />)
   const verb = correcting ? 'reenviar' : 'submeter'
   // What the reviewer wrote, if anything, as RequestPage says it: a return with notes needs no message
   const told = correction
