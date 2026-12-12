@@ -25,6 +25,8 @@ public class AttachFilesSteps {
     private final Map<String, String> ids = new HashMap<>();
     // What someone tried on another person's request
     private final List<Response> tries = new ArrayList<>();
+    // What a reviewer got for each file their request shows, by its name
+    private final Map<String, Response> opened = new HashMap<>();
 
     @Given("{person} started a request for {string}")
     public void startedARequestFor(String person, String workflow) {
@@ -83,6 +85,26 @@ public class AttachFilesSteps {
     @Then("neither is done")
     public void neitherIsDone() {
         assertThat(tries).extracting(Response::statusCode).containsOnly(404);
+    }
+
+    // By the ids the request shows them, as the links of the web app do
+    @When("{person} opens the files of her/his request")
+    public void opensTheFilesOfTheRequest(String person) {
+        String request = PROCEDURES + "/" + newRequests.reference();
+        Response shown = newRequests.as(person).get(request);
+        assertThat(shown.statusCode()).as(person + " opens the request").isEqualTo(200);
+        List<Map<String, Object>> files = shown.jsonPath().getList("files");
+        files.forEach(file -> opened.put(
+                (String) file.get("filename"), newRequests.as(person).get(request + "/files/" + file.get("id"))));
+    }
+
+    @Then("(s)he gets {string} and {string} as (s)he attached them")
+    public void getsTheFilesAsTheyWereAttached(String one, String other) {
+        assertThat(opened).containsKeys(one, other);
+        assertThat(List.of(one, other)).allSatisfy(filename -> {
+            assertThat(opened.get(filename).statusCode()).as(filename).isEqualTo(200);
+            assertThat(opened.get(filename).asByteArray()).as(filename).isEqualTo(SampleFiles.named(filename));
+        });
     }
 
     @Then("{person}'s request still has {string}")

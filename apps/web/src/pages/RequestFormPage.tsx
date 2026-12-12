@@ -51,6 +51,10 @@ function caretAfter(masked: string, count: number) {
 }
 const errorId = (id: string) => 'erro-' + id
 
+// What a files question says: the kinds it takes, and to leave out other people's data that is not
+// needed (pending alterations, UC15)
+const FILES_HELP = 'PDF, JPG ou PNG, até 10 MB cada. Junte só o que é preciso. Evite documentos com dados de outras pessoas que não sejam necessários.'
+
 /**
  * E04 · The request form (UC13): one screen per question, as the prototype does for a workflow
  * whose screens the Designer does not group yet, after the requester's profile, and before a
@@ -135,7 +139,7 @@ export function RequestFormPage() {
       name: question.label,
       q: question.label,
       help: takesFiles(question)
-        ? (question.required ? 'Junte pelo menos um ficheiro. ' : 'Se não tiver, continue. ') + 'PDF, JPG ou PNG, até 10 MB cada.'
+        ? (question.required ? 'Junte pelo menos um ficheiro. ' : 'Se não tiver, continue. ') + FILES_HELP
         : question.required
           ? 'Resposta obrigatória.'
           : 'Pode deixar em branco.',
