@@ -422,7 +422,7 @@ describe('the request form', () => {
 
     it('removes a file, and says so', async () => {
       vi.mocked(api.openForm).mockResolvedValue({ ...withFiles, files: [attached({})] })
-      vi.mocked(api.removeFile).mockResolvedValue(true)
+      vi.mocked(api.removeFile).mockResolvedValue({ done: true })
       await atTheCertificate()
 
       await userEvent.click(screen.getByRole('button', { name: 'Remover certificado.pdf' }))
@@ -430,6 +430,19 @@ describe('the request form', () => {
       expect(api.removeFile).toHaveBeenCalledWith('AC-2026-0147', 'f1')
       expect(screen.queryByRole('list', { name: 'Ficheiros juntos' })).not.toBeInTheDocument()
       expect(await screen.findByText('Ficheiro removido')).toBeInTheDocument()
+    })
+
+    it('keeps a file that could not be removed, and says why', async () => {
+      const reason = 'Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.'
+      vi.mocked(api.openForm).mockResolvedValue({ ...withFiles, files: [attached({})] })
+      vi.mocked(api.removeFile).mockResolvedValue({ done: false, reason })
+      await atTheCertificate()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Remover certificado.pdf' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(reason)
+      expect(screen.getByRole('list', { name: 'Ficheiros juntos' })).toHaveTextContent('certificado.pdf')
+      expect(screen.queryByText('Ficheiro removido')).not.toBeInTheDocument()
     })
 
     it('keeps the files attached before the page was opened again', async () => {

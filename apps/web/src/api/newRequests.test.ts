@@ -120,11 +120,19 @@ describe('the API of a new request', () => {
 
   it('removes a file of the request', async () => {
     const fetch = answer(204)
-    await expect(removeFile('AC-2026-0147', 'f1')).resolves.toBe(true)
+    await expect(removeFile('AC-2026-0147', 'f1')).resolves.toEqual({ done: true })
     expect(fetch.mock.calls[0][0]).toBe('/api/engine/procedures/AC-2026-0147/files/f1')
     expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'DELETE' })
 
+    // it was already gone
     answer(404)
-    await expect(removeFile('AC-2026-0147', 'f1')).resolves.toBe(false)
+    await expect(removeFile('AC-2026-0147', 'f1')).resolves.toEqual({ done: true })
+  })
+
+  it('gives why a file was not removed, such as while the return is being undone (UC20)', async () => {
+    const reason = 'Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.'
+    answer(409, { detail: reason })
+
+    await expect(removeFile('AC-2026-0147', 'f1')).resolves.toEqual({ done: false, reason })
   })
 })

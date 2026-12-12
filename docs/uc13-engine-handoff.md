@@ -216,7 +216,7 @@ where procedure = :procedure order by version desc limit 2;
 
 ## Attaching files (UC15)
 
-While the request is `started`, only its requester can attach and remove files:
+While the request is `started`, or `returned` to be corrected (UC20), only its requester can attach and remove files:
 
 ```
 POST   /api/engine/procedures/{reference}/files        multipart: field (the files field's id), file
@@ -226,9 +226,26 @@ DELETE /api/engine/procedures/{reference}/files/{id}
 - 201 with `{id, field, filename, size}`; 204 once removed.
 - 422 with the reason in `detail`: «Não foi possível juntar «programa.docx»: não é PDF, JPG nem PNG.», «…: está vazio.», or a field that takes no files. A file is told by its first bytes, whatever its name says.
 - 413 for a file of more than 10 MB: «Não foi possível juntar o ficheiro: tem mais de 10 MB.» Spring reads the file when the controller asks for it (`spring.servlet.multipart.resolve-lazily`), so the controller can answer it; nginx lets bodies of up to 11 MB through.
-- 404 for anyone else's request, or a file it does not have; 409 once the request is submitted.
+- 404 for anyone else's request, or a file it does not have; 409 while the request is with its reviewers, or once it ended.
 - `GET …/form` lists the files attached so far, so they are still there when the page is opened again.
 - On submit, a required files field needs a file: «Junte um ficheiro em «Certificado de presença».» The certificate cannot end before it starts: «O fim do certificado tem de ser igual ou depois do início.», found by the ids `certIni` and `certFim`, as the return after the departure is.
+
+## Correcting a returned request (UC20)
+
+`Corrections`, for the requester of a `returned` request only:
+
+```
+GET  /api/engine/returned                                the person's returned requests, for their inbox
+GET  /api/engine/procedures/{reference}/correction       the request to correct
+POST /api/engine/procedures/{reference}/resubmission     {"expectedVersion": 1, "answers": {fieldId: value, …}}
+```
+
+- `returned` gives `[{reference, workflow, by, reasons, at}]`, the request started first at the top: who returned each, why, and when. The temporary inbox lists them first, with «Corrigir». UC27 (Daniel) builds the real inbox.
+- `correction` gives the form's `fields`, the `answers` and `version` of the last version, its `files` (`{id, field, filename}`, kept from the versions sent, and not removable), the files `attached` since it came back, the `returned` decision (`{by, reasons, message}`) and the `notes` sent with it (`{field, label, text, author}`; a note on a file has the field `file:<id>`). 404 if the request is not returned, or not this person's.
+- `resubmission` says in `expectedVersion` which `version` of the correction was corrected. If the request was corrected and returned again since, in another tab, it answers 409 and asks to reload the page, so old answers never replace newer ones (Daniel, on #85). It checks the answers as a submission does (422, field by field). A files field keeps the files of the last version and adds those attached since. Then, in one transaction: any task still open on the request is withdrawn, the first review step gets a new task, the next version is added, the procedure is `in-progress` at that step, and a `resubmitted` entry keeps the version, who sent it as they were then, and where it went. 200 with `{reference, version, step, handledBy}`.
+- 409 when the request is not returned any more (`NotReturnedException`: «O pedido … não está à espera de correção.»), while the reviewer who returned it is undoing that (`WaitException`), or when nobody can handle the first review step. 404 for anyone else's request.
+- The request goes back to the **first review step**, as #32 says, not to the step that returned it, as the prototype does.
+- The web app corrects it in `RequestFormPage` (`/pedidos/{reference}/corrigir`): it opens on the summary, with who returned it and why, and each note next to its field, highlighted, with «Ir para o campo». «Reenviar pedido» sends it, and the inbox says «Pedido reenviado».
 
 ## A request, from start to submission
 
@@ -324,7 +341,7 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 1. **Units** (Candeias). Will the Designer offer a unit as who handles a step, or only groups? Until we know, `AssigneeRule.Unit` stays as the fallback (decision 9). #73 keeps a person's unit as text, so the rule holds the unit's name.
 2. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
 3. **The form of «Ajudas de custo»** (Candeias). Nothing groups fields into its eight screens yet, its expenses have no answer type, and a form cannot say that a date comes after another. NIF and IBAN have answer types now (`nif`, `iban`), which a workflow loaded from a file can use. The designer does not offer them as cards yet, since that is UC04's choice.
-4. **Requests started and never submitted, and their files** (Pedro, on #83 and #84). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, and the files attached to it stay with it, so those rows and their bytes pile up. Who removes them, and after how long? And should a request have a limit on how many files it takes?
+4. **Requests started and never submitted, and their files** (Pedro, on #83 and #84). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, and the files attached to it stay with it, so those rows and their bytes pile up. Who removes them, and after how long? And should a request have a limit on how many files it takes? Files attached while correcting a returned request (UC20) are left behind the same way if the reviewer undoes the return and then approves or rejects the request: only a resubmission moves them to the request, so the reviewer never sees them and the requester can no longer remove them (Daniel, on #85).
 
 **Proposed for UC13 (2026-12-02) and UC15, for the team to confirm:**
 - **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
@@ -338,6 +355,7 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 
 - **UC13 · the screens of «Ajudas de custo».** «Novo pedido» and the form are in the web app (`NewRequestPage`, `RequestFormPage`). The form asks one question per screen, as the prototype does for a workflow without a form model. The eight screens of «Ajudas de custo» («Deslocação», «Datas», «Certificado de presença», …), its expenses and its calendar button wait for the form model (Candeias), and so do UC13's `@browser` scenarios, which are written for them.
 - **UC13 · NIF and IBAN kept encrypted and shown masked** (legal requirements §3.2, §7.2).
-- **UC20 · resubmit.** First call `Waits.forRequester(procedure)`, and refuse with `WaitException` (409) while a reviewer is still changing an undone return. Then add the next data version, withdraw any task still open (`Tasks.withdraw`), move the procedure back to its first review step, open that step's task through `Tasks.open`, and record a `resubmitted` entry with the version. That is what `ProcedureSeed.resubmit` does today, and it then goes away.
+- **UC20 · the review stories' resubmissions** (Pedro). Their steps still resubmit through `ProcedureSeed.resubmit`, not through `Corrections`. Since #87 their examples use UC13's NIF and IBAN, which pass a real resubmission's checks, so once #85 reaches `develop` they can move onto `Corrections`. The seed's `resubmit` only goes if `DecisionsIT`, `NotesIT` and `ReturnAndRejectIT` stop using it too.
+- **UC20 · removing a file already sent**, while correcting, is not possible yet.
 - **UC15 · expenses.** Criteria 1 to 4 and 8 of #31: an expense is a row of type, date, amount and receipt, and the form fields of UC04 have no answer type for it. They wait for the form model (Candeias), as the eight screens do.
 - **UC15 · the File store.** The real one replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`. Attaching does not depend on which one it is. Unlike the temporary one, its `put` and `delete` will not be part of the transaction: the bytes of a file whose transaction rolls back after `put` stay behind, and a `delete` before the commit loses the bytes even if the transaction then rolls back. So it should delete only after the commit, and something has to remove what a rolled-back `put` leaves (Pedro, on #84).

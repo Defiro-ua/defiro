@@ -69,9 +69,9 @@ class AttachmentController {
                 HttpStatus.CONTENT_TOO_LARGE, "Não foi possível juntar o ficheiro: tem mais de 10 MB.");
     }
 
-    /** 409: a submitted request keeps its files. */
-    @ExceptionHandler
-    ProblemDetail submitted(AlreadySubmittedException submitted) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, submitted.getMessage());
+    /** 409: a submitted request keeps its files, and its requester waits while a return is undone. */
+    @ExceptionHandler({AlreadySubmittedException.class, WaitException.class})
+    ProblemDetail conflict(RuntimeException conflict) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, conflict.getMessage());
     }
 }
