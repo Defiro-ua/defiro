@@ -72,8 +72,8 @@ Feature: Assign a group or unit to each step
       Given the path is "Pedido", "Validação da chefia"
       Then the path shows "Pedido" made by "Todos os trabalhadores" and "Validação da chefia" handled by "Chefias da unidade do requerente"
 
-  # The inbox is UC27's (Engine): this rule runs once it exists.
-  @wip
+  # The inbox is UC27's (Engine). The request is submitted by Ana Ferreira through UC13, and the
+  # people of «Divisão Financeira» are the mockup's Carla Dias (InboxSteps).
   Rule: When a request reaches a step, the task appears in the inbox of the people in that step's group
 
     Scenario: The task reaches the step's group

@@ -4,6 +4,8 @@ import io.github.defiro.plugin.AssigneeRule;
 import io.github.defiro.spec.StepSpecification;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,15 +36,31 @@ class Tasks {
     private final JdbcClient jdbc;
     private final JsonMapper json;
     private final Candidates candidates;
+    private final Clock clock;
+    private final WorkingDays workingDays;
 
-    Tasks(JdbcClient jdbc, JsonMapper json, Candidates candidates) {
+    Tasks(JdbcClient jdbc, JsonMapper json, Candidates candidates, Clock clock, WorkingDays workingDays) {
         this.jdbc = jdbc;
         this.json = json;
         this.candidates = candidates;
+        this.clock = clock;
+        this.workingDays = workingDays;
     }
 
-    /** An open task, with what the inbox shows of it. */
-    record OpenTask(UUID id, UUID procedure, String reference, String stepName, String requesterName, UUID takenBy) {}
+    /**
+     * An open task, with what the inbox shows of it: the requester as the request is now, the
+     * workflow's name, and the due date, or null when the step has no deadline.
+     */
+    record OpenTask(
+            UUID id,
+            UUID procedure,
+            String reference,
+            String stepName,
+            String requesterName,
+            UUID takenBy,
+            String requesterJobTitle,
+            String workflow,
+            LocalDate dueOn) {}
 
     /** A task as it is now: open, taken by someone or not, or completed with its outcome. */
     record Task(UUID id, UUID procedure, String step, String outcome, UUID takenBy) {
@@ -132,7 +150,8 @@ class Tasks {
 
     /**
      * Opens the task of a step of this request for its candidates, chosen now: the requester is
-     * never one of them. They take part in the procedure from now on. With nobody to handle it, no
+     * never one of them. It is due when the step's deadline, in working days from today, ends
+     * (UC06). They take part in the procedure from now on. With nobody to handle it, no
      * task is opened (Pedro, 2026-11-29): whatever would take the request there is refused, the
      * submission and the resubmission too (UC13, UC20).
      */
@@ -147,13 +166,15 @@ class Tasks {
 
     private UUID open(UUID procedure, StepSpecification step, Map<String, Object> rule, List<UUID> people) {
         UUID id = UUID.randomUUID();
+        LocalDate dueOn = step.deadline() == null ? null : workingDays.dueOn(LocalDate.now(clock), step.deadline());
         jdbc.sql("""
-                        insert into engine.task (id, procedure, step, assignee_rule)
-                        values (:id, :procedure, :step, cast(:rule as jsonb))""")
+                        insert into engine.task (id, procedure, step, assignee_rule, due_on)
+                        values (:id, :procedure, :step, cast(:rule as jsonb), :dueOn)""")
                 .param("id", id)
                 .param("procedure", procedure)
                 .param("step", step.id())
                 .param("rule", json.writeValueAsString(rule))
+                .param("dueOn", dueOn)
                 .update();
         for (UUID candidate : people) {
             jdbc.sql("insert into engine.task_candidate (task, person) values (:task, :person)")
@@ -178,7 +199,10 @@ class Tasks {
                 .list();
     }
 
-    /** The open tasks this person may act on, the oldest first: their inbox. */
+    /**
+     * The open tasks this person may act on: their inbox, the most urgent first, by due date, then
+     * those with no due date, the oldest first.
+     */
     List<OpenTask> openFor(UUID person) {
         return jdbc.sql(OPEN_FOR_PERSON)
                 .param("person", person)
@@ -193,14 +217,12 @@ class Tasks {
                 .findFirst();
     }
 
-    // The step's name is in the procedure's own copy of the specification; the requester's, in the
-    // request as it is now. Only constants, joined when compiled: no query is built at run time.
-    private static final String OPEN = """
-            select t.id, t.procedure, p.reference, t.taken_by,
-                   (select s ->> 'name' from jsonb_array_elements(p.specification -> 'steps') s
-                    where s ->> 'id' = t.step) as step_name,
-                   """ + Procedures.CURRENT_REQUESTER_OF_P + """
-             ->> 'name' as requester_name
+    // The step's name and the workflow's are in the procedure's own copy of the specification; the
+    // requester's, in the request as it is now. Only constants, joined when the class loads: no query
+    // is built at run time.
+    private static final String OPEN = "select t.id, t.procedure, p.reference, t.taken_by, t.due_on, "
+            + Procedures.stepNameOfP("t.step") + " as step_name, " + Procedures.WORKFLOW_AND_REQUESTER_OF_P + """
+
             from engine.task t
             join engine.procedure p on p.id = t.procedure
             where t.completed_at is null
@@ -212,7 +234,7 @@ class Tasks {
 
     private static final String OPEN_FOR_PERSON = OPEN + """
             and exists (select 1 from engine.task_candidate c where c.task = t.id and c.person = :person)
-            order by t.created_at""";
+            order by t.due_on nulls last, t.created_at""";
 
     private static OpenTask openTask(ResultSet row, int n) throws SQLException {
         return new OpenTask(
@@ -221,6 +243,9 @@ class Tasks {
                 row.getString("reference"),
                 row.getString("step_name"),
                 row.getString("requester_name"),
-                row.getObject("taken_by", UUID.class));
+                row.getObject("taken_by", UUID.class),
+                row.getString("requester_job_title"),
+                row.getString("workflow"),
+                row.getObject("due_on", LocalDate.class));
     }
 }

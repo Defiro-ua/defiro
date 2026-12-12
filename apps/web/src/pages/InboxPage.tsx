@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { listReturned, type ReturnedRequest } from '../api/corrections'
 import { listInbox, take, undoDecision, type InboxItem } from '../api/engine'
 import { Button } from '../components/Button'
 import { Chip } from '../components/Chip'
@@ -15,12 +14,12 @@ import { useArrival } from '../review/useArrival'
 import { paths } from '../routes'
 
 /**
- * TEMPORARY, for UC27 (Daniel): the least of the task inbox that UC17 needs, the requests waiting
- * for this person, each with «Rever». After a decision it shows its notice with «Desfazer».
- * UC27 builds the real inbox, with deadlines and the person's own requests.
- *
- * The requests that came back to this person to be corrected (UC20) come first, each with
- * «Corrigir», marked «Devolvido para correção» and with why, as the prototype shows them.
+ * The task inbox (UC27), the first screen after signing in: the requests waiting for this person,
+ * the most urgent first as the Engine gives them, each with its requester, workflow, step and due
+ * date. A request to review opens with «Rever»; one of theirs returned to correct (UC20), with who
+ * returned it and why, opens its correction with «Corrigir».
+ * Every deadline and state has its text and an icon, never colour alone. After a decision it shows
+ * its notice with «Desfazer».
  */
 export function InboxPage() {
   const profile = useProfile()
@@ -32,18 +31,12 @@ export function InboxPage() {
   const [undo, setUndo] = useState(arrived.undo)
   const undoing = useRef(false)
   const [items, setItems] = useState<InboxItem[] | null | 'failed'>(null)
-  const [toCorrect, setToCorrect] = useState<ReturnedRequest[] | null | 'failed'>(null)
 
   useEffect(() => {
     let current = true
-    // Apart: one list that cannot be read does not hide the other
     listInbox().then(
       (list) => current && setItems(list),
       () => current && setItems('failed'),
-    )
-    listReturned().then(
-      (list) => current && setToCorrect(list),
-      () => current && setToCorrect('failed'),
     )
     return () => {
       current = false
@@ -74,6 +67,7 @@ export function InboxPage() {
   // «Rever» takes the task and opens the request. If another candidate took it first, the request
   // opens to look only, and says who has it.
   async function review(item: InboxItem) {
+    if (item.task === null) return
     try {
       await take(item.task)
     } catch {
@@ -83,9 +77,7 @@ export function InboxPage() {
     navigate(paths.request(item.reference))
   }
 
-  const tasks = Array.isArray(items) ? items : []
-  const returned = Array.isArray(toCorrect) ? toCorrect : []
-  const n = returned.length + tasks.length
+  const n = Array.isArray(items) ? items.length : 0
 
   return (
     <AppShell profile={profile} active="inbox" mainClassName="max-w-content gap-7">
@@ -100,7 +92,7 @@ export function InboxPage() {
       <h1 ref={headingRef} tabIndex={-1} className="m-0 text-headline-lg outline-none">
         Caixa de tarefas
       </h1>
-      {(items === null || toCorrect === null) && (
+      {items === null && (
         <p role="status" className="m-0 text-ink-2">
           A carregar…
         </p>
@@ -110,17 +102,12 @@ export function InboxPage() {
           Não foi possível ler as tarefas. Recarregue a página daqui a pouco.
         </p>
       )}
-      {toCorrect === 'failed' && (
-        <p role="alert" className="m-0 font-semibold text-error">
-          Não foi possível ler os pedidos devolvidos para corrigir. Recarregue a página daqui a pouco.
-        </p>
-      )}
-      {items !== null && toCorrect !== null && (Array.isArray(items) || Array.isArray(toCorrect)) && (
+      {Array.isArray(items) && (
         <section aria-labelledby="titulo-tarefas" className="flex flex-col gap-4">
           <h2 id="titulo-tarefas" className="m-0 text-title-lg font-semibold">
             Tarefas à sua espera · {n}
           </h2>
-          {n === 0 && Array.isArray(items) && Array.isArray(toCorrect) ? (
+          {n === 0 ? (
             <div className="edge flex flex-wrap items-center gap-x-5 gap-y-3 rounded-md bg-soft p-6">
               <Icon name="check" size={24} className="text-success" />
               <span className="flex-[1_1_280px] text-[15px] leading-[23px] text-ink-2">
@@ -129,74 +116,8 @@ export function InboxPage() {
             </div>
           ) : (
             <ul className="m-0 list-none overflow-hidden rounded-md border border-line bg-panel p-0">
-              {returned.map((request, i) => (
-                <li key={request.reference} className={cx('flex flex-wrap items-center gap-x-4.5 gap-y-3 px-5 py-4.5', i > 0 && 'border-t border-line')}>
-                  <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-md bg-soft text-accent-ink">
-                    <Icon name="pen" size={22} />
-                  </span>
-                  <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
-                    <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                      <span className="text-[16px] leading-6 font-semibold">Corrigir pedido · {request.workflow}</span>
-                      <Chip tone="warn" icon="reset">
-                        Devolvido para correção
-                      </Chip>
-                    </span>
-                    <span className="text-[14px] leading-[21px] text-ink-3 tabular-nums">
-                      {request.reference} · devolvido por {request.by} · {request.reasons.join(', ')}
-                    </span>
-                  </div>
-                  <Button to={paths.correction(request.reference)} variant={i === 0 ? 'primary' : 'secondary'} size="s" iconRight="arrowRight" iconSize={18}>
-                    Corrigir <span className="sr-only">o pedido {request.reference}</span>
-                  </Button>
-                </li>
-              ))}
-              {tasks.map((item, i) => (
-                <li
-                  key={item.task}
-                  className={
-                    i > 0 || returned.length
-                      ? 'flex flex-wrap items-center gap-x-4.5 gap-y-3 border-t border-line px-5 py-4.5'
-                      : 'flex flex-wrap items-center gap-x-4.5 gap-y-3 px-5 py-4.5'
-                  }
-                >
-                  <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-md bg-soft text-accent-ink">
-                    <Icon name="fileText" size={22} />
-                  </span>
-                  <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
-                    <span className="text-[16px] leading-6 font-semibold">{item.requester}</span>
-                    <span className="text-[14px] leading-[21px] text-ink-3 tabular-nums">
-                      {item.reference} · {item.step}
-                    </span>
-                  </div>
-                  {item.reviewer && !item.mine ? (
-                    <>
-                      <Chip tone="info" icon="user">
-                        Em revisão por {item.reviewer}
-                      </Chip>
-                      <Button to={paths.request(item.reference)} variant="secondary" size="s" icon="eye" iconSize={18}>
-                        Ver
-                        <span className="sr-only">
-                          {' '}
-                          o pedido {item.reference} de {item.requester}
-                        </span>
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      variant={i === 0 && !returned.length ? 'primary' : 'secondary'}
-                      size="s"
-                      iconRight="arrowRight"
-                      iconSize={18}
-                      onClick={() => review(item)}
-                    >
-                      Rever
-                      <span className="sr-only">
-                        {' '}
-                        o pedido {item.reference} de {item.requester}
-                      </span>
-                    </Button>
-                  )}
-                </li>
+              {items.map((item, i) => (
+                <InboxTask key={item.task ?? item.reference} item={item} first={i === 0} onReview={() => review(item)} />
               ))}
             </ul>
           )}
@@ -204,4 +125,75 @@ export function InboxPage() {
       )}
     </AppShell>
   )
+}
+
+/** A task of the inbox: what it is about, its due date and state, and how to open it. */
+function InboxTask({ item, first, onReview }: { item: InboxItem; first: boolean; onReview: () => void }) {
+  const toCorrect = item.kind === 'correct'
+  return (
+    <li className={cx('flex flex-wrap items-center gap-x-4.5 gap-y-3 px-5 py-4.5', !first && 'border-t border-line')}>
+      <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-md bg-soft text-accent-ink">
+        <Icon name={toCorrect ? 'pen' : 'fileText'} size={22} />
+      </span>
+      <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
+        <span className="text-[16px] leading-6 font-semibold">
+          {toCorrect ? `Corrigir pedido · ${item.workflow}` : item.requesterJobTitle ? `${item.requester}, ${item.requesterJobTitle}` : item.requester}
+        </span>
+        <span className="text-[14px] leading-[21px] text-ink-3 tabular-nums">
+          {item.reference} · {toCorrect && item.returnedBy ? `devolvido por ${item.returnedBy}` : item.step}
+        </span>
+        {!toCorrect && item.workflow && <span className="text-[14px] leading-[21px] text-ink-3">{item.workflow}</span>}
+        {toCorrect && item.reasons.length > 0 && <span className="text-[14px] leading-[21px] text-ink-2">Motivos: {item.reasons.join('; ')}.</span>}
+      </div>
+      {item.dueOn && <DueDate on={item.dueOn} overdue={item.overdue} />}
+      {toCorrect ? (
+        <>
+          <Chip tone="warn" icon="reset">
+            Devolvido para correção
+          </Chip>
+          <Button to={paths.correction(item.reference)} variant={first ? 'primary' : 'secondary'} size="s" icon="pen" iconSize={18}>
+            Corrigir <span className="sr-only">o pedido {item.reference}</span>
+          </Button>
+        </>
+      ) : item.reviewer && !item.mine ? (
+        <>
+          <Chip tone="info" icon="user">
+            Em revisão por {item.reviewer}
+          </Chip>
+          <Button to={paths.request(item.reference)} variant="secondary" size="s" icon="eye" iconSize={18}>
+            Ver
+            <span className="sr-only">
+              {' '}
+              o pedido {item.reference} de {item.requester}
+            </span>
+          </Button>
+        </>
+      ) : (
+        <Button variant={first ? 'primary' : 'secondary'} size="s" iconRight="arrowRight" iconSize={18} onClick={onReview}>
+          Rever
+          <span className="sr-only">
+            {' '}
+            o pedido {item.reference} de {item.requester}
+          </span>
+        </Button>
+      )}
+    </li>
+  )
+}
+
+/** The due date, in words and with an icon of its own once it has passed, never colour alone */
+function DueDate({ on, overdue }: { on: string; overdue: boolean }) {
+  return overdue ? (
+    <Chip tone="bad" icon="alertTriangle">
+      Prazo ultrapassado: {day(on)}
+    </Chip>
+  ) : (
+    <Chip icon="clock">Prazo: {day(on)}</Chip>
+  )
+}
+
+// An ISO 8601 date, «2026-04-09», as the screen shows it, «09/04/2026»
+function day(iso: string): string {
+  const [year, month, dayOfMonth] = iso.split('-')
+  return `${dayOfMonth}/${month}/${year}`
 }

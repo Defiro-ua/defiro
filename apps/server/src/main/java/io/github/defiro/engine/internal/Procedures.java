@@ -29,6 +29,24 @@ class Procedures {
              where current_data.procedure = p.id
              order by current_data.version desc limit 1)""";
 
+    /**
+     * What a list of requests shows of the procedure {@code p}: the workflow's name, from its own copy
+     * of the specification, and the requester's name and job title as the request is now. Columns
+     * workflow, requester_name and requester_job_title, for queries that join engine.procedure as p.
+     */
+    static final String WORKFLOW_AND_REQUESTER_OF_P = "p.specification ->> 'name' as workflow, "
+            + CURRENT_REQUESTER_OF_P + " ->> 'name' as requester_name, "
+            + CURRENT_REQUESTER_OF_P + " ->> 'jobTitle' as requester_job_title";
+
+    /**
+     * The name of a step of the procedure {@code p}, by its id in this column, from the procedure's
+     * own copy of the specification. Only for queries kept in constants: none is built at run time.
+     */
+    static String stepNameOfP(String stepColumn) {
+        return "(select s ->> 'name' from jsonb_array_elements(p.specification -> 'steps') s where s ->> 'id' = "
+                + stepColumn + ")";
+    }
+
     private static final TypeReference<Map<String, Object>> ANSWERS = new TypeReference<>() {};
 
     static final String STARTED = "started";

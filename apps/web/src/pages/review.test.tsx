@@ -1,8 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import * as corrections from '../api/corrections'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/engine'
 import type { ReviewRequest } from '../api/engine'
 import type { Profile } from '../api/session'
@@ -86,11 +85,28 @@ const request: ReviewRequest = {
   },
 }
 
-const waiting: api.InboxItem = {
+// A task as UC27's inbox gives it (see InboxPage.test.tsx)
+type InboxTask = api.InboxItem & {
+  requesterJobTitle: string | null
+  workflow: string
+  dueOn: string | null
+  overdue: boolean
+  kind: 'review' | 'correct'
+  reasons: string[]
+}
+
+const waiting: InboxTask = {
   task: 't1',
   reference: 'AC-2026-0147',
   requester: 'Ana Ferreira',
+  requesterJobTitle: 'Técnica Superior',
+  workflow: 'Ajudas de custo',
   step: 'Validação da chefia',
+  dueOn: '2026-11-25',
+  overdue: false,
+  kind: 'review',
+  reasons: [],
+  returnedBy: null,
   reviewer: null,
   mine: false,
 }
@@ -124,10 +140,9 @@ function openAt(pathname: string, state?: unknown) {
   )
 }
 
-beforeEach(() => vi.mocked(corrections.listReturned).mockResolvedValue([]))
 afterEach(() => vi.resetAllMocks())
 
-describe('the inbox (until UC27)', () => {
+describe('the inbox: «Rever», «Ver» and «Desfazer» (UC17)', () => {
   it('lists the requests waiting for the person; «Rever» takes the task and opens the request', async () => {
     vi.mocked(api.listInbox).mockResolvedValue([waiting])
     vi.mocked(api.take).mockResolvedValue({ done: true, result: { task: 't1', reference: 'AC-2026-0147' } })
@@ -179,13 +194,6 @@ describe('the inbox (until UC27)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Rever/ }))
 
     expect(await screen.findByText('Não foi possível abrir a tarefa')).toBeInTheDocument()
-  })
-
-  it('says when nothing is waiting', async () => {
-    vi.mocked(api.listInbox).mockResolvedValue([])
-    openAt('/caixa-de-tarefas')
-
-    expect(await screen.findByText(/Não tem tarefas à sua espera/)).toBeInTheDocument()
   })
 
   it('says so when the tasks cannot be read', async () => {

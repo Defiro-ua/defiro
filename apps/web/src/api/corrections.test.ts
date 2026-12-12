@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listReturned, openCorrection, resubmit } from './corrections'
+import { openCorrection, resubmit } from './corrections'
 
 function answer(status: number, body?: unknown) {
   const fetch = vi.fn().mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), { status }))
@@ -13,22 +13,6 @@ afterEach(() => {
 })
 
 describe('the API of correcting a request', () => {
-  it('lists the requests that came back to the person', async () => {
-    const list = [
-      {
-        reference: 'AC-2026-0147',
-        workflow: 'Ajudas de custo',
-        by: 'Rui Matos, Chefe de Divisão',
-        reasons: ['Preenchido incorretamente'],
-        at: '2026-11-12T10:00:00Z',
-      },
-    ]
-    const fetch = answer(200, list)
-
-    await expect(listReturned()).resolves.toEqual(list)
-    expect(fetch.mock.calls[0][0]).toBe('/api/engine/returned')
-  })
-
   it('opens the request to correct, or nothing once it is not waiting to be corrected', async () => {
     const fetch = answer(200, { reference: 'AC-2026-0147', version: 1 })
     await expect(openCorrection('AC-2026-0147')).resolves.toMatchObject({ version: 1 })
