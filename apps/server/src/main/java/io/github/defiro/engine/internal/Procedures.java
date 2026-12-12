@@ -231,6 +231,7 @@ class Procedures {
     }
 
     private List<RequestData> versions(UUID procedure, int last) {
+        List<FieldSpecification> form = formOf(procedure);
         return jdbc.sql("""
                         select version, requester, answers from engine.request_data
                         where procedure = :procedure order by version desc limit :last""")
@@ -239,7 +240,7 @@ class Procedures {
                 .query((row, n) -> new RequestData(
                         row.getInt("version"),
                         json.readValue(row.getString("requester"), RequestData.Requester.class),
-                        protectedFields.opened(procedure, json.readValue(row.getString("answers"), ANSWERS))))
+                        protectedFields.opened(procedure, form, json.readValue(row.getString("answers"), ANSWERS))))
                 .list();
     }
 

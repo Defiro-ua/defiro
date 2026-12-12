@@ -39,7 +39,7 @@ class ProtectedFieldsTest {
 
     @Test
     void whatWasEncryptedIsReadBackAsItWasTyped() {
-        assertThat(fields.opened(procedure, fields.sealed(procedure, FORM, answers)))
+        assertThat(fields.opened(procedure, FORM, fields.sealed(procedure, FORM, answers)))
                 .isEqualTo(answers);
     }
 
@@ -59,7 +59,15 @@ class ProtectedFieldsTest {
 
     @Test
     void anAnswerStoredBeforeItWasEncryptedIsReadAsItIs() {
-        assertThat(fields.opened(procedure, answers)).isEqualTo(answers);
+        assertThat(fields.opened(procedure, FORM, answers)).isEqualTo(answers);
+    }
+
+    @Test
+    void aTextAnswerThatLooksEncryptedIsReadAsItWasTyped() {
+        Map<String, Object> typed = Map.of("destino", "enc:v1:abc", "nif", "234567414");
+
+        assertThat(fields.opened(procedure, FORM, fields.sealed(procedure, FORM, typed)))
+                .isEqualTo(typed);
     }
 
     // So that a value copied into another request, or under another question, cannot be read there
@@ -67,10 +75,10 @@ class ProtectedFieldsTest {
     void aValueIsOnlyReadBackForItsOwnRequestAndQuestion() {
         Map<String, Object> sealed = fields.sealed(procedure, FORM, answers);
 
-        assertThatThrownBy(() -> fields.opened(UUID.randomUUID(), sealed))
+        assertThatThrownBy(() -> fields.opened(UUID.randomUUID(), FORM, sealed))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageNotContaining("234567414");
-        assertThatThrownBy(() -> fields.opened(procedure, Map.of("iban", sealed.get("nif"))))
+        assertThatThrownBy(() -> fields.opened(procedure, FORM, Map.of("iban", sealed.get("nif"))))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -78,7 +86,7 @@ class ProtectedFieldsTest {
     void anotherKeyCannotReadIt() {
         Map<String, Object> sealed = fields.sealed(procedure, FORM, answers);
 
-        assertThatThrownBy(() -> new ProtectedFields(OTHER_KEY).opened(procedure, sealed))
+        assertThatThrownBy(() -> new ProtectedFields(OTHER_KEY).opened(procedure, FORM, sealed))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("defiro.engine.protected-fields-key");
     }

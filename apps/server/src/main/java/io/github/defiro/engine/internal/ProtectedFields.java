@@ -61,16 +61,19 @@ class ProtectedFields {
     }
 
     /**
-     * The answers as they were typed. An answer stored before its field was protected is read as it
-     * is.
+     * The answers as they were typed. Only the protected ones are decrypted: any other may start like
+     * an encrypted one, if that is what the requester typed. An answer stored before its field was
+     * protected is read as it is.
      */
-    Map<String, Object> opened(UUID procedure, Map<String, Object> stored) {
+    Map<String, Object> opened(UUID procedure, List<FieldSpecification> form, Map<String, Object> stored) {
         Map<String, Object> opened = new LinkedHashMap<>(stored);
-        stored.forEach((field, value) -> {
-            if (value instanceof String text && text.startsWith(ENCRYPTED)) {
-                opened.put(field, decrypted(procedure, field, text));
+        for (FieldSpecification field : form) {
+            if (PROTECTED_TYPES.contains(field.type())
+                    && stored.get(field.id()) instanceof String text
+                    && text.startsWith(ENCRYPTED)) {
+                opened.put(field.id(), decrypted(procedure, field.id(), text));
             }
-        });
+        }
         return opened;
     }
 

@@ -88,6 +88,22 @@ class ProtectedFieldsIT {
         assertThat(procedures.request(procedure).answers()).isEqualTo(ANSWERS);
     }
 
+    // Bernardo, on #91: nobody could open the request again, nor decide on it
+    @Test
+    void aTextAnswerThatLooksEncryptedIsReadAsItWasTyped() {
+        UUID task = tasks.openOf(procedure).getFirst().id();
+        decisions.take(task, carla);
+        decisions.sendBack(task, List.of("Preenchido incorretamente"), "Corrija o destino.", carla);
+        Map<String, Object> typed = Map.of("destino", "enc:v1:abc", "nif", NIF, "iban", IBAN);
+
+        corrections.resubmit(reference, typed, ana);
+
+        assertThat(procedures.request(procedure).answers()).isEqualTo(typed);
+        assertThat(procedures.lastTwo(procedure))
+                .extracting(version -> version.answers().get("destino"))
+                .containsExactly("enc:v1:abc", "Lisboa");
+    }
+
     @Test
     void aCorrectedRequestStoresThemEncryptedToo() {
         UUID task = tasks.openOf(procedure).getFirst().id();
