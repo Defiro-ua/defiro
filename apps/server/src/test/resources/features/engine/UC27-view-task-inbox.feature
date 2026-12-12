@@ -241,5 +241,45 @@ Feature: View my task inbox
       When Sofia Almeida looks at the inbox
       Then she has no tasks
 
-  # Criteria 3 (a task opens in one click), 6 (the notice after a decision) and 7 (text and icon, not
-  # colour alone) are the web's: apps/web/src/pages/InboxPage.test.tsx, and UC17's browser journey.
+  # Criteria 3, 6 and 7 are the web's, in a real browser here and in apps/web/src/pages/InboxPage.test.tsx.
+
+  @browser
+  Rule: A task opens in one click
+
+    Scenario: «Rever» opens the request to review
+      Given Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 01/04/2026
+      When Rui Matos chooses «Rever» on "AC-2026-0147" in the inbox
+      Then in one click he is reviewing the request "AC-2026-0147"
+
+    Scenario: «Corrigir» opens the returned request to correct (UC20)
+      Given Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 01/04/2026
+      And Rui Matos returned the request "AC-2026-0147" on 06/04/2026 for "Preenchido incorretamente" with the message "Corrija a data de regresso, por favor."
+      When Ana Ferreira chooses «Corrigir» on "AC-2026-0147" in the inbox
+      Then in one click she is correcting the request "AC-2026-0147"
+
+  @browser
+  Rule: After a decision, the user returns to the inbox, where the notice of what they did appears
+
+    Scenario: Back in the inbox after approving
+      Given Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 01/04/2026
+      When Rui Matos approves "AC-2026-0147" in the browser
+      Then he is in the inbox again, with the notice «Pedido aprovado»
+      And "AC-2026-0147" is no longer in the inbox
+
+  @browser
+  Rule: Deadlines and states are shown with text and an icon, not with colour alone
+
+    Scenario: On time and overdue, each in words and with an icon of its own
+      Given Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 01/04/2026
+      And Paulo Reis submitted the request "HE-2026-0003" for "Horas extraordinárias" on 08/04/2026
+      And today is 10/04/2026
+      When Rui Matos signs in with the browser
+      Then "AC-2026-0147" shows «Prazo ultrapassado: 09/04/2026» with an icon
+      And "HE-2026-0003" shows «Prazo: 10/04/2026» with an icon
+      And the icon of «Prazo ultrapassado: 09/04/2026» on "AC-2026-0147" differs from the icon of «Prazo: 10/04/2026» on "HE-2026-0003"
+
+    Scenario: A returned request, in words and with an icon
+      Given Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 01/04/2026
+      And Rui Matos returned the request "AC-2026-0147" on 06/04/2026 for "Preenchido incorretamente" with the message "Corrija a data de regresso, por favor."
+      When Ana Ferreira signs in with the browser
+      Then "AC-2026-0147" shows «Devolvido para correção» with an icon
