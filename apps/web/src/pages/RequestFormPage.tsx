@@ -260,8 +260,11 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
 
   async function remove(q: Question, file: AttachedFile) {
     try {
-      // false: it was already gone
-      await removeFile(reference, file.id)
+      const removal = await removeFile(reference, file.id)
+      if (!removal.done) {
+        setNotAttached((n) => ({ ...n, [q.id]: removal.reason }))
+        return
+      }
       setFiles((fs) => fs.filter((f) => f.id !== file.id))
       setNotAttached((n) => ({ ...n, [q.id]: '' }))
       tell('Ficheiro removido')
