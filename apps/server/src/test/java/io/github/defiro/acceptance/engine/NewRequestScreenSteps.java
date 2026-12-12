@@ -198,7 +198,7 @@ public class NewRequestScreenSteps {
 
     @When("^she chooses «Sair»$")
     public void leaves() {
-        started = page.url().replaceFirst(".*/", "");
+        started = page.url().substring(page.url().lastIndexOf('/') + 1);
         page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(Pattern.compile("^Sair")))
                 .click();
     }
