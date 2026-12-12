@@ -56,7 +56,7 @@ Feature: Approve a document
     And with the files "bilhete_comboio.pdf" and "fatura_hotel.pdf"
 
   Rule: A request opens from the inbox in one click, and shows the data, the files, the path with the current step and the history
-    # The table of expenses with their receipts and the total belong to UC15 #8 (Dinis).
+    # The receipts of the expenses are files of the request, as any other (UC15, #31).
     # The history section, closed by default with «Ver histórico», is shown as in the prototype;
     # its own rules (order, entries never change, who sees it) are UC25 (Bernardo).
     # Opening the request in one click from the inbox is checked by the browser journey below.
