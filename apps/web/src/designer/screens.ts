@@ -1,21 +1,23 @@
-import { isRequest, type Draft } from './draft'
+import { isRequest, ownerOf, type Draft } from './draft'
 
 /**
  * The designer asks one question at a time. Its screens are «Nome», «Quem pode pedir», «Percurso»
- * (with three screens for each step: who handles it, its deadline and its reasons), «Formulário»
- * (with a screen for each question, UC04) and «Rever e criar».
+ * (with four screens for each step: who handles it, its deadline, its reasons and its fields, #92,
+ * each field with a screen of its own), «Formulário» (with a screen for each question, UC04) and
+ * «Rever e criar».
  */
-export type Kind = 'ident' | 'quem' | 'pn' | 'pp' | 'pm' | 'percurso' | 'campos' | 'campo' | 'rever'
+export type Kind = 'ident' | 'quem' | 'pn' | 'pp' | 'pm' | 'pf' | 'pq' | 'percurso' | 'campos' | 'campo' | 'rever'
 
 export const SCREENS = 5
 
 /**
  * The screens in the order «Continuar» goes through them: `pn:<step id>` is a step's first screen.
- * A question's screen, `campo:<field id>`, opens from «Formulário» and goes back to it.
+ * A question's screen, `campo:<field id>`, opens from «Formulário» and goes back to it; a review
+ * step's field, `pq:<field id>`, from the step's fields, `pf:<step id>`.
  */
 export function screenOrder(d: Draft): string[] {
   const steps = d.steps.filter((s) => !isRequest(s))
-  return ['ident', 'quem', ...steps.flatMap((s) => [`pn:${s.id}`, `pp:${s.id}`, `pm:${s.id}`]), 'percurso', 'campos', 'rever']
+  return ['ident', 'quem', ...steps.flatMap((s) => [`pn:${s.id}`, `pp:${s.id}`, `pm:${s.id}`, `pf:${s.id}`]), 'percurso', 'campos', 'rever']
 }
 
 const fieldsOf = (d: Draft) => d.steps.find(isRequest)?.fields ?? []
@@ -24,7 +26,19 @@ const fieldsOf = (d: Draft) => d.steps.find(isRequest)?.fields ?? []
 export function isScreen(d: Draft, screen: string): boolean {
   const { kind, step } = kindOf(screen)
   if (kind === 'campo') return fieldsOf(d).some((q) => q.id === step)
+  if (kind === 'pq') {
+    const owner = ownerOf(d, step)
+    return !!owner && !isRequest(owner)
+  }
   return screenOrder(d).includes(screen)
+}
+
+/** The list a field's screen goes back to: «Formulário», or its step's fields; any other screen is its own */
+export function homeOf(d: Draft, screen: string): string {
+  const { kind, step } = kindOf(screen)
+  if (kind === 'campo') return 'campos'
+  if (kind === 'pq') return `pf:${ownerOf(d, step)?.id ?? ''}`
+  return screen
 }
 
 export function kindOf(screen: string): { kind: Kind; step: string } {
@@ -41,16 +55,21 @@ export function numberOf(kind: Kind): number {
   return 3
 }
 
-export const ofPath = (screen: string) => /^(pn|pp|pm|percurso)/.test(screen)
+export const ofPath = (screen: string) => /^(pn|pp|pm|pf|pq|percurso)/.test(screen)
 
 export const ofForm = (screen: string) => /^campo/.test(screen)
 
 /** The screen where a problem's field is answered (the fields are the Designer's: steps[1].deadline) */
 export function screenOfField(d: Draft, field: string): string {
-  if (field === 'name') return 'ident'
-  const question = /^steps\[\d+\]\.fields(?:\[(\d+)\])?/.exec(field)
+  if (field === 'name' || field === 'code') return 'ident'
+  const question = /^steps\[(\d+)\]\.fields(?:\[(\d+)\])?/.exec(field)
+  const asking = question && d.steps[Number(question[1])]
+  if (question && asking && !isRequest(asking)) {
+    const q = question[2] === undefined ? undefined : asking.fields[Number(question[2])]
+    return q ? `pq:${q.id}` : `pf:${asking.id}`
+  }
   if (question) {
-    const q = question[1] === undefined ? undefined : fieldsOf(d)[Number(question[1])]
+    const q = question[2] === undefined ? undefined : fieldsOf(d)[Number(question[2])]
     return q ? `campo:${q.id}` : 'campos'
   }
   const m = /^steps\[(\d+)\]\.(\w+)/.exec(field)

@@ -99,6 +99,7 @@ beforeEach(() => {
     { ...finalValidation, outcomes: decisions },
   ])
   vi.mocked(api.saveDraft).mockImplementation(async (id, draft) => ({ ...stored(''), ...draft, id }))
+  vi.mocked(api.listDrafts).mockResolvedValue([])
 })
 
 afterEach(() => vi.resetAllMocks())
@@ -164,6 +165,9 @@ describe('creating a workflow', () => {
     await goOn(user)
 
     expect(await question()).toHaveTextContent('Porque pode «Validação da chefia» devolver ou rejeitar o pedido?')
+    await goOn(user)
+
+    expect(await question()).toHaveTextContent('O que pede «Validação da chefia» a quem revê?')
     await goOn(user)
 
     expect(await question()).toHaveTextContent('O percurso está completo?')
@@ -393,7 +397,9 @@ describe('the request form', () => {
 
     await user.click(screen.getByRole('button', { name: 'Acrescentar campo' }))
     expect(await question()).toHaveTextContent('Como é o novo campo?')
-    expect(within(screen.getByRole('group', { name: /^Tipo de resposta/ })).getAllByRole('radio')).toHaveLength(8)
+    expect(within(screen.getByRole('group', { name: /^Tipo de resposta/ })).getAllByRole('radio')).toHaveLength(10)
+    expect(screen.getByRole('radio', { name: /^NIF/ })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /^IBAN/ })).toBeInTheDocument()
     await user.type(screen.getByLabelText(/^Rótulo/), 'Transporte')
     await user.click(screen.getByRole('radio', { name: /^Escolha única/ }))
     await user.type(screen.getByLabelText(/^Opções de resposta/), 'Carro próprio{enter}Comboio')
@@ -477,6 +483,286 @@ describe('the request form', () => {
     expect(form).toHaveTextContent('JustificaçãoTexto longo · opcional')
     await user.click(within(form).getByRole('button', { name: 'Alterar Formulário do pedido' }))
     expect(await question()).toHaveTextContent('Que dados pede ao requerente?')
+  })
+})
+
+const on = (screen: string | null, id: string, more: Partial<Field> = {}): Field => ({ ...material, id, label: id, screen, ...more })
+const formList = () => screen.getByRole('list', { name: 'Campos do formulário' })
+const screenTitles = () =>
+  within(formList())
+    .queryAllByRole('heading')
+    .map((h) => h.textContent)
+const rowsOn = (title: string) => questionRows().filter((row) => row.dataset.screen === title)
+const travel = () => asking(on('Dados', 'NIF', { type: 'nif' }), on('Dados', 'IBAN', { type: 'iban' }), on('Datas', 'Partida', { type: 'date-time' }))
+
+describe('the screens of the request form (#95)', () => {
+  it('shows the questions in screens, each under its title, with the profile on the first', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(travel())
+    open('/workflows/criar/d1?ecra=campos')
+    await question()
+
+    expect(screenTitles()).toEqual(['Ecrã 1: Dados', 'Ecrã 2: Datas'])
+    expect(rowsOn('Dados').map((r) => r.textContent)).toEqual([expect.stringContaining('NIF'), expect.stringContaining('IBAN')])
+    expect(rowsOn('Datas')).toHaveLength(1)
+    const rows = within(formList()).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('Nome')
+    expect(rows[0].dataset.screen).toBe('Dados')
+  })
+
+  it('moves a screen up with its questions', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(travel())
+    const user = open('/workflows/criar/d1?ecra=campos')
+    await question()
+    expect(screen.getByRole('button', { name: 'Mover o ecrã «Dados» para cima' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Mover o ecrã «Datas» para cima' }))
+
+    expect(screenTitles()).toEqual(['Ecrã 1: Datas', 'Ecrã 2: Dados'])
+    expect(questionRows().map((r) => r.dataset.screen)).toEqual(['Datas', 'Dados', 'Dados'])
+  })
+
+  it('renames a screen', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(travel())
+    const user = open('/workflows/criar/d1?ecra=campos')
+    await question()
+
+    await user.click(screen.getByRole('button', { name: 'Mudar o nome do ecrã «Datas»' }))
+    const title = screen.getByLabelText('Título do ecrã «Datas»')
+    await user.clear(title)
+    await user.type(title, 'Datas da deslocação')
+    await user.click(screen.getByRole('button', { name: 'Guardar o título' }))
+
+    expect(screenTitles()).toEqual(['Ecrã 1: Dados', 'Ecrã 2: Datas da deslocação'])
+  })
+
+  it('does not rename a screen to nothing', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(travel())
+    const user = open('/workflows/criar/d1?ecra=campos')
+    await question()
+
+    await user.click(screen.getByRole('button', { name: 'Mudar o nome do ecrã «Datas»' }))
+    await user.clear(screen.getByLabelText('Título do ecrã «Datas»'))
+    await user.click(screen.getByRole('button', { name: 'Guardar o título' }))
+
+    expect(screen.getByLabelText('Título do ecrã «Datas»')).toHaveAccessibleDescription(/Escreva o título do ecrã/)
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(screenTitles()).toEqual(['Ecrã 1: Dados', 'Ecrã 2: Datas'])
+  })
+
+  it('chooses the screen of a question on its own screen', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(travel())
+    const user = open('/workflows/criar/d1?ecra=campo:Partida')
+    await question()
+    const where = screen.getByLabelText(/^Ecrã/)
+    expect(where).toHaveValue('Datas')
+
+    await user.clear(where)
+    await user.type(where, 'Dados')
+    await user.click(screen.getByRole('button', { name: 'Guardar o campo' }))
+
+    expect(await question()).toHaveTextContent('Que dados pede ao requerente?')
+    expect(savedFields()?.map((f) => [f.label, f.screen])).toEqual([
+      ['NIF', 'Dados'],
+      ['IBAN', 'Dados'],
+      ['Partida', 'Dados'],
+    ])
+  })
+
+  it('shows the screen of each question in the review', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(travel())
+    open('/workflows/criar/d1?ecra=rever')
+    await question()
+
+    expect(screen.getByRole('region', { name: 'Formulário do pedido' })).toHaveTextContent('PartidaData e hora · obrigatório · ecrã «Datas»')
+  })
+})
+
+describe('a period (#95)', () => {
+  it('adds two dates on the last screen, the end not before the start', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(travel())
+    const user = open('/workflows/criar/d1?ecra=campos')
+    await question()
+
+    await user.click(screen.getByRole('button', { name: 'Acrescentar período' }))
+
+    expect(rowsOn('Datas').map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Partida'),
+      expect.stringMatching(/Início.*Data/),
+      expect.stringMatching(/Fim.*Data.*Não pode ser antes de «Início»/),
+    ])
+  })
+
+  it('offers only dates to a date of a period, and flags a period that is not right', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(asking(on('Ida', 'Partida', { type: 'date' }), on('Volta', 'Regresso', { type: 'date', after: 'Partida' })))
+    const user = open('/workflows/criar/d1?ecra=campos')
+    await question()
+    expect(questionRows()[1]).toHaveTextContent('O período não está certo')
+
+    await user.click(screen.getByRole('button', { name: 'Alterar Regresso' }))
+
+    expect(within(screen.getByRole('group', { name: /^Tipo de resposta/ })).getAllByRole('radio')).toHaveLength(2)
+    expect(screen.getByText(/^É o fim de um período: não pode ser antes de «Partida»/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Guardar o campo' }))
+    expect(screen.getByText(/o período tem de começar numa data do mesmo tipo/)).toBeInTheDocument()
+  })
+})
+
+describe('the code of the workflow (#95)', () => {
+  it('is on the name screen, from the initials of the name until it is changed', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(stored(''))
+    const user = open('/workflows/criar/d1')
+    await question()
+
+    await user.type(screen.getByLabelText(/^Nome do workflow/), 'Ajudas de custo')
+    const code = screen.getByLabelText(/^Código/)
+    expect(code).toHaveValue('AC')
+
+    await user.clear(code)
+    await user.type(code, 'ajc')
+    expect(code).toHaveValue('AJC')
+  })
+
+  it('is 2 to 4 capital letters, or the name screen says why', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue({ ...stored('Ajudas de custo'), code: 'A' })
+    const user = open('/workflows/criar/d1')
+    await question()
+
+    await goOn(user)
+
+    expect(screen.getByLabelText(/^Código/)).toHaveAccessibleDescription(/tem de ter de 2 a 4 letras maiúsculas/)
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('says when another workflow already has it, without stopping her', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue({ ...stored('Ajudas de custo'), code: 'AC' })
+    vi.mocked(api.listDrafts).mockResolvedValue([
+      { ...stored('Apoio ao cidadão'), id: 'd2', code: 'AC', publishedVersion: 1 },
+      { ...stored('Ajudas de custo'), code: 'AC', publishedVersion: 1 },
+      { ...stored('Arquivo central'), id: 'd3', code: 'AC' },
+      { ...stored('Horas extraordinárias'), id: 'd4', code: 'HE', publishedVersion: 2 },
+    ])
+    const user = open('/workflows/criar/d1')
+    await question()
+
+    expect(await screen.findByText(/^O código AC já é de «Apoio ao cidadão»/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Código/)).toHaveAccessibleDescription(/partilham a numeração/)
+    await user.clear(screen.getByLabelText(/^Código/))
+    await user.type(screen.getByLabelText(/^Código/), 'AJC')
+    expect(screen.queryByText(/^O código .* já é de/)).not.toBeInTheDocument()
+    await user.clear(screen.getByLabelText(/^Código/))
+    await user.type(screen.getByLabelText(/^Código/), 'HE')
+    await goOn(user)
+    expect(await question()).toHaveTextContent('Quem pode fazer este pedido?')
+  })
+
+  it('is part of the review', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue({ ...asking(material), code: 'AJC' })
+    open('/workflows/criar/d1?ecra=rever')
+    await question()
+
+    expect(screen.getByRole('region', { name: 'Nome' })).toHaveTextContent('CódigoAJC')
+  })
+})
+
+const amount: Field = { id: 'amount', label: 'Valor a reembolsar', type: 'number', required: true, options: [] }
+const financial = (...fields: Field[]) => stored('Ajudas de custo', { ...reviewStep('a', 'Verificação financeira'), fields })
+const reviewerRows = () => within(screen.getByRole('list', { name: 'Campos de «Verificação financeira»' })).getAllByRole('listitem')
+
+describe('the fields of a review step (#92)', () => {
+  it('come after its reasons, ask nothing of the profile and can be left empty', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial())
+    const user = open('/workflows/criar/d1?ecra=pm:a')
+    await question()
+
+    await goOn(user)
+
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+    expect(screen.getByText('Passo 3 de 5')).toBeInTheDocument()
+    expect(screen.queryByText('Do perfil')).not.toBeInTheDocument()
+    await goOn(user)
+    expect(await question()).toHaveTextContent('O percurso está completo?')
+  })
+
+  it('adds a field on its own screen and keeps it in the step', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial())
+    const user = open('/workflows/criar/d1?ecra=pf:a')
+    await question()
+
+    await user.click(screen.getByRole('button', { name: 'Acrescentar campo' }))
+    expect(await question()).toHaveTextContent('Como é o novo campo?')
+    expect(screen.getByText('«Verificação financeira»: campos')).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/^Rótulo/), 'Valor a reembolsar')
+    await user.click(screen.getByRole('radio', { name: /^Número/ }))
+    await user.click(screen.getByRole('checkbox', { name: /^Resposta obrigatória/ }))
+    await user.click(screen.getByRole('button', { name: 'Guardar o campo' }))
+
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+    expect(reviewerRows()[0]).toHaveTextContent('Valor a reembolsar · obrigatório')
+    const saved = vi.mocked(api.saveDraft).mock.calls.at(-1)?.[1]
+    expect(saved?.steps[1].fields).toEqual([expect.objectContaining({ label: 'Valor a reembolsar', type: 'number', required: true })])
+    expect(saved?.steps[0].fields).toEqual([material])
+  })
+
+  it('opens a field to change it, and «Anterior» goes back to the step', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial(amount))
+    const user = open('/workflows/criar/d1?ecra=pf:a')
+    await question()
+
+    await user.click(screen.getByRole('button', { name: 'Alterar Valor a reembolsar' }))
+    expect(await question()).toHaveTextContent('Como é o campo «Valor a reembolsar»?')
+    await user.click(screen.getByRole('button', { name: 'Anterior' }))
+
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+  })
+
+  it('do not move on with a field with no label, and say why', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial({ ...amount, label: '' }))
+    const user = open('/workflows/criar/d1?ecra=pf:a')
+    await question()
+
+    expect(reviewerRows()[0]).toHaveTextContent('Falta o rótulo')
+    await goOn(user)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Passo 2 («Verificação financeira»), campo 1: falta o rótulo.')
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('leave the step incomplete in the path while a field is wrong', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial({ ...amount, label: '' }))
+    open('/workflows/criar/d1?ecra=percurso')
+    await question()
+
+    expect(screen.getByRole('article', { name: /Verificação financeira$/ })).toHaveTextContent('Por completar')
+  })
+
+  it('are shown in the path and in the review', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial(amount))
+    const user = open('/workflows/criar/d1?ecra=percurso')
+    await question()
+
+    expect(screen.getByRole('article', { name: /Verificação financeira$/ })).toHaveTextContent('CamposValor a reembolsar')
+    await goOn(user)
+    expect(await question()).toHaveTextContent('Que dados pede ao requerente?')
+    await goOn(user)
+    expect(await question()).toHaveTextContent('Confira o workflow antes de o criar')
+    expect(screen.getByRole('region', { name: 'Percurso' })).toHaveTextContent('campos: Valor a reembolsar')
+  })
+
+  it('go back to the path when changing a step from it', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(financial(amount))
+    const user = open('/workflows/criar/d1?ecra=percurso')
+    await question()
+
+    await user.click(screen.getByRole('button', { name: 'Alterar o passo Verificação financeira' }))
+    await goOn(user)
+    await goOn(user)
+    await goOn(user)
+    expect(await question()).toHaveTextContent('O que pede «Verificação financeira» a quem revê?')
+    expect(screen.getByRole('button', { name: 'Guardar o passo' })).toBeInTheDocument()
+    await goOn(user)
+
+    expect(await question()).toHaveTextContent('O percurso está completo?')
   })
 })
 

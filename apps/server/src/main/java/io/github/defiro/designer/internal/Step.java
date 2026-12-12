@@ -2,7 +2,10 @@ package io.github.defiro.designer.internal;
 
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One step of a draft's path, as the browser sends it.
@@ -10,7 +13,9 @@ import java.util.List;
  * @param plugin the step type, from the Plugin Registry's catalogue
  * @param handledBy the group or unit that handles the step; for the request, who can make it
  * @param deadline the legal deadline in working days; the request has none
- * @param fields the questions of the request form (UC04); only the request has them
+ * @param fields the questions of the step's form: for the request, the request form (UC04); for a
+ *     review step, what its reviewer records, such as the amount to reimburse (#92). They are kept
+ *     with the questions of each screen together, whatever order they come in (#95)
  */
 record Step(
         String id,
@@ -25,7 +30,22 @@ record Step(
     Step {
         returnReasons = returnReasons == null ? List.of() : List.copyOf(returnReasons);
         rejectReasons = rejectReasons == null ? List.of() : List.copyOf(rejectReasons);
-        fields = fields == null ? List.of() : List.copyOf(fields);
+        fields = fields == null ? List.of() : arranged(fields);
+    }
+
+    /**
+     * The questions with the questions of each screen together: the screens in the order their title
+     * first appears, and the questions of a screen in their order. A question with no screen is a
+     * screen of its own and keeps its place. A file, or a draft saved through the API, can have a
+     * screen's questions apart; the designer never does.
+     */
+    static List<FieldSpecification> arranged(List<FieldSpecification> fields) {
+        Map<Object, List<FieldSpecification>> screens = new LinkedHashMap<>();
+        for (FieldSpecification question : fields) {
+            Object screen = question.screen() == null ? new Object() : question.screen();
+            screens.computeIfAbsent(screen, any -> new ArrayList<>()).add(question);
+        }
+        return screens.values().stream().flatMap(List::stream).toList();
     }
 
     Step withPlugin(PluginRef newPlugin) {
