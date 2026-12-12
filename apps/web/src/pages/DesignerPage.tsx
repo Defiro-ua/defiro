@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
+  listDrafts,
   listGroups,
   listStepTypes,
   loadDraft,
@@ -11,6 +12,7 @@ import {
   type GroupOption,
   type Publication,
   type StepType,
+  type StoredDraft,
 } from '../api/designer'
 import { IconButton } from '../components/Button'
 import { Chip } from '../components/Chip'
@@ -19,15 +21,19 @@ import { Icon } from '../components/Icon'
 import { WizardLayout } from '../components/layout/WizardLayout'
 import {
   answerTypeName,
+  blocksOf,
   canMove,
   changeDraft,
   fieldTitle,
   FINAL_VALIDATION,
+  initials,
   isFinalValidation,
   isRequest,
   ownerOf,
+  partnerIn,
   problemsOf,
   REVIEW,
+  screenOf as screenTitle,
   totalDeadline,
   type Draft,
   type DraftChange,
@@ -74,7 +80,8 @@ export function DesignerPage() {
     if (!allowed || !id) return
     let current = true
     Promise.all([loadDraft(id), listStepTypes(), listGroups()]).then(
-      ([draft, types, groups]) => current && setLoaded(draft ? { id, draft: { name: draft.name, steps: draft.steps }, types, groups } : 'missing'),
+      ([draft, types, groups]) =>
+        current && setLoaded(draft ? { id, draft: { name: draft.name, code: draft.code, steps: draft.steps }, types, groups } : 'missing'),
       () => current && setLoaded('failed'),
     )
     return () => {
@@ -111,6 +118,19 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   const [refused, setRefused] = useState<Problem[]>([])
   /** What could not reach the Designer: saving an answer or creating the workflow */
   const [failed, setFailed] = useState('')
+  /** The other workflows, to say when one has the same code (#95); none if they cannot be listed */
+  const [others, setOthers] = useState<StoredDraft[]>([])
+
+  useEffect(() => {
+    let current = true
+    listDrafts().then(
+      (all) => current && setOthers(all),
+      () => undefined,
+    )
+    return () => {
+      current = false
+    }
+  }, [])
 
   const steps = draft.steps
   const request = steps[0]
@@ -258,6 +278,11 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     go('campo:' + newId)
   }
 
+  /** A period at the end of the request form: two dates, on its last screen (#95) */
+  function addPeriod() {
+    change({ t: 'addPeriod', start: crypto.randomUUID(), end: crypto.randomUUID() }, 'add-periodo')
+  }
+
   // ——— the texts of each screen
   const questions: Record<string, { q: string; ajuda: string }> = {
     ident: { q: 'Como se chama o workflow?', ajuda: 'É o nome que os trabalhadores veem em «Novo pedido».' },
@@ -358,26 +383,64 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   let body: ReactNode = null
   if (kind === 'ident') {
     const f = fieldState('name', 'ajuda-nome')
+    const code = draft.code ?? initials(draft.name)
+    // A code another workflow has is allowed: their requests share the numbering, and no two references are the same
+    const sharing = code ? others.filter((o) => o.id !== id && o.publishedVersion !== null && o.code === code).map((o) => `«${o.name}»`) : []
+    const fc = fieldState('code', describedBy('ajuda-codigo', sharing.length > 0 && 'aviso-codigo'))
     body = (
-      <div className="flex max-w-form flex-col gap-1.5">
-        <label htmlFor={f.id} className="text-[16px] font-semibold">
-          Nome do workflow <Req />
-        </label>
-        <span id="ajuda-nome" className="text-[14px] text-ink-3">
-          Ex.: Pedido de material de escritório
-        </span>
-        <input
-          id={f.id}
-          type="text"
-          autoComplete="off"
-          required
-          value={draft.name}
-          onChange={(e) => change({ t: 'name', v: e.target.value })}
-          aria-invalid={f.wrong || undefined}
-          aria-describedby={f.desc}
-          className={inputClass(f.wrong, 'px-3.5')}
-        />
-        {f.error && <FieldError id={'erro-' + f.id}>{f.error}</FieldError>}
+      <div className="flex flex-col gap-6">
+        <div className="flex max-w-form flex-col gap-1.5">
+          <label htmlFor={f.id} className="text-[16px] font-semibold">
+            Nome do workflow <Req />
+          </label>
+          <span id="ajuda-nome" className="text-[14px] text-ink-3">
+            Ex.: Pedido de material de escritório
+          </span>
+          <input
+            id={f.id}
+            type="text"
+            autoComplete="off"
+            required
+            value={draft.name}
+            onChange={(e) => change({ t: 'name', v: e.target.value })}
+            aria-invalid={f.wrong || undefined}
+            aria-describedby={f.desc}
+            className={inputClass(f.wrong, 'px-3.5')}
+          />
+          {f.error && <FieldError id={'erro-' + f.id}>{f.error}</FieldError>}
+        </div>
+        <div className="flex max-w-form flex-col gap-1.5">
+          <label htmlFor={fc.id} className="text-[16px] font-semibold">
+            Código <Req />
+          </label>
+          <span id="ajuda-codigo" className="text-[14px] text-ink-3">
+            De 2 a 4 letras maiúsculas, no início da referência de cada pedido. Ex.: AC, em AC-2026-0147
+          </span>
+          <input
+            id={fc.id}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            required
+            maxLength={4}
+            value={draft.code ?? initials(draft.name)}
+            onChange={(e) => change({ t: 'code', v: e.target.value })}
+            aria-invalid={fc.wrong || undefined}
+            aria-describedby={fc.desc}
+            className={inputClass(fc.wrong, 'w-40 px-3.5 tracking-wide')}
+          />
+          {fc.error && <FieldError id={'erro-' + fc.id}>{fc.error}</FieldError>}
+          {sharing.length > 0 && (
+            <p id="aviso-codigo" className="m-0 flex items-start gap-2 text-[14px] leading-[21px] text-ink-2">
+              <Icon name="info" size={16} className="mt-0.5 shrink-0 text-accent-ink" />
+              <span>
+                O código {code} já é de {sharing.length === 1 ? sharing[0] : sharing.slice(0, -1).join(', ') + ' e ' + sharing.at(-1)}. Os pedidos destes
+                workflows partilham a numeração, por isso nenhuma referência se repete. Pode continuar, ou escolher outro código.
+              </span>
+            </p>
+          )}
+        </div>
       </div>
     )
   } else if (kind === 'quem') {
@@ -703,7 +766,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   } else if (step && kind === 'pf') {
     body = <FieldList draft={draft} fields={step.fields} reviewer={stepName(step)} change={change} open={(q) => go('pq:' + q)} add={addField} />
   } else if (kind === 'campos') {
-    body = <FieldList draft={draft} fields={fields} change={change} open={(q) => go('campo:' + q)} add={addField} />
+    body = <FieldList draft={draft} fields={fields} change={change} open={(q) => go('campo:' + q)} add={addField} addPeriod={addPeriod} />
   } else if (editing) {
     const owner = ownerOf(draft, editing.id)
     body = (
@@ -711,6 +774,8 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         question={editing}
         at={`${owner ? fieldOf(owner) : 'steps[0]'}.fields[${owner?.fields.indexOf(editing) ?? -1}]`}
         reviewer={kind === 'pq'}
+        screens={kind === 'campo' ? blocksOf(fields).flatMap((b) => (b.screen ? [b.screen] : [])) : []}
+        partner={owner && partnerIn(owner.fields, editing.id)}
         fieldState={fieldState}
         change={change}
       />
@@ -752,7 +817,15 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     }
     body = (
       <div className="flex max-w-reading flex-col gap-4">
-        {section('ident', 'Nome', [{ rot: 'Nome', v: draft.name || '—' }], (s) => s === 'ident')}
+        {section(
+          'ident',
+          'Nome',
+          [
+            { rot: 'Nome', v: draft.name || '—' },
+            { rot: 'Código', v: (draft.code ?? initials(draft.name)) || '—' },
+          ],
+          (s) => s === 'ident',
+        )}
         {section('quem', 'Quem pode pedir', [{ rot: 'Grupo ou unidade', v: request.handledBy || 'Falta escolher' }], (s) => s === 'quem')}
         {section(
           'percurso',
@@ -768,7 +841,10 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         {section(
           'campos',
           'Formulário do pedido',
-          fields.map((q) => ({ rot: fieldTitle(q), v: `${answerTypeName(q.type)} · ${q.required ? 'obrigatório' : 'opcional'}` })),
+          fields.map((q) => ({
+            rot: fieldTitle(q),
+            v: `${answerTypeName(q.type)} · ${q.required ? 'obrigatório' : 'opcional'}` + (screenTitle(q) ? ` · ecrã «${screenTitle(q)}»` : ''),
+          })),
           ofForm,
         )}
         <p className="m-0 flex items-start gap-2 text-[15px] leading-[23px] text-ink-2">

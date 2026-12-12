@@ -50,6 +50,7 @@ describe('the designer screens', () => {
 
   it('know which screen answers each field of a problem', () => {
     expect(screenOfField(draft, 'name')).toBe('ident')
+    expect(screenOfField(draft, 'code')).toBe('ident')
     expect(screenOfField(draft, 'steps[0].handledBy')).toBe('quem')
     expect(screenOfField(draft, 'steps[1].name')).toBe('pn:a')
     expect(screenOfField(draft, 'steps[1].plugin')).toBe('pn:a')
