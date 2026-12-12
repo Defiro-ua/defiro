@@ -71,6 +71,8 @@ public class RequestSteps {
                     List.of("Viatura própria", "Transportes públicos", "Viatura de serviço")),
             new FieldSpecification("nif", "NIF", "nif", true, List.of()),
             new FieldSpecification("iban", "IBAN", "iban", true, List.of()),
+            // UC15: one receipt per expense (Candeias, on #31)
+            new FieldSpecification("despesas", "Comprovativos de despesas", FILES, false, List.of()),
             new FieldSpecification("outros", "Outros documentos", FILES, false, List.of()));
 
     // As the scenarios write them, as the screen shows them
