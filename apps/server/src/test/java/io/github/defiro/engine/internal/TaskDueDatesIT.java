@@ -71,9 +71,9 @@ class TaskDueDatesIT {
     }
 
     @Test
-    void flywayRunsItAfterTheSqlMigrations() {
+    void flywayRunsItAfterCreatingTheTaskTable() {
         assertThat(Arrays.stream(flyway.info().applied()).map(MigrationInfo::getVersion))
-                .endsWith(MigrationVersion.fromVersion("2026.12.12.1"));
+                .containsSubsequence(MigrationVersion.fromVersion("2026.11.23.1"), migration.getVersion());
     }
 
     @Test

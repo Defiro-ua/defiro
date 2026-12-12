@@ -60,7 +60,8 @@ class Tasks {
             UUID takenBy,
             String requesterJobTitle,
             String workflow,
-            LocalDate dueOn) {}
+            LocalDate dueOn,
+            String reviewer) {}
 
     /** A task as it is now: open, taken by someone or not, or completed with its outcome. */
     record Task(UUID id, UUID procedure, String step, String outcome, UUID takenBy) {
@@ -194,6 +195,7 @@ class Tasks {
     /** The open tasks of a procedure. */
     List<OpenTask> openOf(UUID procedure) {
         return jdbc.sql(OPEN_OF_PROCEDURE)
+                .param("taken", Decisions.TAKEN)
                 .param("procedure", procedure)
                 .query(Tasks::openTask)
                 .list();
@@ -205,6 +207,7 @@ class Tasks {
      */
     List<OpenTask> openFor(UUID person) {
         return jdbc.sql(OPEN_FOR_PERSON)
+                .param("taken", Decisions.TAKEN)
                 .param("person", person)
                 .query(Tasks::openTask)
                 .list();
@@ -212,19 +215,34 @@ class Tasks {
 
     /** The open task of a procedure this person may act on, if any. */
     Optional<OpenTask> openOf(UUID procedure, UUID person) {
-        return openFor(person).stream()
-                .filter(task -> task.procedure().equals(procedure))
-                .findFirst();
+        return jdbc.sql(OPEN_FOR_PERSON_ON_PROCEDURE)
+                .param("taken", Decisions.TAKEN)
+                .param("person", person)
+                .param("procedure", procedure)
+                .query(Tasks::openTask)
+                .optional();
     }
 
-    // The step's name and the workflow's are in the procedure's own copy of the specification; the
-    // requester's, in the request as it is now. Only constants, joined when the class loads: no query
-    // is built at run time.
-    private static final String OPEN = "select t.id, t.procedure, p.reference, t.taken_by, t.due_on, "
-            + Procedures.stepNameOfP("t.step") + " as step_name, " + Procedures.WORKFLOW_AND_REQUESTER_OF_P + """
-
+    // The last «taken» entry has the reviewer's name and job title at the time. A release
+    // clears taken_by, so the former reviewer must no longer appear in the inbox.
+    private static final String OPEN = """
+            select t.id, t.procedure, p.reference, t.taken_by, t.due_on,
+                   (select s ->> 'name' from jsonb_array_elements(p.specification -> 'steps') s
+                    where s ->> 'id' = t.step) as step_name,
+                   p.specification ->> 'name' as workflow,
+                   latest.requester ->> 'name' as requester_name,
+                   latest.requester ->> 'jobTitle' as requester_job_title,
+                   taken.details ->> 'name' as reviewer_name,
+                   taken.details ->> 'jobTitle' as reviewer_job_title
             from engine.task t
             join engine.procedure p on p.id = t.procedure
+            """ + Procedures.CURRENT_REQUESTER + """
+            left join lateral (
+                select a.details from engine.audit_entry a
+                where t.taken_by is not null and a.procedure = t.procedure
+                  and a.task = t.id and a.action = :taken
+                order by a.id desc limit 1
+            ) taken on true
             where t.completed_at is null
             """;
 
@@ -232,11 +250,19 @@ class Tasks {
             and t.procedure = :procedure
             order by t.created_at""";
 
-    private static final String OPEN_FOR_PERSON = OPEN + """
+    private static final String CANDIDATE = """
             and exists (select 1 from engine.task_candidate c where c.task = t.id and c.person = :person)
+            """;
+
+    private static final String OPEN_FOR_PERSON = OPEN + CANDIDATE + """
             order by t.due_on nulls last, t.created_at""";
 
+    private static final String OPEN_FOR_PERSON_ON_PROCEDURE = OPEN + CANDIDATE + """
+            and t.procedure = :procedure
+            order by t.due_on nulls last, t.created_at limit 1""";
+
     private static OpenTask openTask(ResultSet row, int n) throws SQLException {
+        String reviewer = row.getString("reviewer_name");
         return new OpenTask(
                 row.getObject("id", UUID.class),
                 row.getObject("procedure", UUID.class),
@@ -246,6 +272,7 @@ class Tasks {
                 row.getObject("taken_by", UUID.class),
                 row.getString("requester_job_title"),
                 row.getString("workflow"),
-                row.getObject("due_on", LocalDate.class));
+                row.getObject("due_on", LocalDate.class),
+                reviewer == null ? null : AuditLog.Entry.who(reviewer, row.getString("reviewer_job_title")));
     }
 }

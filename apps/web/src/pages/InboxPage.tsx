@@ -130,19 +130,19 @@ export function InboxPage() {
 /** A task of the inbox: what it is about, its due date and state, and how to open it. */
 function InboxTask({ item, first, onReview }: { item: InboxItem; first: boolean; onReview: () => void }) {
   const toCorrect = item.kind === 'correct'
+  const requester = item.requesterJobTitle ? `${item.requester}, ${item.requesterJobTitle}` : item.requester
   return (
     <li className={cx('flex flex-wrap items-center gap-x-4.5 gap-y-3 px-5 py-4.5', !first && 'border-t border-line')}>
       <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-md bg-soft text-accent-ink">
         <Icon name={toCorrect ? 'pen' : 'fileText'} size={22} />
       </span>
       <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
-        <span className="text-[16px] leading-6 font-semibold">
-          {toCorrect ? `Corrigir pedido · ${item.workflow}` : item.requesterJobTitle ? `${item.requester}, ${item.requesterJobTitle}` : item.requester}
-        </span>
+        <span className="text-[16px] leading-6 font-semibold">{toCorrect ? `Corrigir pedido · ${item.workflow}` : requester}</span>
         <span className="text-[14px] leading-[21px] text-ink-3 tabular-nums">
-          {item.reference} · {toCorrect && item.returnedBy ? `devolvido por ${item.returnedBy}` : item.step}
+          {item.reference}
+          {toCorrect ? item.returnedBy && ` · devolvido por ${item.returnedBy}` : ` · ${item.step}`}
         </span>
-        {!toCorrect && item.workflow && <span className="text-[14px] leading-[21px] text-ink-3">{item.workflow}</span>}
+        <span className="text-[14px] leading-[21px] text-ink-3">{toCorrect ? `${requester} · ${item.step}` : item.workflow}</span>
         {toCorrect && item.reasons.length > 0 && <span className="text-[14px] leading-[21px] text-ink-2">Motivos: {item.reasons.join('; ')}.</span>}
       </div>
       {item.dueOn && <DueDate on={item.dueOn} overdue={item.overdue} />}

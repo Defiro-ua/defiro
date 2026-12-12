@@ -20,15 +20,11 @@ class Inbox {
 
     private final Tasks tasks;
     private final Procedures procedures;
-    private final Requests requests;
-    private final Decisions decisions;
     private final Clock clock;
 
-    Inbox(Tasks tasks, Procedures procedures, Requests requests, Decisions decisions, Clock clock) {
+    Inbox(Tasks tasks, Procedures procedures, Clock clock) {
         this.tasks = tasks;
         this.procedures = procedures;
-        this.requests = requests;
-        this.decisions = decisions;
         this.clock = clock;
     }
 
@@ -85,33 +81,23 @@ class Inbox {
                         Kind.REVIEW,
                         List.of(),
                         null,
-                        task.takenBy() == null
-                                ? null
-                                : decisions.reviewer(task.id()).orElse(null),
+                        task.reviewer(),
                         me.equals(task.takenBy())));
-        // The same requests UC20 lists to correct (Procedures.returnedTo), with who returned them and why
         Stream<Item> toCorrect = procedures.returnedTo(me).stream()
-                .flatMap(procedure -> requests
-                        .whyReturned(procedure)
-                        .map(why -> {
-                            RequestData.Requester requester =
-                                    procedures.request(procedure.id()).requester();
-                            return new Item(
-                                    null,
-                                    procedure.reference(),
-                                    requester.name(),
-                                    requester.jobTitle(),
-                                    procedure.specification().name(),
-                                    Workflows.request(procedure.specification()).name(),
-                                    null,
-                                    false,
-                                    Kind.CORRECT,
-                                    why.decision().reasons(),
-                                    why.decision().by(),
-                                    null,
-                                    true);
-                        })
-                        .stream());
+                .map(request -> new Item(
+                        null,
+                        request.reference(),
+                        request.requester(),
+                        request.requesterJobTitle(),
+                        request.workflow(),
+                        request.step(),
+                        null,
+                        false,
+                        Kind.CORRECT,
+                        request.reasons(),
+                        request.by(),
+                        null,
+                        true));
         return Stream.concat(toReview, toCorrect).toList();
     }
 }

@@ -201,6 +201,17 @@ Feature: View my task inbox
         | AC-2026-0147 | Ana Ferreira | Técnica Superior | Ajudas de custo | Pedido | to correct | Preenchido incorretamente; Falta documento comprovativo |
       And the request "AC-2026-0147" to correct has no task and no due date, and is not overdue
 
+    Scenario: Each returned request has its own reasons, even when the most recent return was on the oldest request
+      Given Ana Ferreira submitted the request "AC-2026-0148" for "Ajudas de custo" on 07/04/2026
+      And Rui Matos returned the request "AC-2026-0148" on 08/04/2026 for "Preenchido incorretamente" with the message "Corrija a data."
+      And Ana Ferreira resubmitted the request "AC-2026-0147" on 09/04/2026
+      And Rui Matos returned the request "AC-2026-0147" on 10/04/2026 for "Falta documento comprovativo" with the message "Falta o certificado."
+      When Ana Ferreira looks at the inbox
+      Then she sees these tasks, in this order
+        | reference    | task       | reasons                      |
+        | AC-2026-0147 | to correct | Falta documento comprovativo |
+        | AC-2026-0148 | to correct | Preenchido incorretamente    |
+
     Scenario: Nobody else has it to correct
       When Rui Matos looks at the inbox
       Then he has no tasks

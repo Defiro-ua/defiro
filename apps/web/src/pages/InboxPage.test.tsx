@@ -257,9 +257,18 @@ describe('the task inbox (UC27)', () => {
 
       const item = taskItem('AC-2026-0147')
       expect(shown(item, 'Devolvido para correção')).toBeInTheDocument()
+      expect(shown(item, 'Ana Ferreira, Técnica Superior · Pedido')).toBeInTheDocument()
       expect(shown(item, 'Motivos: Preenchido incorretamente; Falta documento comprovativo.')).toBeInTheDocument()
       expect(visibleText(item)).toContain('Ajudas de custo')
       expect(screen.queryByRole('button', { name: /^Rever/ })).not.toBeInTheDocument()
+    })
+
+    it('shows the request step even when the requester has no job title', async () => {
+      vi.mocked(api.listInbox).mockResolvedValue([{ ...toCorrect, requesterJobTitle: null, step: 'Requerimento' }])
+      openInboxOf(ana)
+      await listed()
+
+      expect(shown(taskItem('AC-2026-0147'), 'Ana Ferreira · Requerimento')).toBeInTheDocument()
     })
 
     it('opens its correction in one click with «Corrigir», taking no task', async () => {
