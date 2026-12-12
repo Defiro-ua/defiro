@@ -29,7 +29,26 @@ class Procedures {
              where current_data.procedure = p.id
              order by current_data.version desc limit 1)""";
 
+    /**
+     * What a list of requests shows of the procedure {@code p}: the workflow's name, from its own copy
+     * of the specification, and the requester's name and job title as the request is now. Columns
+     * workflow, requester_name and requester_job_title, for queries that join engine.procedure as p.
+     */
+    static final String WORKFLOW_AND_REQUESTER_OF_P = "p.specification ->> 'name' as workflow, "
+            + CURRENT_REQUESTER_OF_P + " ->> 'name' as requester_name, "
+            + CURRENT_REQUESTER_OF_P + " ->> 'jobTitle' as requester_job_title";
+
+    /**
+     * The name of a step of the procedure {@code p}, by its id in this column, from the procedure's
+     * own copy of the specification. Only for queries kept in constants: none is built at run time.
+     */
+    static String stepNameOfP(String stepColumn) {
+        return "(select s ->> 'name' from jsonb_array_elements(p.specification -> 'steps') s where s ->> 'id' = "
+                + stepColumn + ")";
+    }
+
     private static final TypeReference<Map<String, Object>> ANSWERS = new TypeReference<>() {};
+    private static final TypeReference<List<String>> REASONS = new TypeReference<>() {};
 
     static final String STARTED = "started";
     static final String IN_PROGRESS = "in-progress";
@@ -202,6 +221,49 @@ class Procedures {
                         .update()
                 == 1;
     }
+
+    /**
+     * A request returned to its requester to be corrected (UC20), with what the inbox shows of it:
+     * the step it waits at, the workflow's name, the requester as the request is now, and the
+     * reasons it was returned for.
+     */
+    record Returned(
+            String reference,
+            String stepName,
+            String workflow,
+            String requesterName,
+            String requesterJobTitle,
+            List<String> reasons) {}
+
+    /** The requests returned to this person to be corrected, the oldest first. */
+    List<Returned> returnedTo(UUID requester) {
+        return jdbc.sql(RETURNED_TO)
+                .param("requester", requester)
+                .param("returned", RETURNED)
+                .param("returnedAction", Outcome.RETURNED.code())
+                .query((row, n) -> new Returned(
+                        row.getString("reference"),
+                        row.getString("step_name"),
+                        row.getString("workflow"),
+                        row.getString("requester_name"),
+                        row.getString("requester_job_title"),
+                        json.readValue(row.getString("reasons"), REASONS)))
+                .list();
+    }
+
+    // The reasons of the procedure p's newest return, as the history keeps them (see Decisions)
+    private static final String REASONS_OF_LAST_RETURN_OF_P = "coalesce((select a.details -> '"
+            + Decisions.REASONS + "' from engine.audit_entry a"
+            + " where a.procedure = p.id and a.action = :returnedAction order by a.id desc limit 1), cast('[]' as jsonb))";
+
+    private static final String RETURNED_TO = "select p.reference, "
+            + stepNameOfP("p.current_step") + " as step_name, "
+            + WORKFLOW_AND_REQUESTER_OF_P + ", "
+            + REASONS_OF_LAST_RETURN_OF_P + " as reasons" + """
+
+            from engine.procedure p
+            where p.requester = :requester and p.state = :returned
+            order by p.submitted_at""";
 
     /** The request as it is now: the newest version of its data. */
     RequestData request(UUID procedure) {
