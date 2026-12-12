@@ -88,7 +88,7 @@ public class CorrectSteps {
         resubmitted = newRequests
                 .as(person)
                 .contentType(ContentType.JSON)
-                .body(Map.of("answers", answers))
+                .body(Map.of("expectedVersion", correction.jsonPath().getInt("version"), "answers", answers))
                 .post(PROCEDURES + reference + "/resubmission");
     }
 

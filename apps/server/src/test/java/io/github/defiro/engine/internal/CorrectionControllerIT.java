@@ -1,6 +1,7 @@
 package io.github.defiro.engine.internal;
 
 import static io.github.defiro.TestPeople.signedInAs;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -146,7 +147,7 @@ class CorrectionControllerIT {
 
     @Test
     void resubmittingTellsTheVersionAndWhereItWent() throws Exception {
-        resubmit("{\"answers\": {\"destino\": \"Lisboa\"}}")
+        resubmit("{\"expectedVersion\": 1, \"answers\": {\"destino\": \"Lisboa\"}}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2))
                 .andExpect(jsonPath("$.step").value("Verificação financeira"))
@@ -157,18 +158,55 @@ class CorrectionControllerIT {
 
     @Test
     void aCorrectionWithAMistakeIsRefusedFieldByField() throws Exception {
-        resubmit("{\"answers\": {}}")
+        resubmit("{\"expectedVersion\": 1, \"answers\": {}}")
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.fields.destino").value("Preencha «Destino»."));
     }
 
     @Test
     void aRequestResubmittedAlreadyIsAConflict() throws Exception {
-        resubmit("{\"answers\": {\"destino\": \"Lisboa\"}}").andExpect(status().isOk());
+        resubmit("{\"expectedVersion\": 1, \"answers\": {\"destino\": \"Lisboa\"}}")
+                .andExpect(status().isOk());
 
-        resubmit("{\"answers\": {\"destino\": \"Porto\"}}")
+        resubmit("{\"expectedVersion\": 1, \"answers\": {\"destino\": \"Porto\"}}")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("O pedido " + reference + " não está à espera de correção."));
+    }
+
+    @Test
+    void aPageLeftOpenOnAnEarlierVersionDoesNotUndoWhatWasCorrectedSince() throws Exception {
+        // Ana has version 1 open in two tabs: she corrects it in one, and Carla returns version 2
+        resubmit("{\"expectedVersion\": 1, \"answers\": {\"destino\": \"Lisboa\"}}")
+                .andExpect(status().isOk());
+        UUID procedure = procedures.find(reference).orElseThrow().id();
+        UUID second = tasks.openOf(procedure).getFirst().id();
+        decisions.take(second, carla);
+        decisions.sendBack(second, List.of("Preenchido incorretamente"), "Falta um documento.", carla);
+
+        resubmit("{\"expectedVersion\": 1, \"answers\": {\"destino\": \"Lisbo\"}}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(oldPage(2)));
+
+        assertThat(procedures.request(procedure).version()).isEqualTo(2);
+        assertThat(procedures.request(procedure).answers()).containsEntry("destino", "Lisboa");
+        assertThat(procedures.find(reference).orElseThrow().state()).isEqualTo(Procedures.RETURNED);
+        assertThat(tasks.openOf(procedure)).isEmpty();
+
+        resubmit("{\"expectedVersion\": 2, \"answers\": {\"destino\": \"Lisboa\"}}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(3));
+    }
+
+    @Test
+    void aPageThatDoesNotSayItsVersionIsAskedToReload() throws Exception {
+        resubmit("{\"answers\": {\"destino\": \"Lisboa\"}}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(oldPage(1)));
+    }
+
+    private String oldPage(int version) {
+        return "Esta página tem uma versão antiga do pedido " + reference + ". Recarregue-a para corrigir a versão "
+                + version + ".";
     }
 
     private ResultActions resubmit(String json) throws Exception {

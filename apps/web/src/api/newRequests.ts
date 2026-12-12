@@ -87,11 +87,14 @@ export async function attachFile(reference: string, field: string, file: File): 
   return { done: true, file: (await response.json()) as AttachedFile }
 }
 
-/** Removes a file attached to the request; false if the request has no such file */
-export async function removeFile(reference: string, id: string): Promise<boolean> {
+/** A file removed, or why it was not */
+export type Removal = { done: true } | { done: false; reason: string }
+
+/** Removes a file attached to the request; one that was already gone counts as removed */
+export async function removeFile(reference: string, id: string): Promise<Removal> {
   const url = `${PROCEDURES}/${encodeURIComponent(reference)}/files/${encodeURIComponent(id)}`
   const response = await send('DELETE', url)
-  if (response.status === 404) return false
-  if (!response.ok) throw unexpected('DELETE', url, response)
-  return true
+  if (response.status === 409) return { done: false, reason: ((await response.json()) as { detail: string }).detail }
+  if (!response.ok && response.status !== 404) throw unexpected('DELETE', url, response)
+  return { done: true }
 }

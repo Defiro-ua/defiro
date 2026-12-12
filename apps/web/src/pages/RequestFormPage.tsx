@@ -260,8 +260,11 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
 
   async function remove(q: Question, file: AttachedFile) {
     try {
-      // false: it was already gone
-      await removeFile(reference, file.id)
+      const removal = await removeFile(reference, file.id)
+      if (!removal.done) {
+        setNotAttached((n) => ({ ...n, [q.id]: removal.reason }))
+        return
+      }
       setFiles((fs) => fs.filter((f) => f.id !== file.id))
       setNotAttached((n) => ({ ...n, [q.id]: '' }))
       tell('Ficheiro removido')
@@ -294,8 +297,8 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
     if (sending.current) return
     sending.current = true
     try {
-      const answers = answersOf(fields, typed)
-      const submission = correcting ? await resubmit(reference, answers) : await submitRequest(reference, answers)
+      const answers = answersOf(fields, typed, correction?.answers)
+      const submission = correction ? await resubmit(reference, correction.version, answers) : await submitRequest(reference, answers)
       if (submission.done) {
         const { step, handledBy } = submission.result
         const notice: Notice =
