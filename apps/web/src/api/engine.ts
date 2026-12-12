@@ -1,10 +1,26 @@
 import { send, unexpected } from './http'
 
 /**
- * A task waiting for this person in the inbox (the least of UC27 that UC17 needs). If a candidate
- * took it, reviewer is who («Rui Matos, Chefe de Divisão») and mine whether it is this person.
+ * A task waiting for this person in the inbox (UC27): a request to review (kind 'review'), or one of
+ * theirs returned to correct (kind 'correct', with the reasons, and no task). dueOn is the step's due
+ * date, ISO 8601, or null when it has no deadline; overdue says whether it has passed, by the
+ * server's clock. If a candidate took it, reviewer is who («Rui Matos, Chefe de Divisão») and mine
+ * whether it is this person.
  */
-export type InboxItem = { task: string; reference: string; requester: string; step: string; reviewer: string | null; mine: boolean }
+export type InboxItem = {
+  task: string | null
+  reference: string
+  requester: string
+  requesterJobTitle: string | null
+  workflow: string
+  step: string
+  dueOn: string | null
+  overdue: boolean
+  kind: 'review' | 'correct'
+  reasons: string[]
+  reviewer: string | null
+  mine: boolean
+}
 
 /** A step of the path, with the reasons its reviewer may return or reject the request for (UC18) */
 export type RequestStep = { id: string; name: string; handledBy: string; returnReasons: string[]; rejectReasons: string[] }
