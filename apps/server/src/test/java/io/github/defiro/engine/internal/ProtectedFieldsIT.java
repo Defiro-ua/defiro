@@ -96,7 +96,7 @@ class ProtectedFieldsIT {
         decisions.sendBack(task, List.of("Preenchido incorretamente"), "Corrija o destino.", carla);
         Map<String, Object> typed = Map.of("destino", "enc:v1:abc", "nif", NIF, "iban", IBAN);
 
-        corrections.resubmit(reference, typed, ana);
+        corrections.resubmit(reference, 1, typed, ana);
 
         assertThat(procedures.request(procedure).answers()).isEqualTo(typed);
         assertThat(procedures.lastTwo(procedure))
@@ -110,7 +110,7 @@ class ProtectedFieldsIT {
         decisions.take(task, carla);
         decisions.sendBack(task, List.of("Preenchido incorretamente"), "Corrija o destino.", carla);
 
-        corrections.resubmit(reference, Map.of("destino", "Porto", "nif", NIF, "iban", IBAN), ana);
+        corrections.resubmit(reference, 1, Map.of("destino", "Porto", "nif", NIF, "iban", IBAN), ana);
 
         assertThat(stored(2, "nif")).startsWith("enc:v1:").doesNotContain(NIF);
         assertThat(stored(2, "iban")).startsWith("enc:v1:").doesNotContain("1234567890163");
