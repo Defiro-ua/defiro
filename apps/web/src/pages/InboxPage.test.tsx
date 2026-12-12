@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
+import { MemoryRouter, Outlet, Route, Routes, useParams } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/engine'
 import type { ReviewRequest } from '../api/engine'
@@ -24,7 +24,7 @@ import { RequestPage } from './RequestPage'
 //     and no «Prazo» at all when the task has no due date;
 //   - a requester with no job title by their name alone, «Ana Ferreira», with no comma after it;
 //   - a returned request: «Devolvido para correção», «Motivos: one; another.» and the link
-//     «Corrigir» (accessible name «Corrigir o pedido AC-2026-0147»), which opens the request;
+//     «Corrigir» (accessible name «Corrigir o pedido AC-2026-0147»), which opens its correction (UC20);
 //   - every deadline and state («Prazo: …», «Prazo ultrapassado: …», «Devolvido para correção»,
 //     «Em revisão por …») with an icon next to its text: an svg or an element hidden from screen
 //     readers (aria-hidden), in the same element as the text. Overdue has an icon of its own, so the
@@ -68,6 +68,7 @@ const toReview: Task = {
   overdue: false,
   kind: 'review',
   reasons: [],
+  returnedBy: null,
   reviewer: null,
   mine: false,
 }
@@ -82,6 +83,7 @@ const toCorrect = {
   dueOn: null,
   kind: 'correct',
   reasons,
+  returnedBy: 'Rui Matos, Chefe de Divisão',
   mine: true,
 } as unknown as api.InboxItem
 
@@ -110,6 +112,11 @@ const returned: ReviewRequest = {
   outcomes: {},
 }
 
+// Where «Corrigir» leads: the correction is UC20's screen (RequestFormPage.correction.test.tsx)
+function Correcting() {
+  return <p>A corrigir {useParams().reference}</p>
+}
+
 function openInboxOf(person: Profile, state?: unknown) {
   render(
     <MemoryRouter initialEntries={[{ pathname: '/caixa-de-tarefas', state }]}>
@@ -117,6 +124,7 @@ function openInboxOf(person: Profile, state?: unknown) {
         <Route element={<Outlet context={person} />}>
           <Route path="/caixa-de-tarefas" element={<InboxPage />} />
           <Route path="/pedidos/:reference" element={<RequestPage />} />
+          <Route path="/pedidos/:reference/corrigir" element={<Correcting />} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -254,19 +262,26 @@ describe('the task inbox (UC27)', () => {
       expect(screen.queryByRole('button', { name: /^Rever/ })).not.toBeInTheDocument()
     })
 
-    it('opens in one click with «Corrigir», taking no task', async () => {
+    it('opens its correction in one click with «Corrigir», taking no task', async () => {
       vi.mocked(api.listInbox).mockResolvedValue([toCorrect])
-      vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: returned })
       openInboxOf(ana)
       await listed()
 
       const correct = screen.getByRole('link', { name: /^Corrigir\s*o pedido AC-2026-0147$/ })
-      expect(correct).toHaveAttribute('href', '/pedidos/AC-2026-0147')
+      expect(correct).toHaveAttribute('href', '/pedidos/AC-2026-0147/corrigir')
       await userEvent.click(correct)
 
-      expect(await screen.findByRole('heading', { level: 1, name: 'Ajudas de custo · Ana Ferreira' })).toBeInTheDocument()
-      expect(api.openRequest).toHaveBeenCalledWith('AC-2026-0147')
+      expect(await screen.findByText('A corrigir AC-2026-0147')).toBeInTheDocument()
       expect(api.take).not.toHaveBeenCalled()
+    })
+
+    it('says who returned it', async () => {
+      vi.mocked(api.listInbox).mockResolvedValue([toCorrect])
+      openInboxOf(ana)
+      await listed()
+
+      expect(visibleText(taskItem('AC-2026-0147'))).toContain('Corrigir pedido · Ajudas de custo')
+      expect(visibleText(taskItem('AC-2026-0147'))).toContain('AC-2026-0147 · devolvido por Rui Matos, Chefe de Divisão')
     })
   })
 

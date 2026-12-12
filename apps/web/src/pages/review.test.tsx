@@ -8,6 +8,9 @@ import type { Profile } from '../api/session'
 import { InboxPage } from './InboxPage'
 import { RequestPage } from './RequestPage'
 
+// The inbox also lists the requests to correct (UC20): none here
+vi.mock('../api/corrections')
+
 vi.mock('../api/engine', async (original) => ({
   ...(await original<typeof import('../api/engine')>()),
   listInbox: vi.fn(),
@@ -103,6 +106,7 @@ const waiting: InboxTask = {
   overdue: false,
   kind: 'review',
   reasons: [],
+  returnedBy: null,
   reviewer: null,
   mine: false,
 }
@@ -802,6 +806,21 @@ describe('returning and rejecting (UC18)', () => {
     expect(why.getByText(`«${message}» As notas aparecem junto dos campos.`)).toBeInTheDocument()
     expect(screen.getByText(`Devolvido para correção por ${by}.`)).toBeInTheDocument()
     expect(screen.getByText('Passo 1 de 4: Pedido, a corrigir pelo requerente.')).toBeInTheDocument()
+  })
+
+  it('offers the requester «Corrigir pedido» on a returned request (UC20)', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...returned, mine: true } })
+    openAt('/pedidos/AC-2026-0147')
+
+    expect(await screen.findByRole('link', { name: 'Corrigir pedido' })).toHaveAttribute('href', '/pedidos/AC-2026-0147/corrigir')
+  })
+
+  it('offers nothing to correct on a rejected request (UC20)', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...rejected, mine: true } })
+    openAt('/pedidos/AC-2026-0147')
+
+    await screen.findByRole('region', { name: /Rejeitado por/ })
+    expect(screen.queryByRole('link', { name: 'Corrigir pedido' })).not.toBeInTheDocument()
   })
 
   it('shows the requester why the request was rejected', async () => {

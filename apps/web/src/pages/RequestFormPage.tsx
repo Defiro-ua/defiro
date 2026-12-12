@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router'
+import { openCorrection, resubmit, type Correction, type Waiting } from '../api/corrections'
 import { attachFile, openForm, removeFile, submitRequest, type AttachedFile, type Question, type RequestForm } from '../api/newRequests'
 import { IconButton } from '../components/Button'
 import { Flash, type Notice } from '../components/Flash'
-import { FieldError, FileDrop, Req, StepError, WizardFooter } from '../components/form'
+import { FieldError, FileDrop, NoteFrom, Req, StepError, WizardFooter } from '../components/form'
 import { Icon } from '../components/Icon'
 import { WizardLayout } from '../components/layout/WizardLayout'
 import { cx } from '../lib/cx'
@@ -24,6 +25,7 @@ import {
   takesFiles,
   timeKey,
   timeOk,
+  typedOf,
   type Typed,
 } from '../request/answers'
 import type { ReviewState } from '../review/notices'
@@ -51,19 +53,47 @@ function caretAfter(masked: string, count: number) {
 }
 const errorId = (id: string) => 'erro-' + id
 
+// The key of a reviewer's note on a file, as the Engine keeps it
+const FILE_NOTE = 'file:'
+
+/** What the form starts with: the request just started (UC13), or the one that came back to be corrected (UC20) */
+type Opened = { form: RequestForm; typed: Typed; correction: Correction | null }
+
+async function open(reference: string, correcting: boolean): Promise<Opened | Waiting | null> {
+  if (!correcting) {
+    const form = await openForm(reference)
+    return form && { form, typed: {}, correction: null }
+  }
+  const correction = await openCorrection(reference)
+  if (!correction || 'waiting' in correction) return correction
+  const { fields, answers, files, attached } = correction
+  // The files of the versions already sent stay with the request; the Engine has not their size
+  const sent = files.map((f) => ({ ...f, size: 0 }))
+  return {
+    form: { reference, workflow: correction.workflow, requester: correction.requester, fields, files: [...sent, ...attached] },
+    typed: typedOf(fields, answers),
+    correction,
+  }
+}
+
 /**
  * E04 · The request form (UC13): one screen per question, as the prototype does for a workflow
  * whose screens the Designer does not group yet, after the requester's profile, and before a
  * summary with «Alterar» for each part. «Continuar» only moves on when the screen is right, with the
  * Engine's messages; «Submeter pedido» sends it, and the inbox says where it went. A files question
  * (UC15) attaches each file as soon as it is chosen, and says so: «Ficheiro junto».
+ *
+ * Correcting a request that came back (UC20), it opens on the summary with the answers already
+ * given, who returned it and why, and each note of the return next to its field, with «Ir para o
+ * campo». «Reenviar pedido» sends it again, as its next version.
  */
-export function RequestFormPage() {
+export function RequestFormPage({ correcting = false }: { correcting?: boolean }) {
   const { reference = '' } = useParams()
   const navigate = useNavigate()
-  const [form, setForm] = useState<RequestForm | null | 'gone' | 'failed'>(null)
+  const [form, setForm] = useState<RequestForm | null | 'gone' | 'failed' | Waiting>(null)
+  const [correction, setCorrection] = useState<Correction | null>(null)
   const [typed, setTyped] = useState<Typed>({})
-  const [at, setAt] = useState(PROFILE)
+  const [at, setAt] = useState(correcting ? REVIEW : PROFILE)
   const [fromReview, setFromReview] = useState(false)
   // where «Continuar» was tried, and the fields the person left with something typed in them
   const [tried, setTried] = useState<Record<string, boolean>>({})
@@ -85,26 +115,34 @@ export function RequestFormPage() {
 
   useEffect(() => {
     let current = true
-    openForm(reference).then(
+    open(reference, correcting).then(
       (opened) => {
         if (!current) return
-        setForm(opened ?? 'gone')
-        setFiles(opened?.files ?? [])
+        if (opened && 'waiting' in opened) return setForm(opened)
+        setForm(opened?.form ?? 'gone')
+        setFiles(opened?.form.files ?? [])
+        setTyped(opened?.typed ?? {})
+        setCorrection(opened?.correction ?? null)
       },
       () => current && setForm('failed'),
     )
     return () => {
       current = false
     }
-  }, [reference])
+  }, [reference, correcting])
 
   useEffect(() => {
     if (form && typeof form === 'object') focusSoon('passo-titulo')
   }, [form])
 
-  if (form === null || form === 'gone' || form === 'failed') {
+  if (form === null || form === 'gone' || form === 'failed' || 'waiting' in form) {
     return (
-      <WizardLayout title="Novo pedido" pct={0} exitTo={paths.newRequest} exitSr="e voltar a «Novo pedido»">
+      <WizardLayout
+        title={correcting ? 'Corrigir pedido' : 'Novo pedido'}
+        pct={0}
+        exitTo={correcting ? paths.inbox : paths.newRequest}
+        exitSr={correcting ? 'e voltar à caixa de tarefas' : 'e voltar a «Novo pedido»'}
+      >
         <div className="flex w-full max-w-[900px] flex-col gap-4">
           {form === null && (
             <p role="status" className="m-0 text-ink-2">
@@ -113,12 +151,19 @@ export function RequestFormPage() {
           )}
           {form === 'gone' && (
             <p role="alert" className="m-0 text-[17px] leading-[27px] font-semibold">
-              Este pedido já foi submetido, ou não é seu. Para fazer outro, escolha o procedimento em «Novo pedido».
+              {correcting
+                ? 'Este pedido já não está à espera de correção, ou não é seu. Os pedidos a corrigir estão na sua caixa de tarefas.'
+                : 'Este pedido já foi submetido, ou não é seu. Para fazer outro, escolha o procedimento em «Novo pedido».'}
             </p>
           )}
           {form === 'failed' && (
             <p role="alert" className="m-0 font-semibold text-error">
               Não foi possível abrir o formulário. Recarregue a página daqui a pouco.
+            </p>
+          )}
+          {typeof form === 'object' && form && 'waiting' in form && (
+            <p role="alert" className="m-0 text-[17px] leading-[27px] font-semibold">
+              {form.waiting} Recarregue a página daqui a pouco.
             </p>
           )}
         </div>
@@ -141,7 +186,14 @@ export function RequestFormPage() {
           : 'Pode deixar em branco.',
       question,
     })),
-    { key: REVIEW, name: 'Rever e submeter', q: 'Confira o pedido antes de submeter', help: 'Pode alterar qualquer parte antes de submeter.' },
+    correcting
+      ? {
+          key: REVIEW,
+          name: 'Rever e reenviar',
+          q: 'Corrija o que foi assinalado e reenvie',
+          help: 'Use «Ir para o campo» nas partes assinaladas. O resto do pedido mantém-se como estava.',
+        }
+      : { key: REVIEW, name: 'Rever e submeter', q: 'Confira o pedido antes de submeter', help: 'Pode alterar qualquer parte antes de submeter.' },
   ]
   const idx = Math.max(
     0,
@@ -150,6 +202,21 @@ export function RequestFormPage() {
   const screen = screens[idx]
   const found = { ...problems(fields, typed, files), ...refused }
   const count = Object.keys(found).length
+  // the files already sent, which stay with the request, and the notes of the return on a question:
+  // on its answer or, for a files question, on one of its files
+  const sent = correction?.files.map((f) => f.id) ?? []
+  const notesOn = (q: Question) =>
+    (correction?.notes ?? []).filter((n) => n.field === q.id || files.some((f) => f.field === q.id && n.field === FILE_NOTE + f.id))
+  // A note on a file says which, as a files question can have several (its label is the file's name)
+  const notesOf = (q: Question) =>
+    notesOn(q).map((n, i) => <NoteFrom key={i} quem={n.author} texto={n.text} sobre={n.field.startsWith(FILE_NOTE) ? n.label : undefined} />)
+  const verb = correcting ? 'reenviar' : 'submeter'
+  // What the reviewer wrote, if anything, as RequestPage says it: a return with notes needs no message
+  const told = correction
+    ? [correction.returned.message && `«${correction.returned.message}»`, correction.notes.length > 0 && 'As notas estão também junto de cada campo.']
+        .filter(Boolean)
+        .join(' ')
+    : ''
 
   /** The problem the person sees next to a field: after «Continuar», or once they left what they typed */
   const visible = (q: Question) =>
@@ -227,12 +294,19 @@ export function RequestFormPage() {
     if (sending.current) return
     sending.current = true
     try {
-      const submission = await submitRequest(reference, answersOf(fields, typed))
+      const answers = answersOf(fields, typed)
+      const submission = correcting ? await resubmit(reference, answers) : await submitRequest(reference, answers)
       if (submission.done) {
         const { step, handledBy } = submission.result
-        const state: ReviewState = {
-          notice: { tom: 'ok', titulo: 'Pedido submetido', texto: `Referência ${reference}. Seguiu para o passo «${step}», com ${handledBy}.` },
-        }
+        const notice: Notice =
+          'version' in submission.result
+            ? {
+                tom: 'ok',
+                titulo: 'Pedido reenviado',
+                texto: `A versão ${submission.result.version} de ${reference} seguiu para o passo «${step}», com ${handledBy}.`,
+              }
+            : { tom: 'ok', titulo: 'Pedido submetido', texto: `Referência ${reference}. Seguiu para o passo «${step}», com ${handledBy}.` }
+        const state: ReviewState = { notice }
         navigate(paths.inbox, { state })
         return
       }
@@ -242,7 +316,7 @@ export function RequestFormPage() {
       } else setRefusal(submission.reason)
       focusSoon('passo-erro')
     } catch {
-      setRefusal('Não foi possível submeter o pedido. Tente outra vez daqui a pouco.')
+      setRefusal(`Não foi possível ${verb} o pedido. Tente outra vez daqui a pouco.`)
       focusSoon('passo-erro')
     } finally {
       sending.current = false
@@ -274,12 +348,20 @@ export function RequestFormPage() {
   else if (screen.key === REVIEW && triedAll && count)
     stepError =
       count === 1
-        ? 'Ainda não pode submeter: falta corrigir 1 coisa, assinalada abaixo.'
-        : `Ainda não pode submeter: faltam corrigir ${count} coisas, assinaladas abaixo.`
+        ? `Ainda não pode ${verb}: falta corrigir 1 coisa, assinalada abaixo.`
+        : `Ainda não pode ${verb}: faltam corrigir ${count} coisas, assinaladas abaixo.`
   else if (screen.question && visible(screen.question) && tried[screen.question.id]) stepError = 'Para continuar, corrija o campo assinalado.'
 
   const nextText =
-    screen.key === REVIEW ? 'Submeter pedido' : fromReview ? 'Guardar e voltar à revisão' : screens[idx + 1].key === REVIEW ? 'Rever o pedido' : 'Continuar'
+    screen.key === REVIEW
+      ? correcting
+        ? 'Reenviar pedido'
+        : 'Submeter pedido'
+      : fromReview
+        ? 'Guardar e voltar à revisão'
+        : screens[idx + 1].key === REVIEW
+          ? 'Rever o pedido'
+          : 'Continuar'
 
   // ——— a files question: where to drop them, and the files attached, each with «Remover»
   function filesField(q: Question) {
@@ -325,9 +407,9 @@ export function RequestFormPage() {
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{f.filename}</span>
-                  <span className="text-label-sm text-ink-3">{sizeOf(f.size)}</span>
+                  <span className="text-label-sm text-ink-3">{sent.includes(f.id) ? 'Já enviado com o pedido' : sizeOf(f.size)}</span>
                 </span>
-                <IconButton icon="trash" danger label={`Remover ${f.filename}`} onClick={() => void remove(q, f)} />
+                {!sent.includes(f.id) && <IconButton icon="trash" danger label={`Remover ${f.filename}`} onClick={() => void remove(q, f)} />}
               </li>
             ))}
           </ul>
@@ -449,37 +531,67 @@ export function RequestFormPage() {
 
   let body: ReactNode
   if (screen.key === PROFILE) body = profileList
-  else if (screen.question) body = field(screen.question)
+  else if (screen.question)
+    body = (
+      <>
+        {notesOn(screen.question).length > 0 && <div className="flex max-w-reading flex-col gap-2">{notesOf(screen.question)}</div>}
+        {field(screen.question)}
+      </>
+    )
   else
     body = (
-      <ol aria-label="O pedido" className="m-0 flex max-w-reading list-none flex-col gap-4 p-0">
-        <li className="flex flex-col gap-3 rounded-md border border-line bg-panel p-5">
-          <h3 className="m-0 text-[17px] font-semibold">Os seus dados</h3>
-          {profileList}
-        </li>
-        {questions.map((q) => {
-          const error = triedAll || refused[q.id] ? found[q.id] : ''
-          return (
-            <li key={q.id} className={cx('flex flex-col gap-2 rounded-md border bg-panel p-5', error ? 'border-2 border-error' : 'border-line')}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="m-0 text-[17px] font-semibold">{q.label}</h3>
-                <button type="button" className={secondarySmall} onClick={() => go(questionKey(q.id), true)}>
-                  <Icon name="pen" size={16} />
-                  {'Alterar '}
-                  <span className="sr-only">{q.label}</span>
-                </button>
-              </div>
-              <p className="m-0 text-[16px] leading-6 text-ink-2 [overflow-wrap:anywhere]">{shown(q, typed, files)}</p>
-              {error && <FieldError>{error}</FieldError>}
-            </li>
-          )
-        })}
-      </ol>
+      <>
+        {correction && (
+          <div className="edge flex max-w-reading flex-col gap-1.5 rounded-md bg-warning-soft px-5 py-4.5 text-ink">
+            <p className="m-0 flex items-center gap-2.5 text-[17px] leading-6 font-semibold">
+              <Icon name="reset" size={20} className="text-warning" />
+              Devolvido por {correction.returned.by} · {correction.returned.reasons.join(', ')}
+            </p>
+            {told && <p className="m-0 text-[15px] leading-[23px]">{told}</p>}
+          </div>
+        )}
+        <ol aria-label="O pedido" className="m-0 flex max-w-reading list-none flex-col gap-4 p-0">
+          <li className="flex flex-col gap-3 rounded-md border border-line bg-panel p-5">
+            <h3 className="m-0 text-[17px] font-semibold">Os seus dados</h3>
+            {profileList}
+          </li>
+          {questions.map((q) => {
+            const error = triedAll || refused[q.id] ? found[q.id] : ''
+            const noted = notesOn(q).length > 0
+            return (
+              <li
+                key={q.id}
+                className={cx(
+                  'flex flex-col gap-2 rounded-md bg-panel p-5',
+                  error ? 'border-2 border-error' : noted ? 'border border-line-strong shadow-[inset_4px_0_0_var(--color-warning)]' : 'border border-line',
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="m-0 text-[17px] font-semibold">{q.label}</h3>
+                  <button type="button" className={secondarySmall} onClick={() => go(questionKey(q.id), true)}>
+                    <Icon name="pen" size={16} />
+                    {noted ? 'Ir para o campo ' : 'Alterar '}
+                    <span className="sr-only">{q.label}</span>
+                  </button>
+                </div>
+                <p className="m-0 text-[16px] leading-6 text-ink-2 [overflow-wrap:anywhere]">{shown(q, typed, files)}</p>
+                {notesOf(q)}
+                {error && <FieldError>{error}</FieldError>}
+              </li>
+            )
+          })}
+        </ol>
+      </>
     )
 
   const required = screen.question?.required
   return (
-    <WizardLayout title={form.workflow} pct={Math.round(((idx + 1) / screens.length) * 100)} exitTo={paths.newRequest} exitSr="sem submeter o pedido">
+    <WizardLayout
+      title={correcting ? `Corrigir ${reference}` : form.workflow}
+      pct={Math.round(((idx + 1) / screens.length) * 100)}
+      exitTo={correcting ? paths.inbox : paths.newRequest}
+      exitSr={`sem ${verb} o pedido`}
+    >
       <Flash key={notice?.n} notice={notice?.notice ?? null} onClose={() => setNotice(null)} />
       <form
         noValidate

@@ -18,6 +18,8 @@ export type InboxItem = {
   overdue: boolean
   kind: 'review' | 'correct'
   reasons: string[]
+  /** Who returned a request to correct, «Rui Matos, Chefe de Divisão»; null for a task to review */
+  returnedBy: string | null
   reviewer: string | null
   mine: boolean
 }

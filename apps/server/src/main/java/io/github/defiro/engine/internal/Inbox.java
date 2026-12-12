@@ -20,12 +20,14 @@ class Inbox {
 
     private final Tasks tasks;
     private final Procedures procedures;
+    private final Requests requests;
     private final Decisions decisions;
     private final Clock clock;
 
-    Inbox(Tasks tasks, Procedures procedures, Decisions decisions, Clock clock) {
+    Inbox(Tasks tasks, Procedures procedures, Requests requests, Decisions decisions, Clock clock) {
         this.tasks = tasks;
         this.procedures = procedures;
+        this.requests = requests;
         this.decisions = decisions;
         this.clock = clock;
     }
@@ -43,8 +45,8 @@ class Inbox {
     }
 
     /**
-     * A task waiting for this person: a request to review, or one of theirs to correct, with the
-     * reasons it was returned for and no task. The requester is as the request is now. If a
+     * A task waiting for this person: a request to review, or one of theirs to correct, with who
+     * returned it («Rui Matos, Chefe de Divisão»), the reasons, and no task. The requester is as the request is now. If a
      * candidate took the task, the reviewer is who («Rui Matos, Chefe de Divisão») and mine says
      * whether it is this person.
      */
@@ -59,6 +61,7 @@ class Inbox {
             boolean overdue,
             Kind kind,
             List<String> reasons,
+            String returnedBy,
             String reviewer,
             boolean mine) {}
 
@@ -81,24 +84,34 @@ class Inbox {
                         task.dueOn() != null && task.dueOn().isBefore(today),
                         Kind.REVIEW,
                         List.of(),
+                        null,
                         task.takenBy() == null
                                 ? null
                                 : decisions.reviewer(task.id()).orElse(null),
                         me.equals(task.takenBy())));
+        // The same requests UC20 lists to correct (Procedures.returnedTo), with who returned them and why
         Stream<Item> toCorrect = procedures.returnedTo(me).stream()
-                .map(returned -> new Item(
-                        null,
-                        returned.reference(),
-                        returned.requesterName(),
-                        returned.requesterJobTitle(),
-                        returned.workflow(),
-                        returned.stepName(),
-                        null,
-                        false,
-                        Kind.CORRECT,
-                        returned.reasons(),
-                        null,
-                        true));
+                .flatMap(procedure -> requests
+                        .whyReturned(procedure)
+                        .map(why -> {
+                            RequestData.Requester requester =
+                                    procedures.request(procedure.id()).requester();
+                            return new Item(
+                                    null,
+                                    procedure.reference(),
+                                    requester.name(),
+                                    requester.jobTitle(),
+                                    procedure.specification().name(),
+                                    Workflows.request(procedure.specification()).name(),
+                                    null,
+                                    false,
+                                    Kind.CORRECT,
+                                    why.decision().reasons(),
+                                    why.decision().by(),
+                                    null,
+                                    true);
+                        })
+                        .stream());
         return Stream.concat(toReview, toCorrect).toList();
     }
 }

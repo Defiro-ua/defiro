@@ -16,7 +16,8 @@ import { paths } from '../routes'
 /**
  * The task inbox (UC27), the first screen after signing in: the requests waiting for this person,
  * the most urgent first as the Engine gives them, each with its requester, workflow, step and due
- * date. A request to review opens with «Rever»; one of theirs returned to correct, with «Corrigir».
+ * date. A request to review opens with «Rever»; one of theirs returned to correct (UC20), with who
+ * returned it and why, opens its correction with «Corrigir».
  * Every deadline and state has its text and an icon, never colour alone. After a decision it shows
  * its notice with «Desfazer».
  */
@@ -132,14 +133,16 @@ function InboxTask({ item, first, onReview }: { item: InboxItem; first: boolean;
   return (
     <li className={cx('flex flex-wrap items-center gap-x-4.5 gap-y-3 px-5 py-4.5', !first && 'border-t border-line')}>
       <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-md bg-soft text-accent-ink">
-        <Icon name="fileText" size={22} />
+        <Icon name={toCorrect ? 'pen' : 'fileText'} size={22} />
       </span>
       <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
-        <span className="text-[16px] leading-6 font-semibold">{item.requesterJobTitle ? `${item.requester}, ${item.requesterJobTitle}` : item.requester}</span>
-        <span className="text-[14px] leading-[21px] text-ink-3 tabular-nums">
-          {item.reference} · {item.step}
+        <span className="text-[16px] leading-6 font-semibold">
+          {toCorrect ? `Corrigir pedido · ${item.workflow}` : item.requesterJobTitle ? `${item.requester}, ${item.requesterJobTitle}` : item.requester}
         </span>
-        {item.workflow && <span className="text-[14px] leading-[21px] text-ink-3">{item.workflow}</span>}
+        <span className="text-[14px] leading-[21px] text-ink-3 tabular-nums">
+          {item.reference} · {toCorrect && item.returnedBy ? `devolvido por ${item.returnedBy}` : item.step}
+        </span>
+        {!toCorrect && item.workflow && <span className="text-[14px] leading-[21px] text-ink-3">{item.workflow}</span>}
         {toCorrect && item.reasons.length > 0 && <span className="text-[14px] leading-[21px] text-ink-2">Motivos: {item.reasons.join('; ')}.</span>}
       </div>
       {item.dueOn && <DueDate on={item.dueOn} overdue={item.overdue} />}
@@ -148,9 +151,8 @@ function InboxTask({ item, first, onReview }: { item: InboxItem; first: boolean;
           <Chip tone="warn" icon="reset">
             Devolvido para correção
           </Chip>
-          <Button to={paths.request(item.reference)} variant={first ? 'primary' : 'secondary'} size="s" icon="pen" iconSize={18}>
-            Corrigir
-            <span className="sr-only"> o pedido {item.reference}</span>
+          <Button to={paths.correction(item.reference)} variant={first ? 'primary' : 'secondary'} size="s" icon="pen" iconSize={18}>
+            Corrigir <span className="sr-only">o pedido {item.reference}</span>
           </Button>
         </>
       ) : item.reviewer && !item.mine ? (

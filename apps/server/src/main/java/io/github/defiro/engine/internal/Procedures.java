@@ -48,7 +48,6 @@ class Procedures {
     }
 
     private static final TypeReference<Map<String, Object>> ANSWERS = new TypeReference<>() {};
-    private static final TypeReference<List<String>> REASONS = new TypeReference<>() {};
 
     static final String STARTED = "started";
     static final String IN_PROGRESS = "in-progress";
@@ -174,6 +173,18 @@ class Procedures {
                 row.getObject("requester", UUID.class));
     }
 
+    /** The requests this person made that came back to them to be corrected (UC20), the oldest first. */
+    List<Procedure> returnedTo(UUID requester) {
+        return jdbc.sql("""
+                        select id, reference, specification, state, current_step, requester
+                        from engine.procedure where requester = :requester and state = :state
+                        order by started_at""")
+                .param("requester", requester)
+                .param("state", RETURNED)
+                .query(this::procedure)
+                .list();
+    }
+
     /** The procedure goes on, and waits at this step now. */
     void goOnAt(UUID procedure, String step) {
         waitAt(procedure, step, IN_PROGRESS);
@@ -221,49 +232,6 @@ class Procedures {
                         .update()
                 == 1;
     }
-
-    /**
-     * A request returned to its requester to be corrected (UC20), with what the inbox shows of it:
-     * the step it waits at, the workflow's name, the requester as the request is now, and the
-     * reasons it was returned for.
-     */
-    record Returned(
-            String reference,
-            String stepName,
-            String workflow,
-            String requesterName,
-            String requesterJobTitle,
-            List<String> reasons) {}
-
-    /** The requests returned to this person to be corrected, the oldest first. */
-    List<Returned> returnedTo(UUID requester) {
-        return jdbc.sql(RETURNED_TO)
-                .param("requester", requester)
-                .param("returned", RETURNED)
-                .param("returnedAction", Outcome.RETURNED.code())
-                .query((row, n) -> new Returned(
-                        row.getString("reference"),
-                        row.getString("step_name"),
-                        row.getString("workflow"),
-                        row.getString("requester_name"),
-                        row.getString("requester_job_title"),
-                        json.readValue(row.getString("reasons"), REASONS)))
-                .list();
-    }
-
-    // The reasons of the procedure p's newest return, as the history keeps them (see Decisions)
-    private static final String REASONS_OF_LAST_RETURN_OF_P = "coalesce((select a.details -> '"
-            + Decisions.REASONS + "' from engine.audit_entry a"
-            + " where a.procedure = p.id and a.action = :returnedAction order by a.id desc limit 1), cast('[]' as jsonb))";
-
-    private static final String RETURNED_TO = "select p.reference, "
-            + stepNameOfP("p.current_step") + " as step_name, "
-            + WORKFLOW_AND_REQUESTER_OF_P + ", "
-            + REASONS_OF_LAST_RETURN_OF_P + " as reasons" + """
-
-            from engine.procedure p
-            where p.requester = :requester and p.state = :returned
-            order by p.submitted_at""";
 
     /** The request as it is now: the newest version of its data. */
     RequestData request(UUID procedure) {
