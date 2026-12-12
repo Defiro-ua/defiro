@@ -53,6 +53,10 @@ function caretAfter(masked: string, count: number) {
 }
 const errorId = (id: string) => 'erro-' + id
 
+// What a files question says: the kinds it takes, and to leave out other people's data that is not
+// needed (pending alterations, UC15)
+const FILES_HELP = 'PDF, JPG ou PNG, até 10 MB cada. Junte só o que é preciso. Evite documentos com dados de outras pessoas que não sejam necessários.'
+
 // The key of a reviewer's note on a file, as the Engine keeps it
 const FILE_NOTE = 'file:'
 
@@ -180,7 +184,7 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
       name: question.label,
       q: question.label,
       help: takesFiles(question)
-        ? (question.required ? 'Junte pelo menos um ficheiro. ' : 'Se não tiver, continue. ') + 'PDF, JPG ou PNG, até 10 MB cada.'
+        ? (question.required ? 'Junte pelo menos um ficheiro. ' : 'Se não tiver, continue. ') + FILES_HELP
         : question.required
           ? 'Resposta obrigatória.'
           : 'Pode deixar em branco.',
