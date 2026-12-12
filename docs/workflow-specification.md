@@ -26,11 +26,11 @@ API, for Workflow Managers only:
 | `steps[].deadline` | The legal deadline in working days, from 1 to 90; `null` for the request. |
 | `steps[].returnReasons` | Why the step may return the request to the requester, to be corrected. |
 | `steps[].rejectReasons` | Why the step may reject the request for good. |
-| `steps[].fields` | The questions of the request form (UC04). Only the request has them, and it asks at least one; the other steps have `[]`. Name, organizational unit and manager are never questions: they come from the requester's profile. |
+| `steps[].fields` | The questions of the step's form. The request's are the request form (UC04), which asks at least one; name, organizational unit and manager are never questions there: they come from the requester's profile. A review step's are what its reviewer records, such as «Valor a reembolsar» (#92); most have `[]`. |
 | `steps[].fields[].id` | The question's id, unique in the step. |
-| `steps[].fields[].label` | The question, as the requester reads it, for example «Material pedido». |
+| `steps[].fields[].label` | The question, as the requester (or the step's reviewer) reads it, for example «Material pedido». |
 | `steps[].fields[].type` | The answer type: `short-text`, `long-text`, `number`, `date`, `date-time`, `yes-no`, `single-choice` or `files`, the ones the designer offers; or `nif` (a Portuguese NIF, 9 digits) or `iban` (a Portuguese IBAN, PT50 and 21 digits), which the Engine checks, digits included, and keeps without spaces. |
-| `steps[].fields[].required` | Whether the requester must answer it; an optional one says «(opcional)» in the form. |
+| `steps[].fields[].required` | Whether it must be answered; an optional one says «(opcional)» in the form. |
 | `steps[].fields[].options` | The answers to choose from, at least two, for a `single-choice`; `[]` otherwise. |
 | `transitions` | Where a request goes when a step ends with an outcome: `{ "from", "outcome", "to" }`, `to` being `null` when the procedure ends. |
 
