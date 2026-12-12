@@ -56,10 +56,13 @@ export async function openCorrection(reference: string): Promise<Correction | Wa
   return (await response.json()) as Correction
 }
 
-/** «Reenviar pedido», with all the answers by the question's id, as a submission (UC13) has them */
-export async function resubmit(reference: string, answers: Record<string, unknown>): Promise<Resubmission> {
+/**
+ * «Reenviar pedido», with all the answers by the question's id, as a submission (UC13) has them, and
+ * the version that was corrected: the Engine refuses it if the request was corrected since, in another tab
+ */
+export async function resubmit(reference: string, expectedVersion: number, answers: Record<string, unknown>): Promise<Resubmission> {
   const url = `${PROCEDURES}/${encodeURIComponent(reference)}/resubmission`
-  const response = await send('POST', url, { answers })
+  const response = await send('POST', url, { expectedVersion, answers })
   if (response.status === 422 || response.status === 409) {
     const problem = (await response.json()) as { detail: string; fields?: Record<string, string> }
     return { done: false, fields: problem.fields ?? {}, reason: problem.detail }

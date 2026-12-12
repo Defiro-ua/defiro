@@ -51,27 +51,27 @@ describe('the API of correcting a request', () => {
     const result = { reference: 'AC-2026-0147', version: 2, step: 'Validação da chefia', handledBy: 'Chefias da unidade do requerente' }
     const fetch = answer(200, result)
 
-    await expect(resubmit('AC-2026-0147', { destino: 'Lisboa' })).resolves.toEqual({ done: true, result })
+    await expect(resubmit('AC-2026-0147', 1, { destino: 'Lisboa' })).resolves.toEqual({ done: true, result })
     const [url, init] = fetch.mock.calls[0]
     expect(url).toBe('/api/engine/procedures/AC-2026-0147/resubmission')
-    expect(init).toMatchObject({ method: 'POST', body: JSON.stringify({ answers: { destino: 'Lisboa' } }) })
+    expect(init).toMatchObject({ method: 'POST', body: JSON.stringify({ expectedVersion: 1, answers: { destino: 'Lisboa' } }) })
     expect(init.headers).toMatchObject({ 'X-XSRF-TOKEN': 'token-1' })
   })
 
   it('gives what to correct, field by field, or why it was not sent', async () => {
     answer(422, { detail: 'O pedido tem respostas por corrigir.', fields: { regresso: 'O regresso tem de ser depois da partida.' } })
-    await expect(resubmit('AC-2026-0147', {})).resolves.toEqual({
+    await expect(resubmit('AC-2026-0147', 1, {})).resolves.toEqual({
       done: false,
       fields: { regresso: 'O regresso tem de ser depois da partida.' },
       reason: 'O pedido tem respostas por corrigir.',
     })
 
     answer(409, { detail: 'O pedido AC-2026-0147 não está à espera de correção.' })
-    await expect(resubmit('AC-2026-0147', {})).resolves.toEqual({ done: false, fields: {}, reason: 'O pedido AC-2026-0147 não está à espera de correção.' })
+    await expect(resubmit('AC-2026-0147', 1, {})).resolves.toEqual({ done: false, fields: {}, reason: 'O pedido AC-2026-0147 não está à espera de correção.' })
   })
 
   it('fails on any other answer', async () => {
     answer(500)
-    await expect(resubmit('AC-2026-0147', {})).rejects.toThrow()
+    await expect(resubmit('AC-2026-0147', 1, {})).rejects.toThrow()
   })
 })

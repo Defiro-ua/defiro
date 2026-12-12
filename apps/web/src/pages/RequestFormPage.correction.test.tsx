@@ -149,7 +149,7 @@ describe('correcting a returned request (UC20)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Reenviar pedido/ }))
 
-    expect(corrections.resubmit).toHaveBeenCalledWith('AC-2026-0147', {
+    expect(corrections.resubmit).toHaveBeenCalledWith('AC-2026-0147', 1, {
       destino: 'Lisboa',
       partida: '2026-11-08T07:30',
       regresso: '2026-11-09T19:10',
@@ -174,6 +174,20 @@ describe('correcting a returned request (UC20)', () => {
 
     expect(await screen.findByText(/Ainda não pode reenviar: falta corrigir 1 coisa/)).toBeInTheDocument()
     expect(within(await part('Regresso')).getByText('O regresso tem de ser depois da partida.')).toBeInTheDocument()
+  })
+
+  it('says to reload a page left open on an earlier version, and does not leave', async () => {
+    vi.mocked(corrections.resubmit).mockResolvedValue({
+      done: false,
+      fields: {},
+      reason: 'Esta página tem uma versão antiga do pedido AC-2026-0147. Recarregue-a para corrigir a versão 2.',
+    })
+    open()
+
+    await userEvent.click(await screen.findByRole('button', { name: /Reenviar pedido/ }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Recarregue-a para corrigir a versão 2.')
+    expect(screen.getByRole('button', { name: /Reenviar pedido/ })).toBeInTheDocument()
   })
 
   it('keeps the files already sent, which cannot be removed, and attaches new ones', async () => {

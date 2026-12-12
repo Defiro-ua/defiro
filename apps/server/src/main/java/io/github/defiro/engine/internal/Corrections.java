@@ -129,7 +129,10 @@ class Corrections {
      * requester as their profile has them now and the files of the last version and the new ones.
      * Any task still open on it is withdrawn, and the workflow's first review step gets a new one.
      *
+     * @param expectedVersion the version the requester corrected, or null if they do not say
      * @return the request, or empty if this person made no request with this reference
+     * @throws OldCorrectionException if that is not the last version: it was corrected since, in
+     *     another tab
      * @throws InvalidAnswersException if the answers do not fit the request's form
      * @throws NotReturnedException if the request is not waiting to be corrected
      * @throws WaitException while the reviewer who returned it is undoing that (UC18)
@@ -137,7 +140,8 @@ class Corrections {
      *     sent, and the history keeps the attempt
      */
     @Transactional
-    public Optional<Resubmitted> resubmit(String reference, Map<String, Object> answers, Person person) {
+    public Optional<Resubmitted> resubmit(
+            String reference, Integer expectedVersion, Map<String, Object> answers, Person person) {
         UUID requester = person.id();
         Optional<Procedure> found =
                 procedures.findToChange(reference).filter(p -> p.requester().equals(requester));
@@ -151,8 +155,11 @@ class Corrections {
         if (!Procedures.RETURNED.equals(procedure.state())) {
             throw new NotReturnedException(reference);
         }
-        StepSpecification request = Workflows.request(procedure.specification());
         RequestData last = procedures.request(procedure.id());
+        if (expectedVersion == null || expectedVersion != last.version()) {
+            throw new OldCorrectionException(reference, last.version());
+        }
+        StepSpecification request = Workflows.request(procedure.specification());
         Map<String, Object> kept =
                 Answers.checked(request.fields(), answers, filesOf(request.fields(), last.answers(), procedure.id()));
         StepSpecification next = NewRequests.firstReview(procedure);

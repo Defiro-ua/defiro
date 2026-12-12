@@ -19,8 +19,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/engine")
 class CorrectionController {
 
-    /** @param answers by the field's id, as for a submission (UC13) */
-    record Resubmission(Map<String, Object> answers) {}
+    /**
+     * @param expectedVersion the version that was corrected, as the correction says it
+     * @param answers by the field's id, as for a submission (UC13)
+     */
+    record Resubmission(Integer expectedVersion, Map<String, Object> answers) {}
 
     private final Corrections corrections;
     private final OrganizationPeople people;
@@ -47,7 +50,8 @@ class CorrectionController {
     ResponseEntity<Corrections.Resubmitted> resubmit(
             @PathVariable String reference, @RequestBody Resubmission resubmission, Principal principal) {
         Map<String, Object> answers = resubmission.answers() == null ? Map.of() : resubmission.answers();
-        return ResponseEntity.of(corrections.resubmit(reference, answers, people.signedIn(principal)));
+        return ResponseEntity.of(
+                corrections.resubmit(reference, resubmission.expectedVersion(), answers, people.signedIn(principal)));
     }
 
     /** 422, with what is wrong with each field, by the field's id, as for a submission. */
@@ -60,7 +64,12 @@ class CorrectionController {
     }
 
     /** 409, with the text the requester is shown. */
-    @ExceptionHandler({NotReturnedException.class, WaitException.class, NobodyToHandleException.class})
+    @ExceptionHandler({
+        NotReturnedException.class,
+        OldCorrectionException.class,
+        WaitException.class,
+        NobodyToHandleException.class
+    })
     ProblemDetail conflict(RuntimeException conflict) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, conflict.getMessage());
     }

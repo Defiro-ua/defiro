@@ -128,7 +128,7 @@ class CorrectionsIT {
     @Test
     void resubmittingAddsTheNextVersionAndStartsAgainFromTheFirstReview() {
         Corrections.Resubmitted resubmitted = corrections
-                .resubmit(reference, Map.of("destino", "Lisboa"), ana)
+                .resubmit(reference, 1, Map.of("destino", "Lisboa"), ana)
                 .orElseThrow();
 
         assertThat(resubmitted)
@@ -149,7 +149,7 @@ class CorrectionsIT {
     void aCorrectionIsCheckedAsTheRequestWas() {
         Map<String, String> problems = catchThrowableOfType(
                         InvalidAnswersException.class,
-                        () -> corrections.resubmit(reference, Map.of("destino", " "), ana))
+                        () -> corrections.resubmit(reference, 1, Map.of("destino", " "), ana))
                 .fields();
 
         assertThat(problems).containsExactly(entry("destino", "Preencha «Destino»."));
@@ -164,7 +164,7 @@ class CorrectionsIT {
                 .orElseThrow()
                 .id();
 
-        corrections.resubmit(reference, Map.of("destino", "Lisboa"), ana);
+        corrections.resubmit(reference, 1, Map.of("destino", "Lisboa"), ana);
 
         assertThat(procedures.request(procedure).answers()).containsEntry("outros", List.of(ticket.toString()));
     }
@@ -172,16 +172,16 @@ class CorrectionsIT {
     @Test
     void onlyItsRequesterCorrectsARequest() {
         assertThat(corrections.correction(reference, carla)).isEmpty();
-        assertThat(corrections.resubmit(reference, Map.of("destino", "Lisboa"), carla))
+        assertThat(corrections.resubmit(reference, 1, Map.of("destino", "Lisboa"), carla))
                 .isEmpty();
         assertThat(procedures.find(reference).orElseThrow().state()).isEqualTo(Procedures.RETURNED);
     }
 
     @Test
     void aRequestIsResubmittedOnlyOnce() {
-        corrections.resubmit(reference, Map.of("destino", "Lisboa"), ana);
+        corrections.resubmit(reference, 1, Map.of("destino", "Lisboa"), ana);
 
-        assertThatThrownBy(() -> corrections.resubmit(reference, Map.of("destino", "Porto"), ana))
+        assertThatThrownBy(() -> corrections.resubmit(reference, 1, Map.of("destino", "Porto"), ana))
                 .isInstanceOf(NotReturnedException.class)
                 .hasMessage("O pedido " + reference + " não está à espera de correção.");
         assertThat(corrections.correction(reference, ana)).isEmpty();
@@ -191,7 +191,7 @@ class CorrectionsIT {
     void theRequesterWaitsWhileTheReviewerUndoesTheReturn() {
         decisions.undo(returnedTask, carla);
 
-        assertThatThrownBy(() -> corrections.resubmit(reference, Map.of("destino", "Lisboa"), ana))
+        assertThatThrownBy(() -> corrections.resubmit(reference, 1, Map.of("destino", "Lisboa"), ana))
                 .isInstanceOf(WaitException.class)
                 .hasMessage(
                         "Aguarde um momento, Carla Dias, Técnica da Divisão Financeira, está a alterar o passo anterior.");
@@ -224,7 +224,7 @@ class CorrectionsIT {
         // Carla was the only one in the unit of the first review step
         staff.deactivate(carla);
 
-        assertThatThrownBy(() -> corrections.resubmit(reference, Map.of("destino", "Lisboa"), ana))
+        assertThatThrownBy(() -> corrections.resubmit(reference, 1, Map.of("destino", "Lisboa"), ana))
                 .isInstanceOf(NobodyToHandleException.class);
 
         assertThat(procedures.request(procedure).version()).isEqualTo(1);
