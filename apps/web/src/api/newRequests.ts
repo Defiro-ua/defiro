@@ -15,7 +15,17 @@ export type Startable = {
 export type Requester = { name: string; jobTitle: string | null; unit: string | null; manager: string | null }
 
 /** A question of the request's form (UC04), with its answer type: short-text, date-time, nif… */
-export type Question = { id: string; label: string; type: string; required: boolean; options: string[] }
+export type Question = {
+  id: string
+  label: string
+  type: string
+  required: boolean
+  options: string[]
+  /** The title of the screen it is on (#95); none for a question on a screen of its own */
+  screen?: string | null
+  /** For the end of a period (#95), the id of the date it cannot be before */
+  after?: string | null
+}
 
 /** A file attached to a request not submitted yet, in the files question with the id `field` (UC15) */
 export type AttachedFile = { id: string; field: string; filename: string; size: number }

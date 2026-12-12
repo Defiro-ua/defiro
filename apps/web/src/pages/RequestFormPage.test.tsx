@@ -29,7 +29,7 @@ const form: RequestForm = {
     q('destino', 'Destino', 'short-text'),
     q('desc', 'Descrição', 'long-text', false),
     q('partida', 'Partida', 'date-time'),
-    q('regresso', 'Regresso', 'date-time'),
+    { ...q('regresso', 'Regresso', 'date-time'), after: 'partida' },
     q('nif', 'NIF', 'nif'),
     q('outros', 'Outros documentos', 'files', false),
   ],
@@ -264,7 +264,7 @@ describe('the request form', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /Hora/ }), '0730')
     await userEvent.tab()
 
-    expect(screen.getByText('O regresso tem de ser depois da partida.')).toBeInTheDocument()
+    expect(screen.getByText('«Regresso» não pode ser antes de «Partida».')).toBeInTheDocument()
   })
 
   it('sums up every answer, with «Alterar» for each, which comes back to the summary', async () => {

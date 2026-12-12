@@ -46,34 +46,43 @@ public class RequestSteps {
     private static final String FILES = "files";
 
     // The form of «Ajudas de custo» (UC04), with the prototype's field ids and choices
-    // (apps/web/src/pages/RequestFormPage.tsx). The dates of the certificate are two dates, «Início
-    // do certificado» and «Fim do certificado» (Pedro, 2026-11-28).
+    // (apps/web/src/pages/RequestFormPage.tsx), on its screens: with «Rever e submeter», 8 steps. The
+    // dates of the certificate are two, «Início do certificado» and «Fim do certificado» (Pedro,
+    // 2026-11-28), and the receipts of the expenses are files (UC15).
     static final List<FieldSpecification> FORM = List.of(
-            new FieldSpecification(
-                    "motivo",
-                    "Motivo",
-                    FieldSpecification.SINGLE_CHOICE,
-                    true,
-                    List.of("Formação", "Reunião", "Serviço externo")),
-            new FieldSpecification("destino", "Destino", "short-text", true, List.of()),
-            new FieldSpecification("desc", "Descrição", "long-text", false, List.of()),
-            new FieldSpecification("partida", "Partida", DATE_TIME, true, List.of()),
-            new FieldSpecification("regresso", "Regresso", DATE_TIME, true, List.of()),
-            new FieldSpecification("certIni", "Início do certificado", DATE, true, List.of()),
-            new FieldSpecification("certFim", "Fim do certificado", DATE, true, List.of()),
-            // UC15: the file of the certificate, and any other document
-            new FieldSpecification("certificado", "Certificado de presença", FILES, true, List.of()),
-            new FieldSpecification(
+            on("Os seus dados", "nif", "NIF", "nif", true),
+            on("Os seus dados", "iban", "IBAN", "iban", true),
+            choice("Deslocação", "motivo", "Motivo", "Formação", "Reunião", "Serviço externo"),
+            on("Deslocação", "destino", "Destino", "short-text", true),
+            on("Deslocação", "desc", "Descrição", "long-text", false),
+            on("Datas", "partida", "Partida", DATE_TIME, true),
+            endOf("partida", "Datas", "regresso", "Regresso", DATE_TIME),
+            on("Certificado de presença", "certIni", "Início do certificado", DATE, true),
+            endOf("certIni", "Certificado de presença", "certFim", "Fim do certificado", DATE),
+            on("Certificado de presença", "certificado", "Certificado de presença", FILES, true),
+            choice(
+                    "Transporte",
                     "transporte",
                     "Transporte",
-                    FieldSpecification.SINGLE_CHOICE,
-                    true,
-                    List.of("Viatura própria", "Transportes públicos", "Viatura de serviço")),
-            new FieldSpecification("nif", "NIF", "nif", true, List.of()),
-            new FieldSpecification("iban", "IBAN", "iban", true, List.of()),
-            // UC15: one receipt per expense (Candeias, on #31)
-            new FieldSpecification("despesas", "Comprovativos de despesas", FILES, false, List.of()),
-            new FieldSpecification("outros", "Outros documentos", FILES, false, List.of()));
+                    "Viatura própria",
+                    "Transportes públicos",
+                    "Viatura de serviço"),
+            on("Despesas", "despesas", "Comprovativos de despesas", FILES, false),
+            on("Outros documentos", "outros", "Outros documentos", FILES, false));
+
+    private static FieldSpecification on(String screen, String id, String label, String type, boolean required) {
+        return new FieldSpecification(id, label, type, required, List.of(), screen, null);
+    }
+
+    private static FieldSpecification choice(String screen, String id, String label, String... options) {
+        return new FieldSpecification(
+                id, label, FieldSpecification.SINGLE_CHOICE, true, List.of(options), screen, null);
+    }
+
+    /** The end of the period that starts at that question: it cannot be before it. */
+    private static FieldSpecification endOf(String start, String screen, String id, String label, String type) {
+        return new FieldSpecification(id, label, type, true, List.of(), screen, start);
+    }
 
     // As the scenarios write them, as the screen shows them
     private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -119,6 +128,10 @@ public class RequestSteps {
 
     /** The workflow, with a step for each row: its «step» and who it is «handled by». */
     void deploy(String name, List<Map<String, String>> rows) {
+        deploy(name, null, rows);
+    }
+
+    void deploy(String name, String code, List<Map<String, String>> rows) {
         List<StepSpecification> steps = new ArrayList<>();
         for (int k = 0; k < rows.size(); k++) {
             steps.add(new StepSpecification(
@@ -132,7 +145,7 @@ public class RequestSteps {
                     k == 0 ? FORM : List.of()));
         }
         WorkflowSpecification specification = new WorkflowSpecification(
-                WorkflowSpecification.SCHEMA_VERSION, name, steps, Flows.asTheDesigner(steps));
+                WorkflowSpecification.SCHEMA_VERSION, name, code, steps, Flows.asTheDesigner(steps));
         UUID draft = UUID.randomUUID();
         int version = deployment.deploy(specification, new Publication(publisher(), draft, 1));
         workflows.put(name, new Deployed(draft, version, specification));

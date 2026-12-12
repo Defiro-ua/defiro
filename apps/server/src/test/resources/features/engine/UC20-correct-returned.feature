@@ -94,7 +94,7 @@ Feature: Correct a returned document
 
     Scenario: A correction is checked as the request was
       When Ana Ferreira corrects "Regresso" to "07/11/2026 19:10", attaches "certificado_presenca.pdf" in «Certificado de presença» and sends the request "AC-2026-0147" again
-      Then the correction is refused with "Regresso": "O regresso tem de ser depois da partida."
+      Then the correction is refused with "Regresso": "«Regresso» não pode ser antes de «Partida»."
       And she still has "AC-2026-0147" to correct
 
   Rule: Resubmitting creates a new version of the request and shows the notice «Pedido reenviado»

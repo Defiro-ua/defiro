@@ -179,33 +179,31 @@ export function problemOf(q: Question, typed: Typed): string {
   }
 }
 
-const DEPARTURE = 'partida'
-const RETURN = 'regresso'
-const CERTIFICATE_START = 'certIni'
-const CERTIFICATE_END = 'certFim'
+/**
+ * Whether a question must be answered: if the form says so, or if another that must be depends on it,
+ * as the end of a period does on its start
+ */
+export const isNeeded = (q: Question, questions: Question[]) => q.required || questions.some((end) => end.required && end.after === q.id)
+
+/** The moment of a date, or of a date and time, as ISO 8601, or '' while it is not right */
+const momentOf = (q: Question, typed: Typed) => (q.type === 'date-time' ? isoOf(q.id, typed) : dateFromText(typed[q.id] ?? ''))
 
 /**
- * What is wrong with each answer, by the question's id; a required files question needs a file.
- * TEMPORARY, for UC04 (Candeias): as in the Engine, the return of «Ajudas de custo» must come after
- * its departure, and its certificate cannot end before it starts, found by their ids, until a form
- * can say that a date comes after another.
+ * What is wrong with each answer, by the question's id, as the Engine says it: a required files
+ * question needs a file, and a period (#95) can end as it starts, but not before.
  */
 export function problems(questions: Question[], typed: Typed, files: AttachedFile[] = []): Record<string, string> {
   const found: Record<string, string> = {}
-  for (const q of questions) {
+  for (const asked of questions) {
+    const q = { ...asked, required: isNeeded(asked, questions) }
     const problem = takesFiles(q) ? (q.required && !files.some((f) => f.field === q.id) ? missing(q) : '') : problemOf(q, typed)
     if (problem) found[q.id] = problem
   }
-  const trip = questions.filter((q) => (q.id === DEPARTURE || q.id === RETURN) && q.type === 'date-time')
-  if (trip.length === 2 && !found[DEPARTURE] && !found[RETURN]) {
-    const [from, to] = [isoOf(DEPARTURE, typed), isoOf(RETURN, typed)]
-    if (from && to && to <= from) found[RETURN] = 'O regresso tem de ser depois da partida.'
-  }
-  // the certificate of attendance (UC15), found by its ids in the same way
-  const certificate = questions.filter((q) => (q.id === CERTIFICATE_START || q.id === CERTIFICATE_END) && q.type === 'date')
-  if (certificate.length === 2 && !found[CERTIFICATE_START] && !found[CERTIFICATE_END]) {
-    const [start, end] = [dateFromText(typed[CERTIFICATE_START] ?? ''), dateFromText(typed[CERTIFICATE_END] ?? '')]
-    if (start && end && end < start) found[CERTIFICATE_END] = 'O fim do certificado tem de ser igual ou depois do início.'
+  for (const end of questions) {
+    const start = questions.find((q) => q.id === end.after && q.type === end.type)
+    if (!start || found[start.id] || found[end.id]) continue
+    const [from, to] = [momentOf(start, typed), momentOf(end, typed)]
+    if (from && to && to < from) found[end.id] = `«${end.label}» não pode ser antes de «${start.label}».`
   }
   return found
 }

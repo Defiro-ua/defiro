@@ -145,7 +145,7 @@ Feature: Start a procedure
 
     Scenario: The return comes before the departure
       When Ana Ferreira gives "Partida" "10/11/2026 19:40" and "Regresso" "08/11/2026 07:30"
-      Then she is told next to "Regresso": "O regresso tem de ser depois da partida."
+      Then she is told next to "Regresso": "«Regresso» não pode ser antes de «Partida»."
 
     Scenario: A date that does not exist
       When Ana Ferreira gives "Partida" "31/02/2026 07:30"

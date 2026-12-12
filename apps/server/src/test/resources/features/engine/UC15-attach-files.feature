@@ -79,10 +79,10 @@ Feature: Attach supporting files
       And the request is not submitted
 
       Examples:
-        | start      | end        | field                 | message                                                    |
-        |            | 09/11/2026 | Início do certificado | Indique a data de início do certificado.                   |
-        | 08/11/2026 |            | Fim do certificado    | Indique a data de fim do certificado.                      |
-        | 09/11/2026 | 08/11/2026 | Fim do certificado    | O fim do certificado tem de ser igual ou depois do início. |
+        | start      | end        | field                 | message                                                                |
+        |            | 09/11/2026 | Início do certificado | Indique a data de início do certificado.                               |
+        | 08/11/2026 |            | Fim do certificado    | Indique a data de fim do certificado.                                  |
+        | 09/11/2026 | 08/11/2026 | Fim do certificado    | «Fim do certificado» não pode ser antes de «Início do certificado».    |
 
     Scenario: A certificate of one day
       When Ana Ferreira gives "Início do certificado" "09/11/2026" and "Fim do certificado" "09/11/2026"

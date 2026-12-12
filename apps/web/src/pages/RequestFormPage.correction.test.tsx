@@ -33,7 +33,7 @@ const correction: Correction = {
   fields: [
     q('destino', 'Destino', 'short-text'),
     q('partida', 'Partida', 'date-time'),
-    q('regresso', 'Regresso', 'date-time'),
+    { ...q('regresso', 'Regresso', 'date-time'), after: 'partida' },
     q('nif', 'NIF', 'nif'),
     q('certificado', 'Certificado de presença', 'files'),
   ],
@@ -165,7 +165,7 @@ describe('correcting a returned request (UC20)', () => {
   it('shows what the Engine refused next to its field, and does not leave', async () => {
     vi.mocked(corrections.resubmit).mockResolvedValue({
       done: false,
-      fields: { regresso: 'O regresso tem de ser depois da partida.' },
+      fields: { regresso: '«Regresso» não pode ser antes de «Partida».' },
       reason: 'O pedido tem respostas por corrigir.',
     })
     open()
@@ -173,7 +173,7 @@ describe('correcting a returned request (UC20)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Reenviar pedido/ }))
 
     expect(await screen.findByText(/Ainda não pode reenviar: falta corrigir 1 coisa/)).toBeInTheDocument()
-    expect(within(await part('Regresso')).getByText('O regresso tem de ser depois da partida.')).toBeInTheDocument()
+    expect(within(await part('Regresso')).getByText('«Regresso» não pode ser antes de «Partida».')).toBeInTheDocument()
   })
 
   it('keeps the files already sent, which cannot be removed, and attaches new ones', async () => {
