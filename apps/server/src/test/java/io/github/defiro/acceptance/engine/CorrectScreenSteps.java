@@ -73,9 +73,8 @@ public class CorrectScreenSteps {
     @Then("(s)he sees the summary of the request, with «{}» marked to correct")
     public void seesTheSummaryWithMarked(String label) {
         assertThat(heading()).containsText("Corrija o que foi assinalado e reenvie");
-        Locator part = partOf(label);
         assertThat(goToTheField(label)).isVisible();
-        assertThat(part).containsText(noteOn(label));
+        assertThat(partOf(RequestSteps.screen(label))).containsText(noteOn(label));
         // Only the parts with a note are marked: the others are only to change
         assertThat(summary()
                         .getByRole(
@@ -92,7 +91,8 @@ public class CorrectScreenSteps {
 
     @Then("(s)he is at the question «{}», with the note beside it")
     public void isAtTheQuestion(String label) {
-        assertThat(heading()).containsText(label);
+        assertThat(heading()).containsText(RequestSteps.screen(label));
+        assertThat(form.date(label)).isFocused();
         assertThat(page.locator("form")).containsText(noteOn(label));
     }
 
@@ -101,11 +101,9 @@ public class CorrectScreenSteps {
     public void sendsTheCorrectedRequestAgain(String person, String reference) {
         opensFromTheInbox(person, reference);
         goToTheField("Regresso").click();
-        form.on("Regresso");
-        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName(Pattern.compile("^Data")))
-                .fill("09/11/2026");
-        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName(Pattern.compile("^Hora")))
-                .fill("19:10");
+        assertThat(form.date("Regresso")).isFocused();
+        form.date("Regresso").fill("09/11/2026");
+        form.time("Regresso").fill("19:10");
         button("Guardar e voltar à revisão").click();
         partOf("Certificado de presença")
                 .getByRole(
@@ -161,7 +159,7 @@ public class CorrectScreenSteps {
     }
 
     private Locator goToTheField(String label) {
-        return partOf(label)
+        return summary()
                 .getByRole(
                         AriaRole.BUTTON,
                         new Locator.GetByRoleOptions()

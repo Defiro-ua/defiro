@@ -20,7 +20,8 @@ const ana: Profile = {
 
 const q = (id: string, label: string, type: string, required = true, options: string[] = []): Question => ({ id, label, type, required, options })
 
-// Part of «Ajudas de custo»: one screen per question, after «Os seus dados» and before the summary
+// A form whose questions have no screen: one per screen, after «Os seus dados» and before the summary.
+// RequestFormPage.screens.test.tsx has the one with screens
 const form: RequestForm = {
   reference: 'AC-2026-0147',
   workflow: 'Ajudas de custo',

@@ -7,13 +7,13 @@ import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.FilePayload;
 import io.github.defiro.spec.FieldSpecification;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * The form of a request in the browser (UC13), as the web app asks it while the workflow has no form
- * model: «Os seus dados», then one question per screen in the order of {@link RequestSteps#FORM}, then
- * the summary. Everything is found by its role and accessible name.
+ * The form of a request in the browser (UC13): the screens of {@link RequestSteps#FORM}, the first
+ * with the requester's profile, then the summary. Everything is found by its role and accessible name.
  */
 final class RequestFormScreen {
 
@@ -32,26 +32,38 @@ final class RequestFormScreen {
         page.waitForURL("**/novo-pedido/*");
     }
 
-    /** Answers every screen before the question with this label, and stops on it. */
-    void answerUpTo(String label, Map<String, String> answers) {
-        next();
-        for (FieldSpecification field : RequestSteps.FORM) {
-            on(field.label());
-            if (field.label().equals(label)) {
+    /** The titles of the form's screens, in order, before the summary. */
+    static List<String> screens() {
+        return RequestSteps.FORM.stream()
+                .map(FieldSpecification::screen)
+                .distinct()
+                .toList();
+    }
+
+    /** Answers every screen before the one with this title, and stops on it. */
+    void answerUpTo(String screen, Map<String, String> answers) {
+        for (String title : screens()) {
+            on(title);
+            if (title.equals(screen)) {
                 return;
             }
-            answer(field, answers.get(field.label()));
+            answerThis(title, answers);
             next();
         }
-        throw new IllegalArgumentException("The form has no question «" + label + "»");
+        throw new IllegalArgumentException("The form has no screen «" + screen + "»");
+    }
+
+    /** Answers the questions of the screen with this title, which is the one shown. */
+    void answerThis(String screen, Map<String, String> answers) {
+        RequestSteps.FORM.stream()
+                .filter(field -> field.screen().equals(screen))
+                .forEach(field -> answer(field, answers.get(field.label())));
     }
 
     /** Answers every screen and stops on the summary. */
     void answerAll(Map<String, String> answers) {
-        answerUpTo(RequestSteps.FORM.getLast().label(), answers);
-        answer(
-                RequestSteps.FORM.getLast(),
-                answers.get(RequestSteps.FORM.getLast().label()));
+        answerUpTo(screens().getLast(), answers);
+        answerThis(screens().getLast(), answers);
         next();
         on("Confira o pedido antes de submeter");
     }
@@ -65,7 +77,7 @@ final class RequestFormScreen {
         assertThat(heading()).isFocused();
     }
 
-    /** Types the answer as a person does, key by key, on the screen of this field. */
+    /** Types the answer as a person does, key by key, next to the label of this field. */
     void answer(FieldSpecification field, String answer) {
         if (answer == null) {
             return;
@@ -76,14 +88,14 @@ final class RequestFormScreen {
                                 AriaRole.RADIO,
                                 new Page.GetByRoleOptions().setName(answer).setExact(true))
                         .check();
-            case "date" -> textbox("^Data").pressSequentially(answer);
+            case "date" -> date(field.label()).pressSequentially(answer);
             case "date-time" -> {
                 String[] dateAndTime = answer.split(" ");
-                textbox("^Data").pressSequentially(dateAndTime[0]);
-                textbox("^Hora").pressSequentially(dateAndTime[1]);
+                date(field.label()).pressSequentially(dateAndTime[0]);
+                time(field.label()).pressSequentially(dateAndTime[1]);
             }
             case "files" -> attach(answer.split(", "));
-            default -> form().getByRole(AriaRole.TEXTBOX).pressSequentially(answer);
+            default -> textbox(field.label()).pressSequentially(answer);
         }
     }
 
@@ -122,17 +134,34 @@ final class RequestFormScreen {
                 .click();
     }
 
-    /** The only text box of the screen. */
-    Locator textbox() {
-        return form().getByRole(AriaRole.TEXTBOX);
+    /** The text box with this label. */
+    Locator textbox(String label) {
+        return form().getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(startsWith(label)));
+    }
+
+    /** The question with this label that has more than one thing to fill in: a date, or a choice. */
+    Locator group(String label) {
+        return form().getByRole(AriaRole.GROUP, new Locator.GetByRoleOptions().setName(startsWith(label)));
+    }
+
+    Locator date(String label) {
+        return group(label).getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(startsWith("Data")));
+    }
+
+    Locator time(String label) {
+        return group(label).getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(startsWith("Hora")));
+    }
+
+    Locator button(String name) {
+        return page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName(startsWith(name)));
     }
 
     Locator heading() {
         return page.locator("#passo-titulo");
     }
 
-    private Locator textbox(String name) {
-        return form().getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(Pattern.compile(name)));
+    private static Pattern startsWith(String name) {
+        return Pattern.compile("^" + name);
     }
 
     private Locator form() {

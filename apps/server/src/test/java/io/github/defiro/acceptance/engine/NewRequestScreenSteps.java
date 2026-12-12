@@ -59,13 +59,11 @@ public class NewRequestScreenSteps {
     @When("{person} types the NIF {string} and the IBAN {string}")
     public void typesTheNifAndTheIban(String person, String nif, String iban) {
         startsOnTheScreen(person, "Ajudas de custo");
-        form.answerUpTo("NIF", answers());
+        form.on("Os seus dados");
         form.answer(field("NIF"), nif);
-        this.nif = form.textbox().inputValue();
-        form.next();
-        form.on("IBAN");
+        this.nif = form.textbox("NIF").inputValue();
         form.answer(field("IBAN"), iban);
-        this.iban = form.textbox().inputValue();
+        this.iban = form.textbox("IBAN").inputValue();
     }
 
     @Then("the NIF reads {string}")

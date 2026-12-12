@@ -325,6 +325,11 @@ public class RequestSteps {
         return question(label).id();
     }
 
+    /** The title of the screen the question with this label is on. */
+    static String screen(String label) {
+        return question(label).screen();
+    }
+
     private static FieldSpecification question(String label) {
         return FORM.stream()
                 .filter(question -> question.label().equals(label))

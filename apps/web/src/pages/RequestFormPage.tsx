@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router'
 import { openCorrection, resubmit, type Correction, type Waiting } from '../api/corrections'
@@ -15,6 +15,7 @@ import {
   answersOf,
   dateFromText,
   fileProblem,
+  isNeeded,
   maskDate,
   maskIban,
   maskNif,
@@ -28,17 +29,18 @@ import {
   typedOf,
   type Typed,
 } from '../request/answers'
+import { partsOf, type Part } from '../request/screens'
 import type { ReviewState } from '../review/notices'
 import { paths } from '../routes'
 
-/** A screen of the form: the profile, one question, or the summary */
-type Screen = { key: string; name: string; q: string; help: string; question?: Question }
+/** A screen of the form: the profile, some questions (the first ones, with the profile) or the summary */
+type Screen = { key: string; name: string; q: string; help: string; part?: Part; profile?: boolean }
 
-// A question's screen is told by its id, which a workflow loaded from a file chooses: its key has
-// a prefix, so that no id can be taken for the profile's screen or the summary's
+// A screen is told by the id of its first question, which a workflow loaded from a file chooses: its
+// key has a prefix, so that no id can be taken for the profile's screen or the summary's
 const PROFILE = 'dados'
 const REVIEW = 'rever'
-const questionKey = (id: string) => 'pergunta:' + id
+const keyOf = (part: Part) => 'pergunta:' + part.questions[0].id
 
 const inputId = (id: string) => 'campo-' + id
 
@@ -52,10 +54,14 @@ function caretAfter(masked: string, count: number) {
   return at
 }
 const errorId = (id: string) => 'erro-' + id
+const labelId = (id: string) => 'rotulo-' + id
+const helpId = (id: string) => 'ajuda-' + id
 
 // What a files question says: the kinds it takes, and to leave out other people's data that is not
 // needed (pending alterations, UC15)
 const FILES_HELP = 'PDF, JPG ou PNG, até 10 MB cada. Junte só o que é preciso. Evite documentos com dados de outras pessoas que não sejam necessários.'
+
+const labelClass = 'text-[16px] leading-[22px] font-semibold'
 
 // The key of a reviewer's note on a file, as the Engine keeps it
 const FILE_NOTE = 'file:'
@@ -81,9 +87,9 @@ async function open(reference: string, correcting: boolean): Promise<Opened | Wa
 }
 
 /**
- * E04 · The request form (UC13): one screen per question, as the prototype does for a workflow
- * whose screens the Designer does not group yet, after the requester's profile, and before a
- * summary with «Alterar» for each part. «Continuar» only moves on when the screen is right, with the
+ * E04 · The request form (UC13): the screens the Designer gave it (#95), the first with the
+ * requester's profile, and then a summary with «Alterar» for each. A question with no screen has one
+ * of its own. «Continuar» only moves on when the screen is right, with the
  * Engine's messages; «Submeter pedido» sends it, and the inbox says where it went. A files question
  * (UC15) attaches each file as soon as it is chosen, and says so: «Ficheiro junto».
  *
@@ -176,19 +182,35 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
   }
 
   const fields = form.fields
-  const questions = fields
+  const parts = partsOf(fields)
+  const needed = (q: Question) => isNeeded(q, fields)
+  // The profile goes on the first screen with a title; questions with none keep it on its own
+  const first = parts[0]?.titled ? parts[0] : undefined
+  const others = first ? parts.slice(1) : parts
+  const helpOf = (q: Question) =>
+    takesFiles(q)
+      ? (needed(q) ? 'Junte pelo menos um ficheiro. ' : 'Se não tiver, continue. ') + FILES_HELP
+      : needed(q)
+        ? 'Resposta obrigatória.'
+        : 'Pode deixar em branco.'
+  const helpOfAll = (part: Part) => (part.questions.some(needed) ? 'As perguntas com * são obrigatórias.' : 'Pode deixar em branco.')
   const screens: Screen[] = [
-    { key: PROFILE, name: 'Os seus dados', q: 'Confirme os seus dados', help: 'Entram no pedido automaticamente, a partir do seu perfil.' },
-    ...questions.map((question) => ({
-      key: questionKey(question.id),
-      name: question.label,
-      q: question.label,
-      help: takesFiles(question)
-        ? (question.required ? 'Junte pelo menos um ficheiro. ' : 'Se não tiver, continue. ') + FILES_HELP
-        : question.required
-          ? 'Resposta obrigatória.'
-          : 'Pode deixar em branco.',
-      question,
+    {
+      key: PROFILE,
+      name: first?.title ?? 'Os seus dados',
+      q: first?.title ?? 'Confirme os seus dados',
+      help: first
+        ? 'O nome, o cargo, a unidade e a chefia vêm do seu perfil. ' + helpOfAll(first)
+        : 'Entram no pedido automaticamente, a partir do seu perfil.',
+      part: first,
+      profile: true,
+    },
+    ...others.map((part) => ({
+      key: keyOf(part),
+      name: part.title,
+      q: part.title,
+      help: part.single ? helpOf(part.questions[0]) : helpOfAll(part),
+      part,
     })),
     correcting
       ? {
@@ -221,6 +243,21 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
         .filter(Boolean)
         .join(' ')
     : ''
+
+  /** Next to a label: whether the question must be answered */
+  const mark = (q: Question) =>
+    needed(q) ? (
+      <>
+        {' '}
+        <Req />
+        <span className="sr-only">(obrigatório)</span>
+      </>
+    ) : (
+      <>
+        {' '}
+        <span className="font-normal text-ink-3">(opcional)</span>
+      </>
+    )
 
   /** The problem the person sees next to a field: after «Continuar», or once they left what they typed */
   const visible = (q: Question) =>
@@ -275,10 +312,19 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
     }
   }
 
-  function go(key: string, review = false) {
+  /** To a screen, and to its title or to one of its fields */
+  function go(key: string, review = false, focus = 'passo-titulo') {
     setAt(key)
     setFromReview(review)
-    focusSoon('passo-titulo')
+    focusSoon(focus)
+  }
+
+  const screenOf = (q: Question) => screens.find((s) => s.part?.questions.includes(q))
+
+  // «Ir para o campo»: to the field or, when the screen is only about it, to its title
+  function goToField(q: Question) {
+    const to = screenOf(q)
+    if (to) go(to.key, true, to.part?.single && !to.profile ? undefined : inputId(q.id))
   }
 
   // «Continuar» and «Submeter» wait for the files still on their way
@@ -333,9 +379,10 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
       void submit()
       return
     }
-    const q = screen.question
-    if (q && found[q.id]) {
-      setTried((t) => ({ ...t, [q.id]: true }))
+    const asked = screen.part?.questions ?? []
+    const q = asked.find((x) => found[x.id])
+    if (q) {
+      setTried((t) => ({ ...t, ...Object.fromEntries(asked.map((x) => [x.id, true])) }))
       // a good date with a wrong time sends the person to the time
       const toTime = q.type === 'date-time' && !!dateFromText(typed[q.id] ?? '') && !timeOk(typed[timeKey(q.id)] ?? '')
       focusSoon(toTime ? inputId(timeKey(q.id)) : inputId(q.id))
@@ -346,6 +393,7 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
 
   const previous = fromReview ? () => go(REVIEW) : idx > 0 ? () => go(screens[idx - 1].key) : undefined
 
+  const wrong = (screen.part?.questions ?? []).filter((q) => tried[q.id] && visible(q))
   let stepError: ReactNode = refusal
   if (waited && uploading.length)
     stepError = uploading.length === 1 ? `Aguarde: ainda está a juntar «${uploading[0].name}».` : `Aguarde: ainda está a juntar ${uploading.length} ficheiros.`
@@ -354,7 +402,8 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
       count === 1
         ? `Ainda não pode ${verb}: falta corrigir 1 coisa, assinalada abaixo.`
         : `Ainda não pode ${verb}: faltam corrigir ${count} coisas, assinaladas abaixo.`
-  else if (screen.question && visible(screen.question) && tried[screen.question.id]) stepError = 'Para continuar, corrija o campo assinalado.'
+  else if (wrong.length)
+    stepError = wrong.length === 1 ? 'Para continuar, corrija o campo assinalado.' : `Para continuar, corrija os ${wrong.length} campos assinalados.`
 
   const nextText =
     screen.key === REVIEW
@@ -368,16 +417,27 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
           : 'Continuar'
 
   // ——— a files question: where to drop them, and the files attached, each with «Remover»
-  function filesField(q: Question) {
+  function filesField(q: Question, alone: boolean) {
     const error = visible(q)
     const mine = files.filter((f) => f.field === q.id)
     return (
       <div className="flex max-w-reading flex-col gap-4">
+        {!alone && (
+          <div className="flex flex-col gap-1">
+            <span id={labelId(q.id)} className={labelClass}>
+              {q.label}
+              {mark(q)}
+            </span>
+            <span id={helpId(q.id)} className="text-[14px] leading-5 text-ink-3">
+              {helpOf(q)}
+            </span>
+          </div>
+        )}
         <FileDrop
           inputId={inputId(q.id)}
-          labelledBy="passo-titulo"
-          describedBy={describedBy('passo-ajuda', error && errorId(q.id), notAttached[q.id] && 'nao-junto-' + q.id)}
-          required={q.required}
+          labelledBy={alone ? 'passo-titulo' : labelId(q.id)}
+          describedBy={describedBy(alone ? 'passo-ajuda' : helpId(q.id), error && errorId(q.id), notAttached[q.id] && 'nao-junto-' + q.id)}
+          required={needed(q)}
           wrong={!!error || !!notAttached[q.id]}
           multiple
           onFiles={(chosen) => void attach(q, chosen)}
@@ -422,18 +482,15 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
     )
   }
 
-  // ——— one question
-  function field(q: Question) {
-    if (takesFiles(q)) return filesField(q)
+  // ——— one question: `alone`, the title of the screen is its label
+  function field(q: Question, alone: boolean) {
+    if (takesFiles(q)) return filesField(q, alone)
     const error = visible(q)
+    const desc = describedBy(alone && 'passo-ajuda', error && errorId(q.id))
     const props = {
       'aria-invalid': error ? true : undefined,
-      'aria-describedby': describedBy('passo-ajuda', error && errorId(q.id)),
-      // Going from a date to its time is not leaving the question
-      onBlur: (e: FocusEvent<HTMLElement>) => {
-        const to = (e.relatedTarget as HTMLElement | null)?.id
-        if (to !== inputId(q.id) && to !== inputId(timeKey(q.id))) setLeft((l) => ({ ...l, [q.id]: true }))
-      },
+      'aria-describedby': desc,
+      'aria-labelledby': alone ? 'passo-titulo' : undefined,
     }
     const text = (key: string, mask?: (v: string) => string) => ({
       value: typed[key] ?? '',
@@ -449,14 +506,37 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
         input.setSelectionRange(at, at)
       },
     })
+    const label = !alone && (
+      <label htmlFor={inputId(q.id)} className={labelClass}>
+        {q.label}
+        {mark(q)}
+      </label>
+    )
+    const legend = (
+      <legend className={alone ? 'sr-only' : cx(labelClass, 'mb-2.5 p-0')}>
+        {q.label}
+        {!alone && mark(q)}
+      </legend>
+    )
     let input: ReactNode
     if (q.type === 'long-text') {
-      input = <textarea id={inputId(q.id)} aria-labelledby="passo-titulo" rows={5} className={textareaClass(!!error)} {...props} {...text(q.id)} />
+      input = (
+        <>
+          {label}
+          <textarea id={inputId(q.id)} rows={5} className={textareaClass(!!error)} {...props} {...text(q.id)} />
+        </>
+      )
     } else if (q.type === 'single-choice' || q.type === 'yes-no') {
       const options = q.type === 'yes-no' ? ['sim', 'não'] : q.options
       input = (
-        <fieldset id={inputId(q.id)} tabIndex={-1} className="m-0 flex flex-col gap-3 border-0 p-0 outline-none" {...props}>
-          <legend className="sr-only">{q.label}</legend>
+        <fieldset
+          id={inputId(q.id)}
+          tabIndex={-1}
+          aria-invalid={props['aria-invalid']}
+          aria-describedby={desc}
+          className="m-0 flex flex-col gap-3 border-0 p-0 outline-none"
+        >
+          {legend}
           {options.map((option) => (
             <label key={option} className={cardClass(typed[q.id] === option, 'min-h-14')}>
               <input
@@ -474,42 +554,66 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
       )
     } else if (q.type === 'date' || q.type === 'date-time') {
       input = (
-        <div className="flex flex-wrap gap-4">
-          <label className="flex flex-col gap-2 text-[15px] font-semibold">
-            Data <span className="font-normal text-ink-3">dd/mm/aaaa</span>
-            <input id={inputId(q.id)} inputMode="numeric" autoComplete="off" className={inputClass(!!error, 'w-44')} {...props} {...text(q.id, maskDate)} />
-          </label>
-          {q.type === 'date-time' && (
-            <label className="flex flex-col gap-2 text-[15px] font-semibold">
-              Hora <span className="font-normal text-ink-3">hh:mm</span>
+        <fieldset className="m-0 border-0 p-0">
+          {legend}
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+            <div className="flex flex-[0_1_180px] flex-col gap-2">
+              <label htmlFor={inputId(q.id)} className="text-[15px] font-semibold">
+                Data <span className="font-normal text-ink-3">dd/mm/aaaa</span>
+              </label>
               <input
-                id={inputId(timeKey(q.id))}
+                id={inputId(q.id)}
                 inputMode="numeric"
                 autoComplete="off"
-                className={inputClass(!!error, 'w-28')}
-                {...props}
-                {...text(timeKey(q.id), maskTime)}
+                aria-invalid={props['aria-invalid']}
+                aria-describedby={desc}
+                className={inputClass(!!error)}
+                {...text(q.id, maskDate)}
               />
-            </label>
-          )}
-        </div>
+            </div>
+            {q.type === 'date-time' && (
+              <div className="flex flex-[0_1_132px] flex-col gap-2">
+                <label htmlFor={inputId(timeKey(q.id))} className="text-[15px] font-semibold">
+                  Hora <span className="font-normal text-ink-3">hh:mm</span>
+                </label>
+                <input
+                  id={inputId(timeKey(q.id))}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  aria-invalid={props['aria-invalid']}
+                  aria-describedby={desc}
+                  className={inputClass(!!error)}
+                  {...text(timeKey(q.id), maskTime)}
+                />
+              </div>
+            )}
+          </div>
+        </fieldset>
       )
     } else {
       const mask = q.type === 'nif' ? maskNif : q.type === 'iban' ? maskIban : undefined
       input = (
-        <input
-          id={inputId(q.id)}
-          aria-labelledby="passo-titulo"
-          inputMode={q.type === 'number' ? 'decimal' : q.type === 'nif' ? 'numeric' : undefined}
-          autoComplete="off"
-          className={inputClass(!!error, q.type === 'nif' ? 'max-w-56' : q.type === 'iban' ? 'max-w-[26rem]' : 'max-w-reading')}
-          {...props}
-          {...text(q.id, mask)}
-        />
+        <>
+          {label}
+          <input
+            id={inputId(q.id)}
+            inputMode={q.type === 'number' ? 'decimal' : q.type === 'nif' ? 'numeric' : undefined}
+            autoComplete="off"
+            className={inputClass(!!error, q.type === 'nif' ? 'max-w-56' : q.type === 'iban' ? 'max-w-[26rem]' : 'max-w-reading')}
+            {...props}
+            {...text(q.id, mask)}
+          />
+        </>
       )
     }
     return (
-      <div className="flex max-w-reading flex-col gap-2.5">
+      <div
+        className="flex max-w-reading flex-col gap-2.5"
+        onBlur={(e) => {
+          // Going from a date to its time is not leaving the question
+          if (!e.currentTarget.contains(e.relatedTarget)) setLeft((l) => ({ ...l, [q.id]: true }))
+        }}
+      >
         {input}
         {error && <FieldError id={errorId(q.id)}>{error}</FieldError>}
       </div>
@@ -533,15 +637,24 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
     </dl>
   )
 
+  // ——— the questions of a screen, each with the notes of the return on it
+  const questionsOf = (part: Part, alone: boolean) =>
+    part.questions.map((q) => (
+      <div key={q.id} className="flex flex-col gap-4">
+        {notesOn(q).length > 0 && <div className="flex max-w-reading flex-col gap-2">{notesOf(q)}</div>}
+        {field(q, alone)}
+      </div>
+    ))
+
   let body: ReactNode
-  if (screen.key === PROFILE) body = profileList
-  else if (screen.question)
+  if (screen.profile)
     body = (
       <>
-        {notesOn(screen.question).length > 0 && <div className="flex max-w-reading flex-col gap-2">{notesOf(screen.question)}</div>}
-        {field(screen.question)}
+        {profileList}
+        {screen.part && questionsOf(screen.part, false)}
       </>
     )
+  else if (screen.part) body = questionsOf(screen.part, screen.part.single)
   else
     body = (
       <>
@@ -555,40 +668,67 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
           </div>
         )}
         <ol aria-label="O pedido" className="m-0 flex max-w-reading list-none flex-col gap-4 p-0">
-          <li className="flex flex-col gap-3 rounded-md border border-line bg-panel p-5">
-            <h3 className="m-0 text-[17px] font-semibold">Os seus dados</h3>
-            {profileList}
-          </li>
-          {questions.map((q) => {
-            const error = triedAll || refused[q.id] ? found[q.id] : ''
-            const noted = notesOn(q).length > 0
-            return (
-              <li
-                key={q.id}
-                className={cx(
-                  'flex flex-col gap-2 rounded-md bg-panel p-5',
-                  error ? 'border-2 border-error' : noted ? 'border border-line-strong shadow-[inset_4px_0_0_var(--color-warning)]' : 'border border-line',
-                )}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="m-0 text-[17px] font-semibold">{q.label}</h3>
-                  <button type="button" className={secondarySmall} onClick={() => go(questionKey(q.id), true)}>
-                    <Icon name="pen" size={16} />
-                    {noted ? 'Ir para o campo ' : 'Alterar '}
-                    <span className="sr-only">{q.label}</span>
-                  </button>
-                </div>
-                <p className="m-0 text-[16px] leading-6 text-ink-2 [overflow-wrap:anywhere]">{shown(q, typed, files)}</p>
-                {notesOf(q)}
-                {error && <FieldError>{error}</FieldError>}
-              </li>
-            )
-          })}
+          {screens
+            .filter((s) => s.profile || s.part)
+            .map((s) => {
+              const asked = s.part?.questions ?? []
+              const alone = !!s.part?.single && !s.profile
+              const errors = asked.filter((q) => (triedAll || refused[q.id]) && found[q.id])
+              const noted = asked.filter((q) => notesOn(q).length > 0)
+              const toField = (q: Question) => (
+                <button type="button" className={cx(secondarySmall, 'self-start')} onClick={() => goToField(q)}>
+                  <Icon name="pen" size={16} />
+                  {'Ir para o campo '}
+                  <span className="sr-only">{q.label}</span>
+                </button>
+              )
+              return (
+                <li
+                  key={s.key}
+                  className={cx(
+                    'flex flex-col gap-3 rounded-md bg-panel p-5',
+                    errors.length
+                      ? 'border-2 border-error'
+                      : noted.length
+                        ? 'border border-line-strong shadow-[inset_4px_0_0_var(--color-warning)]'
+                        : 'border border-line',
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="m-0 text-[17px] font-semibold">{s.name}</h3>
+                    {alone && noted.length > 0
+                      ? toField(asked[0])
+                      : asked.length > 0 && (
+                          <button type="button" className={secondarySmall} onClick={() => go(s.key, true)}>
+                            <Icon name="pen" size={16} />
+                            {'Alterar '}
+                            <span className="sr-only">{s.name}</span>
+                          </button>
+                        )}
+                  </div>
+                  {s.profile && profileList}
+                  {asked.map((q) => (
+                    <div key={q.id} className="flex flex-col gap-2">
+                      <p className="m-0 text-[16px] leading-6 text-ink-2 [overflow-wrap:anywhere]">
+                        {!alone && <span className="block text-[15px] font-semibold text-ink">{q.label}</span>}
+                        {shown(q, typed, files)}
+                      </p>
+                      {notesOf(q)}
+                      {errors.includes(q) && <FieldError>{found[q.id]}</FieldError>}
+                      {!alone && noted.includes(q) && toField(q)}
+                    </div>
+                  ))}
+                </li>
+              )
+            })}
         </ol>
       </>
     )
 
-  const required = screen.question?.required
+  // The title says whether its only question is mandatory, or that all the questions are optional
+  const asked = screen.part?.questions ?? []
+  const required = screen.part?.single && !screen.profile && needed(asked[0])
+  const optional = asked.length > 0 && !asked.some(needed)
   return (
     <WizardLayout
       title={correcting ? `Corrigir ${reference}` : form.workflow}
@@ -631,7 +771,7 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
                 <span className="sr-only"> (obrigatório)</span>
               </>
             )}
-            {required === false && (
+            {optional && (
               <>
                 {' '}
                 <span className="text-[20px] font-semibold text-ink-3">(opcional)</span>
@@ -650,6 +790,7 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
           next={next}
           nextText={nextText}
           last={screen.key === REVIEW}
+          enterHint={screen.key !== REVIEW}
         />
       </form>
     </WizardLayout>
