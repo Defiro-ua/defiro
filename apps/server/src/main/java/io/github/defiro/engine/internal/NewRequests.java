@@ -137,7 +137,7 @@ class NewRequests {
             throw new NotAllowedException();
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
-        String reference = references.next(References.codeOf(specification.name()), now.getYear());
+        String reference = references.next(References.codeOf(specification), now.getYear());
         procedures.start(draft, latest.get(), reference, person.id(), now);
         return Optional.of(new Started(reference, people.requester(person.id())));
     }

@@ -83,11 +83,9 @@ public class NewRequestSteps {
         clock.reset();
     }
 
-    // TEMPORARY, for UC03 (Duarte): until the Designer asks for the code, the Engine takes it from
-    // the initials of the workflow's name, so «Ajudas de custo» is AC
     @Given("the workflow {string}, with the code {string}, has the path")
     public void theWorkflowWithTheCodeHasThePath(String workflow, String code, DataTable path) {
-        requests.theWorkflowHasThePath(workflow, path);
+        requests.deploy(workflow, code, path.asMaps());
         codes.put(workflow, code);
     }
 
