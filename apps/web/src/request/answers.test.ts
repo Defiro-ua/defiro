@@ -201,6 +201,16 @@ describe('the answers of a returned request, to correct them (UC20)', () => {
     })
   })
 
+  it('go back as the Engine kept them when nobody edited them, such as a time with seconds', () => {
+    const kept = { partida: '2026-11-08T07:30:45', regresso: '2026-11-10T19:40:15' }
+    const asked = form.filter((q) => q.id in kept)
+    const typed = typedOf(asked, kept)
+
+    expect(answersOf(asked, typed, kept)).toEqual(kept)
+    expect(answersOf(asked, { ...typed, 'regresso-hora': '19:10' }, kept)).toEqual({ ...kept, regresso: '2026-11-10T19:10' })
+    expect(answersOf(asked, { ...typed, regresso: '11/11/2026' }, kept)).toEqual({ ...kept, regresso: '2026-11-11T19:40' })
+  })
+
   it('leave out the questions with no answer, and files, which are not typed', () => {
     expect(typedOf(form, { destino: null, outros: ['f1'] })).toEqual({})
   })

@@ -176,6 +176,16 @@ describe('correcting a returned request (UC20)', () => {
     expect(within(await part('Regresso')).getByText('O regresso tem de ser depois da partida.')).toBeInTheDocument()
   })
 
+  it('sends an answer nobody edited as the Engine kept it', async () => {
+    vi.mocked(corrections.openCorrection).mockResolvedValue({ ...correction, answers: { ...correction.answers, partida: '2026-11-08T07:30:45' } })
+    vi.mocked(corrections.resubmit).mockResolvedValue({ done: false, fields: {}, reason: 'Aguarde um momento.' })
+    open()
+
+    await userEvent.click(await screen.findByRole('button', { name: /Reenviar pedido/ }))
+
+    expect(corrections.resubmit).toHaveBeenCalledWith('AC-2026-0147', 1, expect.objectContaining({ partida: '2026-11-08T07:30:45' }))
+  })
+
   it('says to reload a page left open on an earlier version, and does not leave', async () => {
     vi.mocked(corrections.resubmit).mockResolvedValue({
       done: false,

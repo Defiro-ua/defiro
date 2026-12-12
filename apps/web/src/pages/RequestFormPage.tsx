@@ -294,7 +294,7 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
     if (sending.current) return
     sending.current = true
     try {
-      const answers = answersOf(fields, typed)
+      const answers = answersOf(fields, typed, correction?.answers)
       const submission = correction ? await resubmit(reference, correction.version, answers) : await submitRequest(reference, answers)
       if (submission.done) {
         const { step, handledBy } = submission.result

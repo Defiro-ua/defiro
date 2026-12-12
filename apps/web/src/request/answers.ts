@@ -215,10 +215,19 @@ const isoOf = (id: string, typed: Typed) => {
   return day && typed[timeKey(id)] ? `${day}T${typed[timeKey(id)].trim()}` : ''
 }
 
-/** The answers as the Engine takes them, from what was typed once it is right: null when left empty */
-export function answersOf(questions: Question[], typed: Typed): Record<string, unknown> {
+/**
+ * The answers as the Engine takes them, from what was typed once it is right: null when left empty.
+ * While correcting (UC20), `kept` has the answers of the last version: one nobody edited goes back as
+ * it was, with what the form does not show, such as the seconds of a time.
+ */
+export function answersOf(questions: Question[], typed: Typed, kept: Record<string, unknown> = {}): Record<string, unknown> {
   const answers: Record<string, unknown> = {}
+  const before = typedOf(questions, kept)
   for (const q of typedIn(questions)) {
+    if (before[q.id] && typed[q.id] === before[q.id] && typed[timeKey(q.id)] === before[timeKey(q.id)]) {
+      answers[q.id] = kept[q.id]
+      continue
+    }
     const text = (typed[q.id] ?? '').trim()
     if (!text) {
       answers[q.id] = null
