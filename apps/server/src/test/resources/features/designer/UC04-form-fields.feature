@@ -1,7 +1,9 @@
-# Draft for team review: the examples come from the acceptance criteria of issues #28 and #92 and the
+# Draft for team review: the examples come from the acceptance criteria of issues #28, #92 and #95 and the
 # request form of the web prototype (prototype/frontend, apps/web/src/domain/designer.ts). The fields
 # of the request are the questions of the request form. A review step can have fields too (#92), for
-# what its reviewer records, such as the amount to reimburse of «Ajudas de custo» (UC15, #31).
+# what its reviewer records, such as the amount to reimburse of «Ajudas de custo» (UC15, #31). The
+# questions are grouped in screens, a period links a start and an end date, and the workflow has a
+# code for its references (#95, from UC13's questions on #30).
 @UC04
 Feature: Define the form fields of each step
   As a Workflow Manager,
@@ -36,7 +38,7 @@ Feature: Define the form fields of each step
 
     Scenario: The answer types
       When she adds a question to the request form
-      Then she can choose "Texto curto", "Texto longo", "Número", "Data", "Data e hora", "Sim ou não", "Escolha única" and "Ficheiros"
+      Then she can choose "Texto curto", "Texto longo", "Número", "Data", "Data e hora", "Sim ou não", "Escolha única", "Ficheiros", "NIF" and "IBAN"
 
   Rule: A single-choice field needs at least two options
 
@@ -131,3 +133,80 @@ Feature: Define the form fields of each step
       Given "Verificação financeira" asks its reviewer "Valor a reembolsar", a number that is mandatory
       When she opens the review of the workflow
       Then she sees "Valor a reembolsar" in the path, under "Verificação financeira"
+
+  # Screens, periods and the workflow's code (#95)
+  @browser
+  Rule: The questions are grouped in screens, each under its title, and the profile is on the first one
+
+    Scenario: The field list shows each screen with its questions
+      Given the request form asks "NIF" and "IBAN" on the screen "Dados", then "Partida" on the screen "Datas"
+      When she opens the request form of the workflow
+      Then she sees the screen "Dados" with "NIF" and "IBAN", then the screen "Datas" with "Partida"
+      And the profile comes first, on the screen "Dados"
+
+    Scenario: A question chooses its screen
+      Given the request form asks "NIF" and "IBAN" on the screen "Dados", then "Partida" on the screen "Datas"
+      When she adds the question "Morada" on the screen "Dados"
+      Then she sees the screen "Dados" with "NIF", "IBAN" and "Morada", then the screen "Datas" with "Partida"
+
+    Scenario: Moving a screen up moves its questions
+      Given the request form asks "NIF" and "IBAN" on the screen "Dados", then "Partida" on the screen "Datas"
+      When she moves the screen "Datas" up
+      Then she sees the screen "Datas" with "Partida", then the screen "Dados" with "NIF" and "IBAN"
+
+  Rule: A draft keeps the questions of each screen together, in the order their screens first appear
+    # A file, or a draft saved through the API, can have a screen's questions apart
+
+    Scenario: The questions of a screen that come apart are put together
+      When she saves the request form with "NIF" on the screen "Dados", "Partida" on the screen "Datas" and "IBAN" on the screen "Dados"
+      Then the request form asks "NIF", "IBAN" and "Partida", in this order
+
+  Rule: A period is two dates of the same type on the same screen, and its end cannot be before its start
+
+    @browser
+    Scenario: Adding a period
+      When she adds a period to the request form
+      Then the request form asks "Início" and then "Fim", two dates on the same screen
+      And "Fim" cannot be before "Início"
+
+    Scenario: The workflow's file has the period
+      Given the workflow is complete
+      And the request form asks "Partida" and "Regresso", a period of dates and times on the screen "Datas"
+      When she creates the workflow
+      Then "Ajudas de custo" is active as version 1
+      And the workflow's file says "Regresso" cannot be before "Partida", both on the screen "Datas"
+
+  Rule: A period that does not start on an earlier date of the same type, on the same screen, is flagged
+
+    Scenario: A period whose dates are on different screens
+      Given the workflow is complete
+      And the request form asks "Partida" on the screen "Ida", and "Regresso" on the screen "Volta", which cannot be before "Partida"
+      When she creates the workflow
+      Then it is refused with "Formulário do pedido, campo 3 («Regresso»): o período tem de começar numa data do mesmo tipo, antes deste campo e no mesmo ecrã."
+
+  Rule: The workflow has a code for its references, from the initials of its name unless she changes it
+
+    @browser
+    Scenario: The code comes from the name
+      When she opens the name of the workflow
+      Then its code is "AC"
+
+    @browser
+    Scenario: A code another workflow has is pointed out, and allowed
+      # Their requests share the numbering, so no two references are the same
+      Given the workflow "Apoio ao cidadão" was created
+      When she opens the name of the workflow
+      Then its code is "AC"
+      And she is told that "Apoio ao cidadão" already has the code "AC"
+
+    Scenario: A code that is not 2 to 4 capital letters
+      Given the workflow is complete
+      And she gives the workflow the code "A1"
+      When she creates the workflow
+      Then it is refused with "O código do workflow tem de ter de 2 a 4 letras maiúsculas, por exemplo AC."
+
+    Scenario: The workflow's file has the code
+      Given the workflow is complete
+      And she gives the workflow the code "AJC"
+      When she creates the workflow
+      Then the workflow's file has the code "AJC"
