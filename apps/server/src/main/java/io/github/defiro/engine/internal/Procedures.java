@@ -169,7 +169,7 @@ class Procedures {
     // requester, leaving the answers, field notes and full history for the correction screen.
     private static final String RETURNED_TO = """
             select p.reference, p.specification ->> 'name' as workflow,
-                   p.specification -> 'steps' -> 0 ->> 'name' as step,
+                   decision.details ->> 'step' as step,
                    latest.requester ->> 'name' as requester_name,
                    latest.requester ->> 'jobTitle' as requester_job_title,
                    decision.details ->> 'name' as reviewer_name,
@@ -178,12 +178,12 @@ class Procedures {
             from engine.procedure p
             """ + CURRENT_REQUESTER + """
             cross join lateral (
-                select a.details, a.at from engine.audit_entry a
+                select a.id, a.details, a.at from engine.audit_entry a
                 where a.procedure = p.id and a.action in (:outcomes)
                 order by a.id desc limit 1
             ) decision
             where p.requester = :requester and p.state = :state
-            order by p.started_at, p.id""";
+            order by decision.at, decision.id""";
 
     private static final TypeReference<List<String>> REASONS = new TypeReference<>() {};
 

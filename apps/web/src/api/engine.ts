@@ -13,8 +13,10 @@ export type InboxItem = {
   requester: string
   requesterJobTitle: string | null
   workflow: string
+  /** For corrections, the step that last returned the request. */
   step: string
   dueOn: string | null
+  deadlineState: 'UPCOMING' | 'SOON' | 'TODAY' | 'OVERDUE' | null
   overdue: boolean
   kind: 'review' | 'correct'
   reasons: string[]

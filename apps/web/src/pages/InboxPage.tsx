@@ -142,10 +142,10 @@ function InboxTask({ item, first, onReview }: { item: InboxItem; first: boolean;
           {item.reference}
           {toCorrect ? item.returnedBy && ` · devolvido por ${item.returnedBy}` : ` · ${item.step}`}
         </span>
-        <span className="text-[14px] leading-[21px] text-ink-3">{toCorrect ? `${requester} · ${item.step}` : item.workflow}</span>
+        <span className="text-[14px] leading-[21px] text-ink-3">{toCorrect ? `${requester} · Passo de origem: ${item.step}` : item.workflow}</span>
         {toCorrect && item.reasons.length > 0 && <span className="text-[14px] leading-[21px] text-ink-2">Motivos: {item.reasons.join('; ')}.</span>}
       </div>
-      {item.dueOn && <DueDate on={item.dueOn} overdue={item.overdue} />}
+      {item.dueOn && <DueDate on={item.dueOn} state={item.deadlineState} />}
       {toCorrect ? (
         <>
           <Chip tone="warn" icon="reset">
@@ -181,14 +181,19 @@ function InboxTask({ item, first, onReview }: { item: InboxItem; first: boolean;
   )
 }
 
-/** The due date, in words and with an icon of its own once it has passed, never colour alone */
-function DueDate({ on, overdue }: { on: string; overdue: boolean }) {
-  return overdue ? (
-    <Chip tone="bad" icon="alertTriangle">
-      Prazo ultrapassado: {day(on)}
+const deadlines = {
+  UPCOMING: { label: 'Prazo', icon: 'clock', tone: 'neutro' },
+  SOON: { label: 'Vence em breve', icon: 'calendar', tone: 'warn' },
+  TODAY: { label: 'Vence hoje', icon: 'alertCircle', tone: 'warn' },
+  OVERDUE: { label: 'Prazo ultrapassado', icon: 'alertTriangle', tone: 'bad' },
+} as const
+
+function DueDate({ on, state }: { on: string; state: InboxItem['deadlineState'] }) {
+  const { label, icon, tone } = deadlines[state ?? 'UPCOMING']
+  return (
+    <Chip tone={tone} icon={icon}>
+      {label}: {day(on)}
     </Chip>
-  ) : (
-    <Chip icon="clock">Prazo: {day(on)}</Chip>
   )
 }
 

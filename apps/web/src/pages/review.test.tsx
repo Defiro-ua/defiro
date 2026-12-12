@@ -103,6 +103,7 @@ const waiting: InboxTask = {
   workflow: 'Ajudas de custo',
   step: 'Validação da chefia',
   dueOn: '2026-11-25',
+  deadlineState: 'UPCOMING',
   overdue: false,
   kind: 'review',
   reasons: [],

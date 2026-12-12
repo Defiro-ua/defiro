@@ -65,6 +65,7 @@ const toReview: Task = {
   workflow: 'Ajudas de custo',
   step: 'Validação da chefia',
   dueOn: '2026-04-09',
+  deadlineState: 'UPCOMING',
   overdue: false,
   kind: 'review',
   reasons: [],
@@ -76,16 +77,17 @@ const toReview: Task = {
 const reasons = ['Preenchido incorretamente', 'Falta documento comprovativo']
 
 // A returned request has no task: the Engine finds it by its state
-const toCorrect = {
+const toCorrect: api.InboxItem = {
   ...toReview,
   task: null,
-  step: 'Pedido',
+  step: 'Validação da chefia',
   dueOn: null,
+  deadlineState: null,
   kind: 'correct',
   reasons,
   returnedBy: 'Rui Matos, Chefe de Divisão',
   mine: true,
-} as unknown as api.InboxItem
+}
 
 const message = 'Corrija a data de regresso e junte o certificado, por favor.'
 const returned: ReviewRequest = {
@@ -212,8 +214,18 @@ describe('the task inbox (UC27)', () => {
     expect(first.compareDocumentPosition(taskItem('AC-2026-0147')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it.each([
+    ['SOON', 'Vence em breve'],
+    ['TODAY', 'Vence hoje'],
+  ] as const)('shows %s with a date and icon', async (deadlineState, label) => {
+    vi.mocked(api.listInbox).mockResolvedValue([{ ...toReview, deadlineState }])
+    openInboxOf(rui)
+    await listed()
+    expect(iconOf(shown(taskItem('AC-2026-0147'), `${label}: 09/04/2026`))).toBeInTheDocument()
+  })
+
   it('shows no deadline for a task with no due date', async () => {
-    const noDueDate: Task = { ...toReview, dueOn: null }
+    const noDueDate: Task = { ...toReview, dueOn: null, deadlineState: null }
     vi.mocked(api.listInbox).mockResolvedValue([noDueDate])
     openInboxOf(rui)
     await listed()
@@ -257,18 +269,18 @@ describe('the task inbox (UC27)', () => {
 
       const item = taskItem('AC-2026-0147')
       expect(shown(item, 'Devolvido para correção')).toBeInTheDocument()
-      expect(shown(item, 'Ana Ferreira, Técnica Superior · Pedido')).toBeInTheDocument()
+      expect(shown(item, 'Ana Ferreira, Técnica Superior · Passo de origem: Validação da chefia')).toBeInTheDocument()
       expect(shown(item, 'Motivos: Preenchido incorretamente; Falta documento comprovativo.')).toBeInTheDocument()
       expect(visibleText(item)).toContain('Ajudas de custo')
       expect(screen.queryByRole('button', { name: /^Rever/ })).not.toBeInTheDocument()
     })
 
-    it('shows the request step even when the requester has no job title', async () => {
+    it('shows the return step even when the requester has no job title', async () => {
       vi.mocked(api.listInbox).mockResolvedValue([{ ...toCorrect, requesterJobTitle: null, step: 'Requerimento' }])
       openInboxOf(ana)
       await listed()
 
-      expect(shown(taskItem('AC-2026-0147'), 'Ana Ferreira · Requerimento')).toBeInTheDocument()
+      expect(shown(taskItem('AC-2026-0147'), 'Ana Ferreira · Passo de origem: Requerimento')).toBeInTheDocument()
     })
 
     it('opens its correction in one click with «Corrigir», taking no task', async () => {
@@ -321,7 +333,7 @@ describe('the task inbox (UC27)', () => {
     })
 
     it('says in words that a task is overdue, with an icon of its own', async () => {
-      const late: Task = { ...toReview, task: 't2', reference: 'AC-2026-0140', dueOn: '2026-04-02', overdue: true }
+      const late: Task = { ...toReview, task: 't2', reference: 'AC-2026-0140', dueOn: '2026-04-02', deadlineState: 'OVERDUE', overdue: true }
       vi.mocked(api.listInbox).mockResolvedValue([late, toReview])
       openInboxOf(rui)
       await listed()

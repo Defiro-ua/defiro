@@ -10,8 +10,9 @@
 #   requester          the requester's name, as at the submission, «Ana Ferreira»
 #   requesterJobTitle  NEW: the requester's job title, as at the submission, «Técnica Superior»
 #   workflow           NEW: the workflow's name, «Ajudas de custo»
-#   step               the name of the step the task is for, «Validação da chefia» («Pedido» to correct)
+#   step               the name of the step the task is for, or the step that last returned a request
 #   dueOn              NEW: the due date, ISO 8601 («2026-04-09»), or null when the step has no deadline
+#   deadlineState      UPCOMING, SOON (one or two working days), TODAY, OVERDUE or null
 #   overdue            NEW: true when dueOn is before today (the app's clock, in Lisbon); false otherwise
 #   kind               NEW: "review" (a task to decide) or "correct" (a returned request, to correct)
 #   reasons            NEW: the reasons of the return, for "correct"; empty for "review"
@@ -38,7 +39,7 @@
 #     deadline»).
 #   - A resubmitted request reaches its first review step again, so its due date counts again from the
 #     day of the resubmission. Undoing a return gives the task back with the due date it had.
-#   - Where a request to correct goes among the tasks to review: open, not checked.
+#   - Returns come between dated and undated reviews, oldest last-return date first.
 #
 # Stand-ins, as in UC17: UC13 (the request is submitted by a test step, ProcedureSeed), UC20 («Ana
 #   resubmitted it» is ProcedureSeed's resubmission), UC01 (the directory of accounts).
@@ -135,7 +136,7 @@ Feature: View my task inbox
         | AC-2026-0147 | Ana Ferreira | Técnica Superior   | Ajudas de custo       | Validação da chefia | 09/04/2026 |
         | HE-2026-0003 | Paulo Reis   | Assistente Técnico | Horas extraordinárias | Validação da chefia | 09/04/2026 |
 
-    Scenario: Tasks with no due date come after the others, the oldest first
+    Scenario: Dated tasks come before corrections, followed by undated tasks in creation order
       # PLACEHOLDER: «Material de escritório» is a workflow whose review step has no deadline, as a
       # workflow deployed straight to the Engine can have (UC06 only makes the Designer ask for one).
       Given the workflow "Material de escritório" has the path, with deadlines in working days
@@ -143,6 +144,13 @@ Feature: View my task inbox
         | Pedido              | Todos os trabalhadores           |          |                   |
         | Validação da chefia | Chefias da unidade do requerente |          |                   |
         | Validação final     | RH · Formação                    | 2        |                   |
+      And the workflow "Compras" has the path, with deadlines in working days
+        | step                 | handled by             | deadline | reasons to return |
+        | Pedido               | Todos os trabalhadores |          |                   |
+        | Análise de orçamento | Divisão Financeira     | 3        | Falta orçamento   |
+        | Validação final      | RH · Formação          | 2        |                   |
+      And Rui Matos submitted the request "CO-2026-0001" for "Compras" on 01/04/2026
+      And Carla Dias returned the request "CO-2026-0001" on 02/04/2026 for "Falta orçamento" with the message "Junte o orçamento."
       And Paulo Reis submitted the request "ME-2026-0001" for "Material de escritório" on 01/04/2026
       And Ana Ferreira submitted the request "ME-2026-0002" for "Material de escritório" on 02/04/2026
       And Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 06/04/2026
@@ -151,6 +159,7 @@ Feature: View my task inbox
       Then he sees these tasks, in this order
         | reference    | requester    | job title          | workflow               | step                | due on     |
         | AC-2026-0147 | Ana Ferreira | Técnica Superior   | Ajudas de custo        | Validação da chefia | 13/04/2026 |
+        | CO-2026-0001 | Rui Matos    | Chefe de Divisão   | Compras                | Análise de orçamento |            |
         | ME-2026-0001 | Paulo Reis   | Assistente Técnico | Material de escritório | Validação da chefia |            |
         | ME-2026-0002 | Ana Ferreira | Técnica Superior   | Material de escritório | Validação da chefia |            |
 
@@ -180,15 +189,20 @@ Feature: View my task inbox
       Then the task of "AC-2026-0147" is <state>
 
       Examples:
-        | today      | state   |
-        | 08/04/2026 | on time |
-        | 09/04/2026 | on time |
-        | 10/04/2026 | overdue |
+        | today      | state    |
+        | 06/04/2026 | UPCOMING |
+        | 07/04/2026 | SOON     |
+        | 08/04/2026 | SOON     |
+        | 09/04/2026 | TODAY    |
+        | 10/04/2026 | OVERDUE  |
+
+    Scenario: Good Friday and the weekend do not count towards the two working days of advance warning
+      Given Ana Ferreira submitted the request "HE-2026-0003" for "Horas extraordinárias" on 02/04/2026
+      When Rui Matos looks at the inbox
+      Then the task of "HE-2026-0003" is SOON
 
   Rule: Returned requests appear in the requester's inbox as a task to correct
     # UC20 #1: «marked as returned and showing the reasons». Correcting it is UC20 (Dinis).
-    # OPEN QUESTION for the team: where a request to correct goes among the tasks to review of the
-    # same person (first, last, or by date). No scenario here puts one next to the other, on purpose.
 
     Background:
       Given Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 01/04/2026
@@ -197,11 +211,11 @@ Feature: View my task inbox
     Scenario: The requester has the returned request to correct, with the reasons
       When Ana Ferreira looks at the inbox
       Then she sees these tasks, in this order
-        | reference    | requester    | job title        | workflow        | step   | task       | reasons                                                 |
-        | AC-2026-0147 | Ana Ferreira | Técnica Superior | Ajudas de custo | Pedido | to correct | Preenchido incorretamente; Falta documento comprovativo |
+        | reference    | requester    | job title        | workflow        | step                | task       | reasons                                                 |
+        | AC-2026-0147 | Ana Ferreira | Técnica Superior | Ajudas de custo | Validação da chefia | to correct | Preenchido incorretamente; Falta documento comprovativo |
       And the request "AC-2026-0147" to correct has no task and no due date, and is not overdue
 
-    Scenario: Each returned request has its own reasons, even when the most recent return was on the oldest request
+    Scenario: Corrections follow the date of the latest return, not the original submission
       Given Ana Ferreira submitted the request "AC-2026-0148" for "Ajudas de custo" on 07/04/2026
       And Rui Matos returned the request "AC-2026-0148" on 08/04/2026 for "Preenchido incorretamente" with the message "Corrija a data."
       And Ana Ferreira resubmitted the request "AC-2026-0147" on 09/04/2026
@@ -209,8 +223,8 @@ Feature: View my task inbox
       When Ana Ferreira looks at the inbox
       Then she sees these tasks, in this order
         | reference    | task       | reasons                      |
-        | AC-2026-0147 | to correct | Falta documento comprovativo |
         | AC-2026-0148 | to correct | Preenchido incorretamente    |
+        | AC-2026-0147 | to correct | Falta documento comprovativo |
 
     Scenario: Nobody else has it to correct
       When Rui Matos looks at the inbox
@@ -232,8 +246,8 @@ Feature: View my task inbox
       And Rui Matos returned the request "AC-2026-0147" on 08/04/2026 for "Falta documento comprovativo" with the message "Falta o certificado de presença."
       When Ana Ferreira looks at the inbox
       Then she sees these tasks, in this order
-        | reference    | requester    | job title        | workflow        | step   | task       | reasons                      |
-        | AC-2026-0147 | Ana Ferreira | Técnica Superior | Ajudas de custo | Pedido | to correct | Falta documento comprovativo |
+        | reference    | requester    | job title        | workflow        | step                | task       | reasons                      |
+        | AC-2026-0147 | Ana Ferreira | Técnica Superior | Ajudas de custo | Validação da chefia | to correct | Falta documento comprovativo |
 
     Scenario: Undoing the return takes it from the requester, and the reviewer has it back with its first due date
       # As UC18: the task goes back to who decided, taken by him. Its due date is the one it had.
@@ -286,8 +300,8 @@ Feature: View my task inbox
       And today is 10/04/2026
       When Rui Matos signs in with the browser
       Then "AC-2026-0147" shows «Prazo ultrapassado: 09/04/2026» with an icon
-      And "HE-2026-0003" shows «Prazo: 10/04/2026» with an icon
-      And the icon of «Prazo ultrapassado: 09/04/2026» on "AC-2026-0147" differs from the icon of «Prazo: 10/04/2026» on "HE-2026-0003"
+      And "HE-2026-0003" shows «Vence hoje: 10/04/2026» with an icon
+      And the icon of «Prazo ultrapassado: 09/04/2026» on "AC-2026-0147" differs from the icon of «Vence hoje: 10/04/2026» on "HE-2026-0003"
 
     Scenario: A returned request, in words and with an icon
       Given Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 01/04/2026

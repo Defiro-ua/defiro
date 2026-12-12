@@ -49,7 +49,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  *   "requester":         "Ana Ferreira",       // as at the submission
  *   "requesterJobTitle": "Técnica Superior",   // NEW, as at the submission
  *   "workflow":          "Ajudas de custo",    // NEW, the workflow's name
- *   "step":              "Validação da chefia",// «Pedido» for a request to correct
+ *   "step":              "Validação da chefia",// the originating step for a correction
  *   "dueOn":             "2026-04-09" | null,  // NEW, ISO 8601; null when the step has no deadline
  *   "overdue":           false,                // NEW, dueOn before today, by the app's clock (Lisbon)
  *   "kind":              "review" | "correct", // NEW
@@ -270,14 +270,10 @@ public class InboxSteps {
     public void theTaskIs(String reference, String state) {
         Map<String, Object> item = itemOf(reference);
         assertThat(item).as("the task says whether it is overdue").containsKey("overdue");
-        boolean overdue = switch (state) {
-            case "overdue" -> true;
-            case "on time" -> false;
-            default -> throw new IllegalArgumentException("«on time» or «overdue», not «" + state + "»");
-        };
+        assertThat(item.get("deadlineState")).isEqualTo(state);
         assertThat(item.get("overdue"))
                 .as("the task of " + reference + " is overdue")
-                .isEqualTo(overdue);
+                .isEqualTo("OVERDUE".equals(state));
     }
 
     // A return opens no task, and the request step has no deadline (UC06)
@@ -290,6 +286,7 @@ public class InboxSteps {
         softly.assertThat(item.get("task")).as("task").isNull();
         softly.assertThat(item).as("the item says its due date").containsKey("dueOn");
         softly.assertThat(item.get("dueOn")).as("dueOn").isNull();
+        softly.assertThat(item.get("deadlineState")).isNull();
         softly.assertThat(item.get("overdue")).as("overdue").isEqualTo(false);
         softly.assertAll();
     }
