@@ -5,7 +5,7 @@ import { openCorrection, resubmit, type Correction, type Waiting } from '../api/
 import { attachFile, openForm, removeFile, submitRequest, type AttachedFile, type Question, type RequestForm } from '../api/newRequests'
 import { IconButton } from '../components/Button'
 import { Flash, type Notice } from '../components/Flash'
-import { FieldError, FileDrop, NoteFrom, Req, StepError, WizardFooter } from '../components/form'
+import { DateInput, FieldError, FileDrop, NoteFrom, Req, StepError, WizardFooter } from '../components/form'
 import { Icon } from '../components/Icon'
 import { WizardLayout } from '../components/layout/WizardLayout'
 import { cx } from '../lib/cx'
@@ -14,7 +14,9 @@ import { cardClass, describedBy, enterMovesOn, inputClass, radioClass, secondary
 import {
   answersOf,
   dateFromText,
+  dayOf,
   fileProblem,
+  inSentence,
   isNeeded,
   maskDate,
   maskIban,
@@ -553,22 +555,25 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
         </fieldset>
       )
     } else if (q.type === 'date' || q.type === 'date-time') {
+      const starts = fields.find((x) => x.id === q.after)
       input = (
         <fieldset className="m-0 border-0 p-0">
           {legend}
           <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-            <div className="flex flex-[0_1_180px] flex-col gap-2">
+            <div className="flex flex-[0_1_236px] flex-col gap-2">
               <label htmlFor={inputId(q.id)} className="text-[15px] font-semibold">
                 Data <span className="font-normal text-ink-3">dd/mm/aaaa</span>
               </label>
-              <input
+              <DateInput
                 id={inputId(q.id)}
-                inputMode="numeric"
-                autoComplete="off"
-                aria-invalid={props['aria-invalid']}
-                aria-describedby={desc}
-                className={inputClass(!!error)}
-                {...text(q.id, maskDate)}
+                calendarLabel={`Escolher a data de ${inSentence(q.label)} no calendário`}
+                text={typed[q.id] ?? ''}
+                iso={dateFromText(typed[q.id] ?? '')}
+                min={starts && dateFromText(typed[starts.id] ?? '')}
+                wrong={!!error}
+                describedBy={desc}
+                onChange={text(q.id, maskDate).onChange}
+                onPick={(iso) => change(q.id, dayOf(iso), q.id)}
               />
             </div>
             {q.type === 'date-time' && (
@@ -610,7 +615,7 @@ export function RequestFormPage({ correcting = false }: { correcting?: boolean }
       <div
         className="flex max-w-reading flex-col gap-2.5"
         onBlur={(e) => {
-          // Going from a date to its time is not leaving the question
+          // Going from a date to its time, or to its calendar, is not leaving the question
           if (!e.currentTarget.contains(e.relatedTarget)) setLeft((l) => ({ ...l, [q.id]: true }))
         }}
       >

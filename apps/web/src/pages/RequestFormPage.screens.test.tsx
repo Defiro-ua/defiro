@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -141,6 +141,29 @@ describe('the request form with the screens of its workflow (UC13, #95)', () => 
     expect(within(group(/Partida/)).getByRole('textbox', { name: /^Data/ })).toHaveValue('08/11/2026')
     await userEvent.type(within(group(/Regresso/)).getByRole('textbox', { name: /^Hora/ }), '{Enter}')
     expect(title()).toHaveAccessibleName('Passo 4 de 6: Despesas (opcional)')
+  })
+
+  it('has a calendar button next to each date, which writes the day as dd/mm/aaaa', async () => {
+    await atTheDates()
+    const calendar = within(group(/Partida/)).getByRole('button', { name: 'Escolher a data de partida no calendário' })
+    const picker = calendar.parentElement!.querySelector<HTMLInputElement>('input[type=date]')!
+    picker.showPicker = vi.fn()
+
+    await userEvent.click(calendar)
+    expect(picker.showPicker).toHaveBeenCalled()
+    fireEvent.change(picker, { target: { value: '2026-11-08' } })
+
+    expect(within(group(/Partida/)).getByRole('textbox', { name: /^Data/ })).toHaveValue('08/11/2026')
+    // The calendar of the end starts on the day the period does
+    expect(group(/Regresso/).querySelector('input[type=date]')).toHaveAttribute('min', '2026-11-08')
+  })
+
+  it('goes to the date when the browser cannot open its calendar', async () => {
+    await atTheDates()
+
+    await userEvent.click(within(group(/Partida/)).getByRole('button', { name: /calendário/ }))
+
+    expect(within(group(/Partida/)).getByRole('textbox', { name: /^Data/ })).toHaveFocus()
   })
 
   it('sums up each screen, with one «Alterar» that comes back to the summary', async () => {

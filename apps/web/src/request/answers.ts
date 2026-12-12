@@ -86,7 +86,7 @@ export function timeOk(text: string) {
 
 // «Partida» in the middle of a sentence: «partida». A label that starts with an acronym, such as
 // «IBAN», stays as it is. As the Engine writes its messages.
-function inSentence(label: string) {
+export function inSentence(label: string) {
   return label.length > 1 && label[1] === label[1].toLowerCase() && label[1] !== label[1].toUpperCase() ? label[0].toLowerCase() + label.slice(1) : label
 }
 
@@ -283,7 +283,7 @@ export function typedOf(questions: Question[], answers: Record<string, unknown>)
 }
 
 // aaaa-mm-dd → dd/mm/aaaa
-const dayOf = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+export const dayOf = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
 
 /** The answer as the summary shows it, or «Sem resposta»; a files question, the names of its files */
 export function shown(q: Question, typed: Typed, files: AttachedFile[] = []): string {
