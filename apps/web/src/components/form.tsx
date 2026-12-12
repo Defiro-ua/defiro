@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useRef, type ChangeEvent, type ReactNode } from 'react'
 import { cx } from '../lib/cx'
+import { inputClass } from '../lib/formStyles'
 import { Icon } from './Icon'
 
 /** The asterisk of a required field (the label says «obrigatório» to screen readers where needed) */
@@ -24,12 +25,16 @@ export function FieldError({ id, children, className, alert }: { id?: string; ch
 }
 
 /** A note someone left on a field, as the prototype shows it: «Nota de Rui Matos, Chefe de Divisão: …» */
-export function NoteFrom({ quem, texto }: { quem: string; texto: string }) {
+export function NoteFrom({ quem, texto, sobre }: { quem: string; texto: string; sobre?: string }) {
   return (
     <p className="edge m-0 flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2.5 text-[14px] leading-[21px] text-ink">
       <Icon name="message" size={16} className="mt-0.5" />
       <span>
-        <strong className="font-semibold">Nota de {quem}:</strong> {texto}
+        <strong className="font-semibold">
+          Nota de {quem}
+          {sobre && `, sobre «${sobre}»`}:
+        </strong>{' '}
+        {texto}
       </span>
     </p>
   )
@@ -105,6 +110,68 @@ export function WizardFooter({
         <Icon name={last ? 'check' : 'arrowRight'} size={18} />
       </button>
     </div>
+  )
+}
+
+type DateInputProps = {
+  id: string
+  /** What the calendar button says: «Escolher a data de partida no calendário» */
+  calendarLabel: string
+  text: string
+  /** The day typed, as aaaa-mm-dd, or '' while it is not one */
+  iso: string
+  /** The first day the calendar offers */
+  min?: string
+  wrong?: boolean
+  describedBy?: string
+  onChange: (e: ChangeEvent<HTMLInputElement>) => void
+  onPick: (iso: string) => void
+}
+
+/** A date typed as dd/mm/aaaa, with a calendar button next to it, as the prototype has it */
+export function DateInput({ id, calendarLabel, text, iso, min, wrong, describedBy, onChange, onPick }: DateInputProps) {
+  const picker = useRef<HTMLInputElement>(null)
+  return (
+    <span className="flex gap-2">
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={text}
+        onChange={onChange}
+        aria-invalid={wrong || undefined}
+        aria-describedby={describedBy}
+        className={inputClass(!!wrong)}
+      />
+      <span
+        className="calendar relative box-border grid size-12 shrink-0 place-items-center rounded-md border border-field bg-panel text-accent-ink"
+        title={calendarLabel}
+      >
+        <Icon name="calendar" size={20} />
+        <button
+          type="button"
+          aria-label={calendarLabel}
+          onClick={() => {
+            try {
+              picker.current?.showPicker()
+            } catch {
+              // a browser that cannot open it: the date is typed
+              document.getElementById(id)?.focus()
+            }
+          }}
+        />
+        <input
+          ref={picker}
+          type="date"
+          tabIndex={-1}
+          aria-hidden="true"
+          min={min || undefined}
+          value={iso}
+          onChange={(e) => e.target.value && onPick(e.target.value)}
+        />
+      </span>
+    </span>
   )
 }
 

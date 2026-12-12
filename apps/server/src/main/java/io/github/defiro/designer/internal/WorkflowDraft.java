@@ -5,27 +5,47 @@ import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
+import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * A workflow as the Workflow Manager is designing it. The browser changes it and the Designer keeps
  * it; when publishing, the Designer checks it against every rule and turns it into the
  * specification the Engine runs.
+ *
+ * @param code the start of the references of its requests, such as AC (#95). A draft or a file with
+ *     none takes the initials of its name
  */
-record WorkflowDraft(String name, List<Step> steps) {
+record WorkflowDraft(String name, String code, List<Step> steps) {
 
     static final String SUBMISSION = "submission";
     static final String FINAL_VALIDATION = "final-validation";
+
+    /** Words the initials of a name skip: «Ajudas de custo» is AC */
+    private static final Set<String> SMALL_WORDS = Set.of(
+            "a", "o", "as", "os", "e", "de", "da", "do", "das", "dos", "em", "no", "na", "nos", "nas", "ao", "aos",
+            "com", "para", "por");
+
+    private static final int LONGEST_CODE = 4;
+    private static final Set<String> DATES = Set.of("date", "date-time");
 
     private static final int SHORTEST_DEADLINE = 1;
     private static final int LONGEST_DEADLINE = 90;
 
     WorkflowDraft {
+        code = code == null ? initialsOf(name) : code;
         steps = steps == null ? List.of() : List.copyOf(steps);
+    }
+
+    WorkflowDraft(String name, List<Step> steps) {
+        this(name, null, steps);
     }
 
     /** A new draft: its path holds the request, which every employee can make. */
@@ -52,7 +72,7 @@ record WorkflowDraft(String name, List<Step> steps) {
                         step.rejectReasons(),
                         step.fields()))
                 .toList();
-        return new WorkflowDraft(file.name(), path);
+        return new WorkflowDraft(file.name(), file.code(), path);
     }
 
     /**
@@ -65,6 +85,7 @@ record WorkflowDraft(String name, List<Step> steps) {
         if (isBlank(name)) {
             problems.add(new Problem("name", "Dê um nome ao workflow."));
         }
+        problems.addAll(problemsOfCode());
         if (!startsWithTheOnlyRequest()) {
             problems.add(new Problem("steps", "O caminho começa pelo pedido, e só tem um pedido."));
         }
@@ -113,7 +134,7 @@ record WorkflowDraft(String name, List<Step> steps) {
                 transitions.add(new Transition(from, outcome, to));
             }
         }
-        return new WorkflowSpecification(WorkflowSpecification.SCHEMA_VERSION, name, path, transitions);
+        return new WorkflowSpecification(WorkflowSpecification.SCHEMA_VERSION, name, code, path, transitions);
     }
 
     /**
@@ -132,8 +153,53 @@ record WorkflowDraft(String name, List<Step> steps) {
                                         .filter(option -> !isBlank(option))
                                         .map(String::trim)
                                         .toList()
-                                : List.of()))
+                                : List.of(),
+                        question.screen(),
+                        question.after()))
                 .toList();
+    }
+
+    /**
+     * The first letters of the name's words, without the small words, up to four: «Pedido de material
+     * de escritório» is PME. A name of one word gives its first two letters: «Férias» is FE.
+     */
+    static String initialsOf(String name) {
+        if (name == null) {
+            return "";
+        }
+        String plain = Normalizer.normalize(name, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .toUpperCase(Locale.ROOT);
+        List<String> words = Arrays.stream(plain.split("[^\\p{Alnum}]+"))
+                .filter(word -> !word.isEmpty() && Character.isLetter(word.charAt(0)))
+                .toList();
+        List<String> named = words.stream()
+                .filter(word -> !SMALL_WORDS.contains(word.toLowerCase(Locale.ROOT)))
+                .toList();
+        List<String> chosen = named.isEmpty() ? words : named;
+        if (chosen.size() == 1) {
+            String letters = chosen.getFirst().replaceAll("[^A-Z]", "");
+            return letters.substring(0, Math.min(2, letters.length()));
+        }
+        return chosen.stream()
+                .limit(LONGEST_CODE)
+                .map(word -> word.substring(0, 1))
+                .collect(Collectors.joining());
+    }
+
+    /** A code is 2 to 4 capital letters. With no name there is no code either: the name is what is missing */
+    private List<Problem> problemsOfCode() {
+        if (isBlank(code) && isBlank(name)) {
+            return List.of();
+        }
+        if (isBlank(code)) {
+            return List.of(new Problem("code", "Dê um código ao workflow, de 2 a 4 letras maiúsculas."));
+        }
+        if (!code.matches("[A-Z]{2,4}")) {
+            return List.of(
+                    new Problem("code", "O código do workflow tem de ter de 2 a 4 letras maiúsculas, por exemplo AC."));
+        }
+        return List.of();
     }
 
     private boolean startsWithTheOnlyRequest() {
@@ -148,7 +214,8 @@ record WorkflowDraft(String name, List<Step> steps) {
     private List<Problem> problemsOfStep(int k, Set<PluginRef> catalogue, Groups groups) {
         Step step = steps.get(k);
         String field = "steps[" + k + "]";
-        String where = "Passo " + (k + 1) + (isBlank(step.name()) ? "" : " («" + step.name() + "»)") + ": ";
+        String stepName = "Passo " + (k + 1) + (isBlank(step.name()) ? "" : " («" + step.name() + "»)");
+        String where = stepName + ": ";
         List<Problem> problems = new ArrayList<>();
         if (!catalogue.contains(step.plugin())) {
             problems.add(new Problem(
@@ -168,8 +235,8 @@ record WorkflowDraft(String name, List<Step> steps) {
         if (!is(step, SUBMISSION)) {
             problems.addAll(problemsOfDecision(step, field, where));
         }
-        if (k > 0 && !step.fields().isEmpty()) {
-            problems.add(new Problem(field + ".fields", where + "só o pedido tem perguntas."));
+        if (k > 0) {
+            problems.addAll(problemsOfQuestions(step.fields(), field, stepName));
         }
         return problems;
     }
@@ -194,8 +261,8 @@ record WorkflowDraft(String name, List<Step> steps) {
     }
 
     /**
-     * The request form asks at least one question (UC04, criterion 7), and each question has a
-     * label, an answer type that exists and, for a single choice, at least two options.
+     * The request form asks at least one question (UC04, criterion 7). A review step can ask its
+     * reviewer questions too, or none (#92).
      */
     private static List<Problem> problemsOfForm(List<FieldSpecification> fields) {
         String form = "Formulário do pedido";
@@ -206,10 +273,21 @@ record WorkflowDraft(String name, List<Step> steps) {
                             form
                                     + ": ainda não tem perguntas para quem faz o pedido… crie pelo menos uma pergunta, por exemplo «Material pedido»"));
         }
+        return problemsOfQuestions(fields, "steps[0]", form);
+    }
+
+    /**
+     * Each question of a step has a label, an answer type that exists and, for a single choice, at
+     * least two options.
+     *
+     * @param step the step's field, such as steps[2]
+     * @param form how the messages name the step's form, such as «Passo 3 («Verificação financeira»)»
+     */
+    private static List<Problem> problemsOfQuestions(List<FieldSpecification> fields, String step, String form) {
         List<Problem> problems = new ArrayList<>();
         for (int j = 0; j < fields.size(); j++) {
             FieldSpecification question = fields.get(j);
-            String at = "steps[0].fields[" + j + "]";
+            String at = step + ".fields[" + j + "]";
             String where = form + ", campo " + (j + 1)
                     + (isBlank(question.label()) ? "" : " («" + question.label() + "»)") + ": ";
             if (isBlank(question.label())) {
@@ -225,8 +303,33 @@ record WorkflowDraft(String name, List<Step> steps) {
                             < 2) {
                 problems.add(new Problem(at + ".options", where + "faltam opções de resposta (pelo menos duas)."));
             }
+            if (question.after() != null && !endsAPeriod(fields, j)) {
+                problems.add(
+                        new Problem(
+                                at + ".after",
+                                where
+                                        + "o período tem de começar numa data do mesmo tipo, antes deste campo e no mesmo ecrã."));
+            }
         }
         return problems;
+    }
+
+    /**
+     * The end of a period (#95) starts at an earlier date of its own type, on its own screen: so a
+     * period is never across screens, and a question with no screen is never part of one.
+     */
+    private static boolean endsAPeriod(List<FieldSpecification> fields, int j) {
+        FieldSpecification end = fields.get(j);
+        for (int i = 0; i < j; i++) {
+            FieldSpecification start = fields.get(i);
+            if (start.id().equals(end.after())) {
+                return DATES.contains(end.type())
+                        && end.type().equals(start.type())
+                        && end.screen() != null
+                        && end.screen().equals(start.screen());
+            }
+        }
+        return false;
     }
 
     /** Reasons are numbered in their own list, so the message says which list. */

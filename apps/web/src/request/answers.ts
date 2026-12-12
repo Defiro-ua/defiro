@@ -86,7 +86,7 @@ export function timeOk(text: string) {
 
 // «Partida» in the middle of a sentence: «partida». A label that starts with an acronym, such as
 // «IBAN», stays as it is. As the Engine writes its messages.
-function inSentence(label: string) {
+export function inSentence(label: string) {
   return label.length > 1 && label[1] === label[1].toLowerCase() && label[1] !== label[1].toUpperCase() ? label[0].toLowerCase() + label.slice(1) : label
 }
 
@@ -179,33 +179,31 @@ export function problemOf(q: Question, typed: Typed): string {
   }
 }
 
-const DEPARTURE = 'partida'
-const RETURN = 'regresso'
-const CERTIFICATE_START = 'certIni'
-const CERTIFICATE_END = 'certFim'
+/**
+ * Whether a question must be answered: if the form says so, or if another that must be depends on it,
+ * as the end of a period does on its start
+ */
+export const isNeeded = (q: Question, questions: Question[]) => q.required || questions.some((end) => end.required && end.after === q.id)
+
+/** The moment of a date, or of a date and time, as ISO 8601, or '' while it is not right */
+const momentOf = (q: Question, typed: Typed) => (q.type === 'date-time' ? isoOf(q.id, typed) : dateFromText(typed[q.id] ?? ''))
 
 /**
- * What is wrong with each answer, by the question's id; a required files question needs a file.
- * TEMPORARY, for UC04 (Candeias): as in the Engine, the return of «Ajudas de custo» must come after
- * its departure, and its certificate cannot end before it starts, found by their ids, until a form
- * can say that a date comes after another.
+ * What is wrong with each answer, by the question's id, as the Engine says it: a required files
+ * question needs a file, and a period (#95) can end as it starts, but not before.
  */
 export function problems(questions: Question[], typed: Typed, files: AttachedFile[] = []): Record<string, string> {
   const found: Record<string, string> = {}
-  for (const q of questions) {
+  for (const asked of questions) {
+    const q = { ...asked, required: isNeeded(asked, questions) }
     const problem = takesFiles(q) ? (q.required && !files.some((f) => f.field === q.id) ? missing(q) : '') : problemOf(q, typed)
     if (problem) found[q.id] = problem
   }
-  const trip = questions.filter((q) => (q.id === DEPARTURE || q.id === RETURN) && q.type === 'date-time')
-  if (trip.length === 2 && !found[DEPARTURE] && !found[RETURN]) {
-    const [from, to] = [isoOf(DEPARTURE, typed), isoOf(RETURN, typed)]
-    if (from && to && to <= from) found[RETURN] = 'O regresso tem de ser depois da partida.'
-  }
-  // the certificate of attendance (UC15), found by its ids in the same way
-  const certificate = questions.filter((q) => (q.id === CERTIFICATE_START || q.id === CERTIFICATE_END) && q.type === 'date')
-  if (certificate.length === 2 && !found[CERTIFICATE_START] && !found[CERTIFICATE_END]) {
-    const [start, end] = [dateFromText(typed[CERTIFICATE_START] ?? ''), dateFromText(typed[CERTIFICATE_END] ?? '')]
-    if (start && end && end < start) found[CERTIFICATE_END] = 'O fim do certificado tem de ser igual ou depois do início.'
+  for (const end of questions) {
+    const start = questions.find((q) => q.id === end.after && q.type === end.type)
+    if (!start || found[start.id] || found[end.id]) continue
+    const [from, to] = [momentOf(start, typed), momentOf(end, typed)]
+    if (from && to && to < from) found[end.id] = `«${end.label}» não pode ser antes de «${start.label}».`
   }
   return found
 }
@@ -249,6 +247,43 @@ export function answersOf(questions: Question[], typed: Typed): Record<string, u
   }
   return answers
 }
+
+/** The answers the Engine kept, as the requester typed them, to correct a returned request (UC20) */
+export function typedOf(questions: Question[], answers: Record<string, unknown>): Typed {
+  const typed: Typed = {}
+  for (const q of typedIn(questions)) {
+    const answer = answers[q.id]
+    if (answer === null || answer === undefined || answer === '') continue
+    const text = String(answer)
+    switch (q.type) {
+      case 'date':
+        typed[q.id] = dayOf(text)
+        break
+      case 'date-time':
+        typed[q.id] = dayOf(text.slice(0, 10))
+        typed[timeKey(q.id)] = text.slice(11, 16)
+        break
+      case 'number':
+        typed[q.id] = text.replace('.', ',')
+        break
+      case 'yes-no':
+        typed[q.id] = answer === true ? 'sim' : 'não'
+        break
+      case 'nif':
+        typed[q.id] = maskNif(text)
+        break
+      case 'iban':
+        typed[q.id] = maskIban(text)
+        break
+      default:
+        typed[q.id] = text
+    }
+  }
+  return typed
+}
+
+// aaaa-mm-dd → dd/mm/aaaa
+export const dayOf = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
 
 /** The answer as the summary shows it, or «Sem resposta»; a files question, the names of its files */
 export function shown(q: Question, typed: Typed, files: AttachedFile[] = []): string {

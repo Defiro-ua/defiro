@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import type { Question } from '../api/newRequests'
-import { answersOf, dateFromText, fileProblem, sizeOf, maskDate, maskIban, maskNif, maskTime, problemOf, problems, shown, timeKey, type Typed } from './answers'
+import {
+  answersOf,
+  dateFromText,
+  fileProblem,
+  isNeeded,
+  sizeOf,
+  maskDate,
+  maskIban,
+  maskNif,
+  maskTime,
+  problemOf,
+  problems,
+  shown,
+  timeKey,
+  typedOf,
+  type Typed,
+} from './answers'
 
 const q = (id: string, label: string, type: string, required = true, options: string[] = []): Question => ({ id, label, type, required, options })
 
@@ -9,7 +25,7 @@ const motivo = q('motivo', 'Motivo', 'single-choice', true, ['Formação', 'Reun
 const destino = q('destino', 'Destino', 'short-text')
 const desc = q('desc', 'Descrição', 'long-text', false)
 const partida = q('partida', 'Partida', 'date-time')
-const regresso = q('regresso', 'Regresso', 'date-time')
+const regresso = { ...q('regresso', 'Regresso', 'date-time'), after: 'partida' }
 const certIni = q('certIni', 'Início do certificado', 'date')
 const km = q('km', 'Quilómetros', 'number', false)
 const viatura = q('viatura', 'Viatura própria', 'yes-no', false)
@@ -89,10 +105,26 @@ describe('what is typed in the form', () => {
     expect(problemOf(partida, { [timeKey('partida')]: '07:30' })).toBe('Indique a data de partida.')
   })
 
-  it('points out a return before the departure', () => {
-    const typed = { ...complete(), regresso: '08/11/2026', [timeKey('regresso')]: '07:30' }
+  it('points out a period that ends before it starts, and takes one that ends as it starts', () => {
+    const typed = { ...complete(), regresso: '08/11/2026', [timeKey('regresso')]: '07:29' }
 
-    expect(problems(form, typed)).toEqual({ regresso: 'O regresso tem de ser depois da partida.' })
+    expect(problems(form, typed)).toEqual({ regresso: '«Regresso» não pode ser antes de «Partida».' })
+    expect(problems(form, { ...typed, [timeKey('regresso')]: '07:30' })).toEqual({})
+  })
+
+  it('takes two dates that are not a period in any order, whatever their ids', () => {
+    const typed = { partida: '10/11/2026', [timeKey('partida')]: '19:40', regresso: '08/11/2026', [timeKey('regresso')]: '07:30' }
+
+    expect(problems([partida, q('regresso', 'Regresso', 'date-time')], typed)).toEqual({})
+  })
+
+  it('needs the start of a period when it needs its end (UC13, criterion 5)', () => {
+    const start = q('a', 'Início', 'date', false)
+    const end = { ...q('b', 'Fim', 'date'), after: 'a' }
+
+    expect(isNeeded(start, [start, end])).toBe(true)
+    expect(problems([start, end], { b: '08/11/2026' })).toEqual({ a: 'Indique a data de início.' })
+    expect(isNeeded(start, [start, { ...end, required: false }])).toBe(false)
   })
 
   it('points out a number or a choice that is not one', () => {
@@ -148,10 +180,10 @@ describe('what is typed in the form', () => {
   })
 
   it('points out a certificate that ends before it starts, and takes one of a day', () => {
-    const certFim = q('certFim', 'Fim do certificado', 'date')
+    const certFim = { ...q('certFim', 'Fim do certificado', 'date'), after: 'certIni' }
 
     expect(problems([certIni, certFim], { certIni: '09/11/2026', certFim: '08/11/2026' })).toEqual({
-      certFim: 'O fim do certificado tem de ser igual ou depois do início.',
+      certFim: '«Fim do certificado» não pode ser antes de «Início do certificado».',
     })
     expect(problems([certIni, certFim], { certIni: '09/11/2026', certFim: '09/11/2026' })).toEqual({})
   })
@@ -168,5 +200,25 @@ describe('what is typed in the form', () => {
     expect(sizeOf(240 * 1024)).toBe('240 KB')
     expect(sizeOf(100)).toBe('1 KB')
     expect(sizeOf(2.4 * 1024 * 1024)).toBe('2,4 MB')
+  })
+})
+
+describe('the answers of a returned request, to correct them (UC20)', () => {
+  it('are typed again as the requester typed them', () => {
+    const { desc: _blank, ...typed } = complete()
+
+    expect(typedOf(form, answersOf(form, complete()))).toEqual({ ...typed, destino: 'Lisboa' })
+  })
+
+  it('show a NIF and an IBAN kept without spaces in their groups, and a yes as «sim»', () => {
+    expect(typedOf(form, { nif: '234567414', iban: 'PT50003500001234567890163', viatura: true })).toEqual({
+      nif: '234 567 414',
+      iban: 'PT50 0035 0000 1234 5678 9016 3',
+      viatura: 'sim',
+    })
+  })
+
+  it('leave out the questions with no answer, and files, which are not typed', () => {
+    expect(typedOf(form, { destino: null, outros: ['f1'] })).toEqual({})
   })
 })

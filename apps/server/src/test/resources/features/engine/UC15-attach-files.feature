@@ -1,7 +1,7 @@
 # Draft for team review: the examples come from the acceptance criteria of issue #31, the web
-# prototype (prototype/frontend: the «Certificado de presença», «Despesas» and «Outros documentos»
-# screens of RequestFormPage, the messages of domain/trip.ts, and FileDrop in components/form) and
-# the people, path and request of UC13's feature. No Example Mapping was run yet.
+# prototype (prototype/frontend: the «Certificado de presença» and «Outros documentos» screens of
+# RequestFormPage, the messages of domain/trip.ts, and FileDrop in components/form) and the people,
+# path and request of UC13's feature. No Example Mapping was run yet.
 #
 # Proposed for UC15 (2026-12-02), to confirm with the team:
 #   - A file is attached as soon as it is chosen, in one of the form's files fields, and waits with
@@ -11,16 +11,14 @@
 #     whatever its name says.
 #   - The certificate of attendance is a required files field of the form, «Certificado de
 #     presença». Its dates are «Início do certificado» and «Fim do certificado» (Pedro, 2026-11-28).
-#     Until a form can say that a date comes after another, the rule is found by their ids, as the
-#     return after the departure is (UC13).
+#     They are a period of the form, so the end cannot be before the start (UC04, #95). They have
+#     «its own space», one screen with the file.
 #
-# Open questions:
-#   - (Candeias) An expense is a row of four answers, one of them a file: the form fields of UC04
-#     have no answer type for it, so criteria 1 to 4 and 8 wait for the form model.
-#   - (Candeias) «Its own space» for the certificate is one screen with its dates and its file. Until
-#     the Designer groups fields into screens, the form asks them one per screen.
-#
-# @wip on each scenario whose steps do not exist yet.
+# Simplified with Candeias (2026-12-11, on #31): expenses are a files field, «Comprovativos de
+# despesas», with one receipt per expense. defiro does not check their dates or amounts: the reviewer
+# at «Verificação financeira» does, works out the amount apart from defiro, and returns the request
+# if something is wrong (UC18, UC20). So criteria 2, 3 and 4 are gone, and 1 and 8 are about the
+# receipts. «Valor a reembolsar» is a field of that step (UC04, #92).
 @UC15
 Feature: Attach supporting files
   As a Requester,
@@ -41,53 +39,21 @@ Feature: Attach supporting files
       | Verificação financeira | Divisão Financeira               |
       | Validação final        | RH · Formação                    |
 
-  Rule: An expense can only be added together with its receipt. Type, date, amount and receipt are all mandatory
+  Rule: The receipt of each expense goes in «Comprovativos de despesas», which is optional, as a trip may have no expenses
 
-    @wip
-    Scenario: An expense without its receipt is not added
-      Given Ana Ferreira gave the departure "08/11/2026 07:30" and the return "10/11/2026 19:40"
-      When she adds the expense "Transporte" of 23,40 € on 08/11/2026 without its receipt
-      Then she is told next to "Comprovativo": "Junte o comprovativo desta despesa (fatura, bilhete ou mapa de quilómetros)."
-      And the request has no expenses
+    Scenario: A request without expenses is submitted
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches "certificado_presenca.pdf" in «Certificado de presença»
+      And she submits it
+      Then the request has only the file "certificado_presenca.pdf"
 
-    @wip
-    Scenario: An expense with its receipt is added
-      Given Ana Ferreira gave the departure "08/11/2026 07:30" and the return "10/11/2026 19:40"
-      When she adds the expense "Transporte" of 23,40 € on 08/11/2026 with its receipt "bilhete_comboio.pdf"
-      Then the request has the expense "Transporte" of 23,40 € on 08/11/2026, with its receipt "bilhete_comboio.pdf"
-
-  Rule: An expense date must fall within the trip dates. The allowed range is shown under the field
-
-    @wip
-    Scenario: The expense date shows the dates it can have
-      Given Ana Ferreira gave the departure "08/11/2026 07:30" and the return "10/11/2026 19:40"
-      When she adds an expense
-      Then she sees under its date "Entre 08/11/2026 e 10/11/2026 (datas da deslocação)."
-
-    @wip
-    Scenario: An expense outside the trip is not added
-      Given Ana Ferreira gave the departure "08/11/2026 07:30" and the return "10/11/2026 19:40"
-      When she adds the expense "Alojamento" of 61,00 € on 12/11/2026 with its receipt "fatura_hotel.pdf"
-      Then she is told next to "Data": "Tem de estar entre 08/11/2026 e 10/11/2026."
-
-  Rule: All errors of an expense appear together when adding it, each next to its field
-
-    @wip
-    Scenario: Every mistake of an expense is pointed out at once
-      Given Ana Ferreira gave the departure "08/11/2026 07:30" and the return "10/11/2026 19:40"
-      When she adds the expense "Transporte" with no date, no amount and no receipt
-      Then she is told next to "Data": "Indique a data da despesa."
-      And she is told next to "Valor": "Indique o valor da despesa."
-      And she is told next to "Comprovativo": "Junte o comprovativo desta despesa (fatura, bilhete ou mapa de quilómetros)."
-
-  Rule: If the trip dates change and an expense falls outside them, the row is marked «Fora das datas da deslocação» and the request cannot be submitted
-
-    @wip
-    Scenario: An expense left outside the trip stops the submission
-      Given Ana Ferreira added the expense "Transporte" of 23,40 € on 10/11/2026 with its receipt "bilhete_comboio.pdf"
-      When she changes the return to "09/11/2026 19:40"
-      Then the expense "Transporte" is marked «Fora das datas da deslocação»
-      And she cannot submit the request
+    Scenario: The receipt of each expense goes with the request
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches "certificado_presenca.pdf" in «Certificado de presença»
+      And she attaches "bilhete_comboio.pdf" in «Comprovativos de despesas»
+      And she attaches "fatura_hotel.jpg" in «Comprovativos de despesas»
+      And she submits it
+      Then the request has the files "certificado_presenca.pdf", "bilhete_comboio.pdf" and "fatura_hotel.jpg"
 
   Rule: The certificate of attendance has its own space. Its start date, end date and file are mandatory, and the end cannot be before the start
 
@@ -109,10 +75,10 @@ Feature: Attach supporting files
       And the request is not submitted
 
       Examples:
-        | start      | end        | field                 | message                                                    |
-        |            | 09/11/2026 | Início do certificado | Indique a data de início do certificado.                   |
-        | 08/11/2026 |            | Fim do certificado    | Indique a data de fim do certificado.                      |
-        | 09/11/2026 | 08/11/2026 | Fim do certificado    | O fim do certificado tem de ser igual ou depois do início. |
+        | start      | end        | field                 | message                                                                |
+        |            | 09/11/2026 | Início do certificado | Indique a data de início do certificado.                               |
+        | 08/11/2026 |            | Fim do certificado    | Indique a data de fim do certificado.                                  |
+        | 09/11/2026 | 08/11/2026 | Fim do certificado    | «Fim do certificado» não pode ser antes de «Início do certificado».    |
 
     Scenario: A certificate of one day
       When Ana Ferreira gives "Início do certificado" "09/11/2026" and "Fim do certificado" "09/11/2026"
@@ -132,8 +98,6 @@ Feature: Attach supporting files
       And she submits it
       Then the request has the files "certificado_presenca.pdf", "convocatoria.pdf" and "programa.pdf"
 
-  # The web app's tests show the notices (apps/web/src/pages/RequestFormPage.test.tsx). The @browser
-  # scenario waits for the screens of «Ajudas de custo», as UC13's do.
   Rule: Attached files can be removed, and each change shows a short notice, for example «Ficheiro junto»
 
     Scenario: A file removed before submitting does not go with the request
@@ -160,14 +124,16 @@ Feature: Attach supporting files
       When she removes "convocatoria.pdf" on her screen
       Then she sees «Ficheiro removido»
 
-  Rule: Each expense row shows its receipt, and the reviewer can open it from that row
+  Rule: The reviewer opens each receipt from the request
 
-    @wip
-    Scenario: The reviewer opens a receipt from its expense
-      Given Ana Ferreira submitted a request with the expense "Transporte" of 23,40 € on 08/11/2026 and its receipt "bilhete_comboio.pdf"
-      When Rui Matos reviews the request
-      Then the expense "Transporte" shows its receipt "bilhete_comboio.pdf"
-      And he can open it from that row
+    Scenario: The reviewer opens the receipts of a request
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      And she attached "certificado_presenca.pdf" in «Certificado de presença»
+      And she attached "bilhete_comboio.pdf" in «Comprovativos de despesas»
+      And she attached "fatura_hotel.jpg" in «Comprovativos de despesas»
+      And she submits it
+      When Rui Matos opens the files of her request
+      Then he gets "bilhete_comboio.pdf" and "fatura_hotel.jpg" as she attached them
 
   # Proposed: the prototype's checks of a file
   Rule: A file is a PDF, a JPG or a PNG of up to 10 MB

@@ -68,6 +68,16 @@ class DraftPublicationIT {
     }
 
     @Test
+    void aDraftShowsItsCode() throws Exception {
+        WorkflowDraft draft = withSteps(complete("Validação da chefia"));
+        UUID id = drafts.add(new WorkflowDraft(draft.name(), "AJC", draft.steps()))
+                .id();
+
+        mvc.perform(get("/api/designer/drafts/" + id).with(signedInAs(sofia)))
+                .andExpect(jsonPath("$.code").value("AJC"));
+    }
+
+    @Test
     void theNameIsTheOneAtThatMoment() throws Exception {
         UUID id = drafts.add(withSteps(complete("Validação da chefia"))).id();
         mvc.perform(post("/api/designer/drafts/" + id + "/publish")

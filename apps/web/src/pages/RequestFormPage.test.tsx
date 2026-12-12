@@ -20,7 +20,8 @@ const ana: Profile = {
 
 const q = (id: string, label: string, type: string, required = true, options: string[] = []): Question => ({ id, label, type, required, options })
 
-// Part of «Ajudas de custo»: one screen per question, after «Os seus dados» and before the summary
+// A form whose questions have no screen: one per screen, after «Os seus dados» and before the summary.
+// RequestFormPage.screens.test.tsx has the one with screens
 const form: RequestForm = {
   reference: 'AC-2026-0147',
   workflow: 'Ajudas de custo',
@@ -29,7 +30,7 @@ const form: RequestForm = {
     q('destino', 'Destino', 'short-text'),
     q('desc', 'Descrição', 'long-text', false),
     q('partida', 'Partida', 'date-time'),
-    q('regresso', 'Regresso', 'date-time'),
+    { ...q('regresso', 'Regresso', 'date-time'), after: 'partida' },
     q('nif', 'NIF', 'nif'),
     q('outros', 'Outros documentos', 'files', false),
   ],
@@ -264,7 +265,7 @@ describe('the request form', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /Hora/ }), '0730')
     await userEvent.tab()
 
-    expect(screen.getByText('O regresso tem de ser depois da partida.')).toBeInTheDocument()
+    expect(screen.getByText('«Regresso» não pode ser antes de «Partida».')).toBeInTheDocument()
   })
 
   it('sums up every answer, with «Alterar» for each, which comes back to the summary', async () => {
@@ -375,6 +376,26 @@ describe('the request form', () => {
     beforeEach(() => vi.mocked(api.openForm).mockResolvedValue(withFiles))
 
     const fileInput = () => screen.getByLabelText(/Certificado de presença/, { selector: 'input[type=file]' })
+
+    it('warns against attaching the data of other people, on every files question and no other', async () => {
+      const warning = /Evite documentos com dados de outras pessoas que não sejam necessários\./
+      vi.mocked(api.openForm).mockResolvedValue({ ...withFiles, fields: [outros, certificado, q('destino', 'Destino', 'short-text')], files: [attached({})] })
+      open()
+      await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+      expect(screen.queryByText(warning)).not.toBeInTheDocument()
+
+      await proceed()
+      expect(title()).toHaveTextContent('Outros documentos')
+      expect(screen.getByText(warning)).toBeVisible()
+
+      await proceed()
+      expect(title()).toHaveTextContent('Certificado de presença')
+      expect(screen.getByText(warning)).toBeVisible()
+
+      await proceed()
+      expect(title()).toHaveTextContent('Destino')
+      expect(screen.queryByText(warning)).not.toBeInTheDocument()
+    })
 
     it('attaches a file as soon as it is chosen, lists it and says so', async () => {
       vi.mocked(api.attachFile).mockResolvedValue({ done: true, file: attached({ filename: 'certificado_presenca.pdf', size: 240 * 1024 }) })

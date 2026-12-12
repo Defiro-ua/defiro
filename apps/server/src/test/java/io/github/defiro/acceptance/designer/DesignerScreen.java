@@ -161,9 +161,57 @@ final class DesignerScreen implements AutoCloseable {
 
     // ——— the request form (UC04)
 
+    private Locator formList() {
+        return page.getByRole(AriaRole.LIST, new Page.GetByRoleOptions().setName("Campos do formulário"));
+    }
+
     private Locator formFields() {
-        return page.getByRole(AriaRole.LIST, new Page.GetByRoleOptions().setName("Campos do formulário"))
-                .getByRole(AriaRole.LISTITEM);
+        return formList().getByRole(AriaRole.LISTITEM);
+    }
+
+    /** Every row of the form, the profile's and the questions', in order */
+    Locator formRows() {
+        return formFields();
+    }
+
+    /** The titles of the form's screens, in order (#95) */
+    Locator screenTitles() {
+        return formList().getByRole(AriaRole.HEADING);
+    }
+
+    /** The questions on the screen with this title, in order */
+    Locator questionsOn(String screen) {
+        return formList()
+                .locator("li[data-screen='" + screen + "']")
+                .filter(new Locator.FilterOptions().setHasNotText("Do perfil"));
+    }
+
+    /** The row of the question with this label: the one that opens it, as another row can name it */
+    Locator requesterRow(String label) {
+        return requesterRows().filter(new Locator.FilterOptions().setHas(button("Alterar " + label)));
+    }
+
+    void moveScreenUp(String screen) {
+        button("Mover o ecrã «" + screen + "» para cima").click();
+    }
+
+    void addPeriod() {
+        button("Acrescentar período").click();
+    }
+
+    /** On a question's screen, the title of the screen it is on */
+    Locator questionScreen() {
+        return page.getByLabel(Pattern.compile("^Ecrã"));
+    }
+
+    /** On the name's screen, what is said of a code another workflow has */
+    Locator codeNote() {
+        return page.locator("#aviso-codigo");
+    }
+
+    /** On the name's screen, the workflow's code */
+    Locator workflowCode() {
+        return page.getByLabel(Pattern.compile("^Código"));
     }
 
     /** The rows of the form that come from the profile and cannot be changed */
@@ -210,6 +258,12 @@ final class DesignerScreen implements AutoCloseable {
     Locator mandatory() {
         return page.getByRole(
                 AriaRole.CHECKBOX, new Page.GetByRoleOptions().setName(Pattern.compile("^Resposta obrigatória")));
+    }
+
+    /** In «Rever e criar», the row of «Percurso» for this step: its handler, deadline, reasons and fields */
+    Locator reviewOfStep(String step) {
+        return page.locator("section[aria-labelledby='rv-percurso'] .contents")
+                .filter(new Locator.FilterOptions().setHasText(step));
     }
 
     private Locator button(String name) {

@@ -4,6 +4,7 @@ import io.github.defiro.engine.internal.Files.StoredFile;
 import io.github.defiro.engine.internal.Procedures.Procedure;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -181,6 +182,19 @@ class Requests {
         return Procedures.RETURNED.equals(procedure.state())
                 ? lastDecision(entries).map(this::sentWith).orElse(List.of())
                 : List.of();
+    }
+
+    /** Why a request came back to its requester: who returned it, why, when, and the notes they sent. */
+    record Returned(Decision decision, List<Notes.NoteFrom> notes, OffsetDateTime at) {}
+
+    /** Why the request came back to be corrected (UC20), or empty if it is not returned. */
+    Optional<Returned> whyReturned(Procedure procedure) {
+        if (!Procedures.RETURNED.equals(procedure.state())) {
+            return Optional.empty();
+        }
+        List<AuditLog.Entry> entries = auditLog.of(procedure.id());
+        return lastDecision(entries)
+                .map(entry -> new Returned(decision(procedure, entries), sentWith(entry), entry.at()));
     }
 
     private static Decision decision(Procedure procedure, List<AuditLog.Entry> entries) {

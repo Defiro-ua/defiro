@@ -26,10 +26,8 @@ final class Answers {
     static final String FILES = "files";
     static final String NIF = "nif";
     static final String IBAN = "iban";
-    static final String DEPARTURE = "partida";
-    static final String RETURN = "regresso";
-    static final String CERTIFICATE_START = "certIni";
-    static final String CERTIFICATE_END = "certFim";
+    private static final String DATE = "date";
+    private static final String DATE_TIME = "date-time";
     static final String NOT_IN_THE_FORM = "Este campo não faz parte do pedido.";
 
     private Answers() {}
@@ -66,7 +64,7 @@ final class Answers {
             Object answer = given.get(field.id());
             if (isEmpty(answer)) {
                 kept.put(field.id(), null);
-                if (field.required()) {
+                if (isNeeded(field, form)) {
                     problems.put(field.id(), missing(field));
                 }
                 continue;
@@ -77,8 +75,7 @@ final class Answers {
                 problems.put(field.id(), wrong.getMessage());
             }
         }
-        aReturnAfterTheDeparture(form, kept, problems);
-        theCertificateEndsOnOrAfterItStarts(form, kept, problems);
+        noPeriodEndsBeforeItStarts(form, kept, problems);
         Set<String> answered = form.stream()
                 .filter(field -> !FILES.equals(field.type()))
                 .map(FieldSpecification::id)
@@ -90,42 +87,42 @@ final class Answers {
         return kept;
     }
 
-    // TEMPORARY, for UC04 (Candeias): the rule of «Ajudas de custo», found by its fields' ids as
-    // UC22 finds them, until a form can say that a date comes after another
-    private static void aReturnAfterTheDeparture(
+    // A period (UC04, #95): its end names its start, of the same type, and can be at the same time but
+    // not before it
+    private static void noPeriodEndsBeforeItStarts(
             List<FieldSpecification> form, Map<String, Object> kept, Map<String, String> problems) {
-        boolean asked = form.stream()
-                        .filter(field -> DEPARTURE.equals(field.id()) || RETURN.equals(field.id()))
-                        .filter(field -> "date-time".equals(field.type()))
-                        .count()
-                == 2;
-        if (asked
-                && kept.get(DEPARTURE) instanceof String departure
-                && kept.get(RETURN) instanceof String back
-                && !problems.containsKey(DEPARTURE)
-                && !problems.containsKey(RETURN)
-                && !LocalDateTime.parse(back).isAfter(LocalDateTime.parse(departure))) {
-            problems.put(RETURN, "O regresso tem de ser depois da partida.");
+        for (FieldSpecification end : form) {
+            if (end.after() == null || problems.containsKey(end.id()) || problems.containsKey(end.after())) {
+                continue;
+            }
+            form.stream()
+                    .filter(start ->
+                            end.after().equals(start.id()) && end.type().equals(start.type()))
+                    .filter(start -> isBefore(end.type(), kept.get(end.id()), kept.get(start.id())))
+                    .forEach(start -> problems.put(
+                            end.id(), "«" + end.label() + "» não pode ser antes de «" + start.label() + "»."));
         }
     }
 
-    // TEMPORARY, for UC04 (Candeias), as the rule above: the certificate of attendance of «Ajudas de
-    // custo» cannot end before it starts (UC15)
-    private static void theCertificateEndsOnOrAfterItStarts(
-            List<FieldSpecification> form, Map<String, Object> kept, Map<String, String> problems) {
-        boolean asked = form.stream()
-                        .filter(field -> CERTIFICATE_START.equals(field.id()) || CERTIFICATE_END.equals(field.id()))
-                        .filter(field -> "date".equals(field.type()))
-                        .count()
-                == 2;
-        if (asked
-                && kept.get(CERTIFICATE_START) instanceof String start
-                && kept.get(CERTIFICATE_END) instanceof String end
-                && !problems.containsKey(CERTIFICATE_START)
-                && !problems.containsKey(CERTIFICATE_END)
-                && LocalDate.parse(end).isBefore(LocalDate.parse(start))) {
-            problems.put(CERTIFICATE_END, "O fim do certificado tem de ser igual ou depois do início.");
+    private static boolean isBefore(String type, Object answer, Object other) {
+        if (!(answer instanceof String one) || !(other instanceof String two)) {
+            return false;
         }
+        return switch (type) {
+            case DATE -> LocalDate.parse(one).isBefore(LocalDate.parse(two));
+            case DATE_TIME -> LocalDateTime.parse(one).isBefore(LocalDateTime.parse(two));
+            default -> false;
+        };
+    }
+
+    // A question must be answered if the form says so, or if another that must be depends on it: the
+    // start of a period, for its end (UC13, criterion 5)
+    private static boolean isNeeded(FieldSpecification field, List<FieldSpecification> form) {
+        return field.required()
+                || form.stream()
+                        .anyMatch(end -> end.required()
+                                && end.after() != null
+                                && end.after().equals(field.id()));
     }
 
     private static boolean isEmpty(Object answer) {
@@ -134,8 +131,8 @@ final class Answers {
 
     private static String missing(FieldSpecification field) {
         return switch (field.type()) {
-            case "date-time" -> "Indique a data e a hora de " + inSentence(field.label()) + ".";
-            case "date" -> "Indique a data de " + inSentence(field.label()) + ".";
+            case DATE_TIME -> "Indique a data e a hora de " + inSentence(field.label()) + ".";
+            case DATE -> "Indique a data de " + inSentence(field.label()) + ".";
             case FieldSpecification.SINGLE_CHOICE -> "Escolha uma opção em «" + field.label() + "».";
             case "yes-no" -> "Responda sim ou não a «" + field.label() + "».";
             case NIF -> "Indique o NIF.";
@@ -154,14 +151,14 @@ final class Answers {
                 }
                 yield number;
             }
-            case "date" -> {
+            case DATE -> {
                 try {
                     yield LocalDate.parse(text(field, answer)).toString();
                 } catch (DateTimeParseException impossible) {
                     throw new IllegalArgumentException(impossibleDate(field));
                 }
             }
-            case "date-time" -> {
+            case DATE_TIME -> {
                 try {
                     yield LocalDateTime.parse(text(field, answer)).toString();
                 } catch (DateTimeParseException impossible) {
