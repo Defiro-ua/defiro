@@ -13,8 +13,6 @@
 #     submitted keeps its number and the numbering can have gaps.
 #
 # Proposed for UC13 (2026-12-02), to confirm with the team:
-#   - Until the Designer asks for it, a workflow's code is the initials of its name without the
-#     small words: «Ajudas de custo» is AC.
 #   - «Sair» leaves without keeping what was typed; the request it started keeps its number.
 #   - NIF and IBAN are their own answer types, checked for their format and their check digits, as
 #     the pending alterations ask (§4, task 06: «o sistema os verifica»). The NIF and the IBAN of the
@@ -22,16 +20,12 @@
 #     which pass it.
 #   - The short privacy notice (pending alterations §2.4) goes on the form, though #30 does not list
 #     it.
+#   - A question with no screen has one of its own. The requester's profile goes on the first screen,
+#     with its questions if the Designer gave it a title.
 #
-# Open questions:
-#   - (Candeias) Nothing groups the form fields of UC04 into the eight screens of «Ajudas de custo»
-#     yet, and the Designer does not offer the answer types NIF and IBAN.
-#   - (Candeias) The workflow's code (AC) is not in the specification yet: the Designer would ask it.
-#
-# @wip on each scenario that cannot run yet. The @browser ones that name the screens of «Ajudas de
-# custo» («Datas», «Deslocação», «Passo 1 de 8») wait for its form model: until then the form asks
-# one question per screen. The certificate's red warning also needs it, to know which dates are
-# the certificate's and which the trip's.
+# With Candeias (2026-12-12, on #30): the Designer gives the form its screens, the dates that come
+# after another and the workflow its code (UC04, #95). Criterion 8, the warning when the certificate
+# dates do not match the trip, is gone: the reviewer checks it.
 @UC13
 Feature: Start a procedure
   As a Requester,
@@ -68,7 +62,7 @@ Feature: Start a procedure
       When Ana Ferreira starts a request for "Requisição de material"
       Then she is not allowed to
 
-  @browser @wip
+  @browser
   Rule: The form is a sequence of screens with «Passo X de N» and a progress bar
 
     Scenario: The travel allowance takes eight steps
@@ -110,8 +104,7 @@ Feature: Start a procedure
       Then the NIF reads "234 567 414"
       And the IBAN reads "PT50 0035 0000 1234 5678 9016 3"
 
-  # Duarte's @wip rule of UC04 («optional fields say (opcional)…») runs with this rule.
-  @browser @wip
+  @browser
   Rule: Mandatory fields have an asterisk, and so does every field another one depends on; optional fields say «(opcional)»
 
     Scenario: Which fields must be answered
@@ -122,7 +115,7 @@ Feature: Start a procedure
 
   Rule: «Continuar» only moves on when the step is correct
 
-    @browser @wip
+    @browser
     Scenario: A step with a mistake does not move on
       Given Ana Ferreira is on the step «Datas» without "Partida"
       When she chooses «Continuar»
@@ -130,7 +123,7 @@ Feature: Start a procedure
       And next to "Partida" she reads "Indique a data e a hora de partida."
       And the focus is on "Partida"
 
-    @browser @wip
+    @browser
     Scenario: Enter also continues
       Given Ana Ferreira answered the step «Datas»
       When she presses Enter
@@ -151,30 +144,13 @@ Feature: Start a procedure
       When Ana Ferreira gives "Partida" "31/02/2026 07:30"
       Then she is told next to "Partida": "A data de partida não é possível."
 
-    @browser @wip
+    @browser
     Scenario: How dates and times are written
       When Ana Ferreira is on the step «Datas»
       Then "Partida" and "Regresso" each take a date as dd/mm/aaaa, with a calendar button, and a time as hh:mm
       And a "Regresso" before the "Partida" is flagged as soon as she leaves the field, before «Continuar»
 
-  # Final validation is UC22 (Bernardo): its final checks work out the mismatch from the answers, so
-  # UC13 stores no flag. The second scenario runs once UC22 is merged.
-  Rule: If the certificate dates do not match the trip, a red warning appears, the user can still continue, and the request is flagged at final validation
-
-    @browser @wip
-    Scenario: The certificate does not cover the whole trip
-      Given Ana Ferreira gave "Partida" "08/11/2026 07:30" and "Regresso" "10/11/2026 19:40"
-      When she gives the certificate dates "08/11/2026" to "09/11/2026"
-      Then she sees the red warning "As datas não coincidem com a deslocação."
-      And she can still continue
-
-    @wip
-    Scenario: The request is flagged for final validation
-      When Ana Ferreira submits a request for "Ajudas de custo" with "Partida" "08/11/2026 07:30", "Regresso" "10/11/2026 19:40" and the certificate dates "08/11/2026" to "09/11/2026"
-      Then the request is submitted
-      And at «Validação final» it shows "As datas do certificado não coincidem com a deslocação."
-
-  @browser @wip
+  @browser
   Rule: «Anterior» goes back without losing answers, and «Sair» leaves the form
 
     Scenario: Going back keeps the answers
@@ -187,7 +163,7 @@ Feature: Start a procedure
       When she chooses «Sair»
       Then she is back on «Novo pedido» and nothing was submitted
 
-  @browser @wip
+  @browser
   Rule: The last screen sums up every answer, with «Alterar» for each part
 
     Scenario: Changing a part from the summary

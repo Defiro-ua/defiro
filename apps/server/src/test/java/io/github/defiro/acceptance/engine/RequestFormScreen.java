@@ -139,6 +139,11 @@ final class RequestFormScreen {
         return form().getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(startsWith(label)));
     }
 
+    /** The label of a question, with its asterisk or «(opcional)». */
+    Locator label(String label) {
+        return form().locator("label, legend").filter(new Locator.FilterOptions().setHasText(startsWith(label)));
+    }
+
     /** The question with this label that has more than one thing to fill in: a date, or a choice. */
     Locator group(String label) {
         return form().getByRole(AriaRole.GROUP, new Locator.GetByRoleOptions().setName(startsWith(label)));

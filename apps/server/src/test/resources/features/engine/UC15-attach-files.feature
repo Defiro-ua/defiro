@@ -11,18 +11,14 @@
 #     whatever its name says.
 #   - The certificate of attendance is a required files field of the form, «Certificado de
 #     presença». Its dates are «Início do certificado» and «Fim do certificado» (Pedro, 2026-11-28).
-#     Until a form can say that a date comes after another, the rule is found by their ids, as the
-#     return after the departure is (UC13).
+#     They are a period of the form, so the end cannot be before the start (UC04, #95). They have
+#     «its own space», one screen with the file.
 #
 # Simplified with Candeias (2026-12-11, on #31): expenses are a files field, «Comprovativos de
 # despesas», with one receipt per expense. defiro does not check their dates or amounts: the reviewer
 # at «Verificação financeira» does, works out the amount apart from defiro, and returns the request
 # if something is wrong (UC18, UC20). So criteria 2, 3 and 4 are gone, and 1 and 8 are about the
 # receipts. «Valor a reembolsar» is a field of that step (UC04, #92).
-#
-# Open questions:
-#   - (Candeias) «Its own space» for the certificate is one screen with its dates and its file. Until
-#     the Designer groups fields into screens, the form asks them one per screen.
 @UC15
 Feature: Attach supporting files
   As a Requester,
@@ -102,8 +98,6 @@ Feature: Attach supporting files
       And she submits it
       Then the request has the files "certificado_presenca.pdf", "convocatoria.pdf" and "programa.pdf"
 
-  # The web app's tests show the notices (apps/web/src/pages/RequestFormPage.test.tsx). The @browser
-  # scenario waits for the screens of «Ajudas de custo», as UC13's do.
   Rule: Attached files can be removed, and each change shows a short notice, for example «Ficheiro junto»
 
     Scenario: A file removed before submitting does not go with the request
