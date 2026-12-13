@@ -124,7 +124,8 @@ export function changeDraft(d: Draft, c: DraftChange): Draft {
     case 'step':
       return update(c.step, (s) => ({ ...s, [c.k]: c.v }))
     case 'deadline': {
-      const deadline = /^\d+$/.test(c.v) ? Number(c.v) : null
+      const value = c.v.trim()
+      const deadline = /^\d+$/.test(value) ? Number(value) : null
       return update(c.step, (s) => ({ ...s, deadline: Number.isSafeInteger(deadline) ? deadline : null }))
     }
     case 'addStep':

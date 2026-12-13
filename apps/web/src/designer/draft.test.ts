@@ -130,6 +130,8 @@ describe('changing a draft', () => {
     const d = draft(reviewStep('a', 'Validação da chefia'))
 
     expect(changeDraft(d, { t: 'deadline', step: 'a', v: '12' }).steps[1].deadline).toBe(12)
+    expect(changeDraft(d, { t: 'deadline', step: 'a', v: ' 5 ' }).steps[1].deadline).toBe(5)
+    expect(changeDraft(d, { t: 'deadline', step: 'a', v: '1 2' }).steps[1].deadline).toBeNull()
     expect(changeDraft(d, { t: 'deadline', step: 'a', v: '1a2' }).steps[1].deadline).toBeNull()
     expect(changeDraft(d, { t: 'deadline', step: 'a', v: '' }).steps[1].deadline).toBeNull()
   })
