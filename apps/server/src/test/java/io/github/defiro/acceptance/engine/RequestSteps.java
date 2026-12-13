@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +45,8 @@ public class RequestSteps {
     private static final String DATE = "date";
     private static final String DATE_TIME = "date-time";
     private static final String FILES = "files";
+    private static final String NIF = "nif";
+    private static final String IBAN = "iban";
 
     // The form of «Ajudas de custo» (UC04), with the prototype's field ids and choices
     // (apps/web/src/pages/RequestFormPage.tsx). The dates of the certificate are two dates, «Início
@@ -69,8 +72,8 @@ public class RequestSteps {
                     FieldSpecification.SINGLE_CHOICE,
                     true,
                     List.of("Viatura própria", "Transportes públicos", "Viatura de serviço")),
-            new FieldSpecification("nif", "NIF", "nif", true, List.of()),
-            new FieldSpecification("iban", "IBAN", "iban", true, List.of()),
+            new FieldSpecification(NIF, "NIF", NIF, true, List.of()),
+            new FieldSpecification(IBAN, "IBAN", IBAN, true, List.of()),
             // UC15: one receipt per expense (Candeias, on #31)
             new FieldSpecification("despesas", "Comprovativos de despesas", FILES, false, List.of()),
             new FieldSpecification("outros", "Outros documentos", FILES, false, List.of()));
@@ -319,22 +322,27 @@ public class RequestSteps {
                 .orElseThrow(() -> new AssertionError("The form has no question «" + label + "»"));
     }
 
-    /** An answer as the Engine keeps it (UC13): dates and times as ISO 8601. */
     /** Whether the form's field with this label takes a date, or a date and a time. */
     static boolean isADate(String label) {
         String type = question(label).type();
         return DATE.equals(type) || DATE_TIME.equals(type);
     }
 
+    /**
+     * An answer as the Engine keeps it (UC13): dates and times as ISO 8601, the NIF and the IBAN
+     * without spaces, the IBAN in capitals.
+     */
     static Object stored(String label, String shown) {
         return switch (question(label).type()) {
             case DATE -> LocalDate.parse(shown, SHOWN_DATE).toString();
             case DATE_TIME -> LocalDateTime.parse(shown, SHOWN_DATE_TIME).toString();
+            case NIF -> shown.replaceAll("\\s", "");
+            case IBAN -> shown.replaceAll("\\s", "").toUpperCase(Locale.ROOT);
             default -> shown;
         };
     }
 
-    /** An answer as the Engine gives it, as the screen shows it. */
+    /** An answer as the Engine gives it, as the screen shows it: the NIF and the IBAN grouped. */
     static String shown(String label, String stored) {
         if (stored == null) {
             return null;
@@ -342,7 +350,14 @@ public class RequestSteps {
         return switch (question(label).type()) {
             case DATE -> LocalDate.parse(stored).format(SHOWN_DATE);
             case DATE_TIME -> LocalDateTime.parse(stored).format(SHOWN_DATE_TIME);
+            case NIF -> grouped(stored, 3);
+            case IBAN -> grouped(stored, 4);
             default -> stored;
         };
+    }
+
+    // In groups of n characters, as the request form types them: 234 567 414
+    private static String grouped(String value, int n) {
+        return value.replaceAll("(.{" + n + "})(?=.)", "$1 ");
     }
 }
