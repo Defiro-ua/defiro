@@ -10,7 +10,8 @@ import java.util.List;
  * @param plugin the step type, from the Plugin Registry's catalogue
  * @param handledBy the group or unit that handles the step; for the request, who can make it
  * @param deadline the legal deadline in working days; the request has none
- * @param fields the questions of the request form (UC04); only the request has them
+ * @param fields the questions of the step's form: for the request, the request form (UC04); for a
+ *     review step, what its reviewer records, such as the amount to reimburse (#92)
  */
 record Step(
         String id,

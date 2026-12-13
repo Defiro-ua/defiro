@@ -25,6 +25,7 @@ import {
   FINAL_VALIDATION,
   isFinalValidation,
   isRequest,
+  ownerOf,
   problemsOf,
   REVIEW,
   totalDeadline,
@@ -35,7 +36,7 @@ import {
   type ReasonList,
   type Step,
 } from '../designer/draft'
-import { domId, isScreen, kindOf, numberOf, ofForm, ofPath, screenOfField, screenOrder, SCREENS } from '../designer/screens'
+import { domId, homeOf, isScreen, kindOf, numberOf, ofForm, ofPath, screenOfField, screenOrder, SCREENS } from '../designer/screens'
 import { cx } from '../lib/cx'
 import { focusSoon } from '../lib/focus'
 import { cardClass, describedBy, enterMovesOn, inputClass, primarySmall, radioClass, secondaryMedium, secondarySmall } from '../lib/formStyles'
@@ -117,27 +118,36 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   const order = screenOrder(draft)
   const known = isScreen(draft, view) ? view : 'percurso'
   const { kind, step: stepId } = kindOf(known)
-  const step = kind === 'campo' ? null : steps.find((s) => s.id === stepId) || null
+  /** The step a screen is about; a review step's field (pq) is about its step */
+  const step = kind === 'campo' ? null : (kind === 'pq' ? ownerOf(draft, stepId) : steps.find((s) => s.id === stepId)) || null
   const k = step ? steps.indexOf(step) : -1
   const fields = request?.fields ?? []
-  const editing = kind === 'campo' ? fields.find((q) => q.id === stepId) || null : null
+  const editing = kind === 'campo' || kind === 'pq' ? (ownerOf(draft, stepId)?.fields ?? []).find((q) => q.id === stepId) || null : null
+  /** The list a field's screen goes back to: «Formulário», or its step's fields */
+  const home = homeOf(draft, known)
 
   const local = problemsOf(draft)
   const problems = [...local, ...refused.filter((r) => !local.some((p) => p.field === r.field))]
   const screenOf = (field: string) => screenOfField(draft, field)
   const visible = problems.filter(
     (p) =>
-      triedAll || tried.has(screenOf(p.field)) || (tried.has('percurso') && ofPath(screenOf(p.field))) || (tried.has('campos') && ofForm(screenOf(p.field))),
+      triedAll ||
+      tried.has(screenOf(p.field)) ||
+      tried.has(homeOf(draft, screenOf(p.field))) ||
+      (tried.has('percurso') && ofPath(screenOf(p.field))) ||
+      (tried.has('campos') && ofForm(screenOf(p.field))),
   )
-  /** What a screen answers: «Percurso» and «Formulário» answer their own screens too */
-  const answers = (screen: string) => (kind === 'percurso' ? ofPath(screen) : kind === 'campos' ? ofForm(screen) : screen === known)
+  /** What a screen answers: «Percurso» and «Formulário» answer their own screens too, and a step's fields the screens of each */
+  const answers = (screen: string) =>
+    kind === 'percurso' ? ofPath(screen) : kind === 'campos' ? ofForm(screen) : kind === 'pf' ? homeOf(draft, screen) === known : screen === known
   const listScreen = kind === 'percurso' || kind === 'campos'
   /** A field shows its problem after trying to move on, or straight away if what it holds can already be wrong */
   const fieldState = (field: string, help?: string, straightAway = false) => {
     const error = (straightAway ? problems : visible).find((p) => p.field === field)?.message || ''
     return { id: domId(field), wrong: !!error, error, desc: describedBy(help, error && 'erro-' + domId(field)) }
   }
-  const complete = (s: Step) => !problems.some((p) => screenOf(p.field).split(':')[1] === s.id)
+  const fieldOf = (s: Step) => `steps[${steps.indexOf(s)}]`
+  const complete = (s: Step) => !problems.some((p) => p.field.startsWith(fieldOf(s) + '.'))
   const plugin = (name: string): PluginRef | undefined => {
     const found = types.filter((t) => t.name === name).at(-1)
     return found && { name: found.name, version: found.version }
@@ -155,7 +165,6 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     setFailed('')
     focusSoon(opts.focus || 'passo-titulo')
   }
-  const fieldOf = (s: Step) => `steps[${steps.indexOf(s)}]`
 
   async function save() {
     try {
@@ -175,23 +184,24 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     const mine = problems.filter((p) => answers(screenOf(p.field)))
     if (mine.length) {
       setTried((t) => new Set(t).add(listScreen ? kind : known))
-      focusSoon(listScreen ? 'passo-erro' : domId(mine[0].field))
+      focusSoon(listScreen || kind === 'pf' ? 'passo-erro' : domId(mine[0].field))
       return
     }
     if (!(await save())) return
-    if (kind === 'campo') return go('campos', { focus: 'ed-' + stepId })
-    if (volta === 'percurso' && (kind === 'pm' || kind === 'quem')) return go('percurso', { volta: '', focus: 'pc-' + (kind === 'quem' ? request.id : stepId) })
+    if (kind === 'campo' || kind === 'pq') return go(home, { focus: 'ed-' + stepId })
+    if (volta === 'percurso' && (kind === 'pf' || kind === 'quem')) return go('percurso', { volta: '', focus: 'pc-' + (kind === 'quem' ? request.id : stepId) })
     if (fromReview && startSection) return go('rever', { fromReview: false })
     go(order[order.indexOf(known) + 1])
   }
 
   function previous() {
-    if (kind === 'campo') return go('campos', { focus: 'ed-' + stepId })
+    if (kind === 'campo' || kind === 'pq') return go(home, { focus: 'ed-' + stepId })
     if (fromReview && startSection) return go('rever', { fromReview: false })
     if (volta === 'percurso') {
       if (kind === 'pn' || kind === 'quem') return go('percurso', { volta: '', focus: 'pc-' + (kind === 'quem' ? request.id : stepId) })
       if (kind === 'pp') return go('pn:' + stepId)
       if (kind === 'pm') return go('pp:' + stepId)
+      if (kind === 'pf') return go('pm:' + stepId)
     }
     const i = order.indexOf(known)
     if (i > 0) go(order[i - 1])
@@ -237,8 +247,13 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     go('pn:' + newId, { volta: 'percurso' })
   }
 
+  /** A new question: of the request form, or of the review step whose fields are open */
   function addField() {
     const newId = crypto.randomUUID()
+    if (kind === 'pf' && step) {
+      change({ t: 'addField', id: newId, step: step.id })
+      return go('pq:' + newId)
+    }
     change({ t: 'addField', id: newId })
     go('campo:' + newId)
   }
@@ -262,6 +277,15 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
       q: step ? `Porque pode «${stepName(step)}» devolver ou rejeitar o pedido?` : '',
       ajuda: 'Quem trata este passo escolhe um ou mais destes motivos quando devolve ou rejeita. Precisa de pelo menos um.',
     },
+    pf: {
+      q: step ? `O que pede «${stepName(step)}» a quem revê?` : '',
+      ajuda:
+        'São os campos que quem trata este passo preenche, por exemplo «Valor a reembolsar». A maioria dos passos não precisa de nenhum: pode continuar sem acrescentar.',
+    },
+    pq: {
+      q: editing?.label.trim() ? `Como é o campo «${editing.label.trim()}»?` : 'Como é o novo campo?',
+      ajuda: 'O rótulo é o que quem trata o passo preenche. Escolha o tipo de resposta que espera.',
+    },
     percurso: {
       q: 'O percurso está completo?',
       ajuda: 'O pedido passa por estes passos, por esta ordem. Pode alterar um passo, mudar a ordem ou acrescentar outro no fim.',
@@ -279,13 +303,15 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     pn: 'quem trata',
     pp: 'prazo',
     pm: 'motivos',
+    pf: 'campos',
+    pq: 'campos',
     percurso: 'Percurso',
     campos: 'Formulário',
     campo: 'Formulário',
     rever: 'Rever e criar',
   }
   const kicker = [`Passo ${numberOf(kind)} de ${SCREENS}`, step ? `«${stepName(step)}»: ${names[kind]}` : names[kind]]
-  const pct = Math.round(((order.indexOf(kind === 'campo' ? 'campos' : known) + 1) / order.length) * 100)
+  const pct = Math.round(((order.indexOf(home) + 1) / order.length) * 100)
   const total = totalDeadline(draft)
 
   // ——— what stops the person at the top of the screen
@@ -300,7 +326,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         : `Ainda não pode criar o workflow: faltam corrigir ${problems.length} coisas, assinaladas abaixo.`
   else if (kind === 'percurso' && screenProblems.length)
     stepError = incomplete.length ? 'Para continuar, complete ' + (incomplete.length === 1 ? 'este passo:' : 'estes passos:') : screenProblems[0].message
-  else if (kind === 'campos' && screenProblems.length)
+  else if ((kind === 'campos' || kind === 'pf') && screenProblems.length)
     stepError = screenProblems.length === 1 ? screenProblems[0].message : `Para continuar, corrija as ${screenProblems.length} coisas assinaladas na lista.`
   else if (kind !== 'rever' && screenProblems.length)
     stepError =
@@ -308,8 +334,8 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
 
   let nextText = 'Continuar'
   if (kind === 'rever') nextText = 'Criar workflow'
-  else if (kind === 'campo') nextText = 'Guardar o campo'
-  else if (kind === 'pm' && volta === 'percurso') nextText = 'Guardar o passo'
+  else if (kind === 'campo' || kind === 'pq') nextText = 'Guardar o campo'
+  else if (kind === 'pf' && volta === 'percurso') nextText = 'Guardar o passo'
   else if (kind === 'quem' && volta === 'percurso') nextText = 'Guardar e voltar ao percurso'
   else if (fromReview && startSection) nextText = 'Guardar e voltar à revisão'
   else if (order[order.indexOf(known) + 1] === 'rever') nextText = 'Rever o workflow'
@@ -601,6 +627,8 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
                         <dd className="m-0">
                           {s.returnReasons.length} para devolver · {s.rejectReasons.length} para rejeitar
                         </dd>
+                        <dt className="text-ink-2">Campos</dt>
+                        <dd className="m-0">{s.fields.length ? s.fields.map(fieldTitle).join(', ') : 'Nenhum'}</dd>
                       </>
                     )}
                   </dl>
@@ -672,10 +700,21 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         </p>
       </div>
     )
+  } else if (step && kind === 'pf') {
+    body = <FieldList draft={draft} fields={step.fields} reviewer={stepName(step)} change={change} open={(q) => go('pq:' + q)} add={addField} />
   } else if (kind === 'campos') {
     body = <FieldList draft={draft} fields={fields} change={change} open={(q) => go('campo:' + q)} add={addField} />
   } else if (editing) {
-    body = <FieldEditor question={editing} at={`steps[0].fields[${fields.indexOf(editing)}]`} fieldState={fieldState} change={change} />
+    const owner = ownerOf(draft, editing.id)
+    body = (
+      <FieldEditor
+        question={editing}
+        at={`${owner ? fieldOf(owner) : 'steps[0]'}.fields[${owner?.fields.indexOf(editing) ?? -1}]`}
+        reviewer={kind === 'pq'}
+        fieldState={fieldState}
+        change={change}
+      />
+    )
   } else if (kind === 'rever') {
     const section = (key: string, title: string, rows: Array<{ rot: string; v: string }>, owns: (screen: string) => boolean) => {
       const errors = triedAll ? problems.filter((p) => owns(screenOf(p.field))) : []
@@ -720,7 +759,9 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
           'Percurso',
           decisions.map((s, i) => ({
             rot: `${i + 2}. ${stepName(s)}`,
-            v: `${s.handledBy || 'Falta escolher quem trata'} · ${s.deadline ? s.deadline + ' dias úteis' : 'sem prazo'} · ${s.returnReasons.length} para devolver, ${s.rejectReasons.length} para rejeitar`,
+            v:
+              `${s.handledBy || 'Falta escolher quem trata'} · ${s.deadline ? s.deadline + ' dias úteis' : 'sem prazo'} · ${s.returnReasons.length} para devolver, ${s.rejectReasons.length} para rejeitar` +
+              (s.fields.length ? ` · campos: ${s.fields.map(fieldTitle).join(', ')}` : ''),
           })),
           ofPath,
         )}
@@ -751,7 +792,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             e.preventDefault()
             void next()
           }}
-          onKeyDown={(e) => enterMovesOn(e, () => void next(), kind === 'pm' || listScreen)}
+          onKeyDown={(e) => enterMovesOn(e, () => void next(), kind === 'pm' || kind === 'pf' || listScreen)}
           className="flex min-w-0 flex-[999_1_560px] flex-col gap-7"
         >
           <div className="flex max-w-reading flex-col gap-3">
@@ -795,7 +836,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             next={() => void next()}
             nextText={nextText}
             last={kind === 'rever'}
-            enterHint={kind !== 'pm' && !listScreen}
+            enterHint={kind !== 'pm' && kind !== 'pf' && !listScreen}
           />
         </form>
 

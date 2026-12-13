@@ -246,6 +246,22 @@ public class CreateWorkflowSteps {
                 "schemaVersion", 1, "name", name, "steps", List.of(requestStep, reviewStep), "transitions", List.of());
     }
 
+    @Given("the file's {string} and {string} both ask a question with the id {string}")
+    @SuppressWarnings("unchecked")
+    public void theFilesStepsBothAsk(String first, String second, String id) {
+        for (Object step : (List<Object>) file.get("steps")) {
+            Map<String, Object> asking = (Map<String, Object>) step;
+            if (asking.get("name").equals(first) || asking.get("name").equals(second)) {
+                Map<String, Object> question = FormFieldsSteps.field("Valor", "number", true, List.of());
+                question.put("id", id);
+                List<Object> fields =
+                        new java.util.ArrayList<>((List<Object>) asking.getOrDefault("fields", List.of()));
+                fields.add(question);
+                asking.put("fields", fields);
+            }
+        }
+    }
+
     @When("she loads the file")
     public void sheLoadsTheFile() {
         acted = true;

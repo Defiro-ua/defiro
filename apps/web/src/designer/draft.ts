@@ -4,7 +4,10 @@ export type PluginRef = { name: string; version: string }
 /** The answer types of a question (docs/workflow-specification.md) */
 export type FieldType = 'short-text' | 'long-text' | 'number' | 'date' | 'date-time' | 'single-choice' | 'yes-no' | 'files'
 
-/** One question of the request form (UC04): name, unit and manager are never questions, they come from the profile */
+/**
+ * One question of a step's form: of the request form (UC04), where name, unit and manager are never
+ * questions, as they come from the profile; or of a review step, for what its reviewer records (#92)
+ */
 export type Field = {
   id: string
   /** The question, as the requester reads it */
@@ -46,7 +49,7 @@ export type Step = {
   deadline: number | null
   returnReasons: string[]
   rejectReasons: string[]
-  /** The questions of the request form; only the request has them */
+  /** The questions of the step's form: the request form, or what the step's reviewer records (#92) */
   fields: Field[]
 }
 
@@ -71,7 +74,8 @@ export type DraftChange =
   | { t: 'addReason'; step: string; list: ReasonList }
   | { t: 'renameReason'; step: string; list: ReasonList; index: number; v: string }
   | { t: 'removeReason'; step: string; list: ReasonList; index: number }
-  | { t: 'addField'; id: string }
+  /** A new question at the end of a step's form: the request's, unless another step is given */
+  | { t: 'addField'; id: string; step?: string }
   | { t: 'field'; field: string; patch: Partial<Omit<Field, 'id' | 'options'>> }
   | { t: 'options'; field: string; v: string }
   | { t: 'moveField'; field: string; by: -1 | 1 }
@@ -84,8 +88,12 @@ export const isFinalValidation = (s: Step) => s.plugin.name === FINAL_VALIDATION
 export function changeDraft(d: Draft, c: DraftChange): Draft {
   const steps = d.steps
   const update = (id: string, f: (s: Step) => Step) => ({ ...d, steps: steps.map((s) => (s.id === id ? f(s) : s)) })
-  const form = (f: (fields: Field[]) => Field[]) => ({ ...d, steps: steps.map((s) => (isRequest(s) ? { ...s, fields: f(s.fields) } : s)) })
-  const question = (id: string, f: (q: Field) => Field) => form((fields) => fields.map((q) => (q.id === id ? f(q) : q)))
+  /** Changes the form of the step that has this question */
+  const form = (id: string, f: (fields: Field[]) => Field[]) => ({
+    ...d,
+    steps: steps.map((s) => (s.fields.some((q) => q.id === id) ? { ...s, fields: f(s.fields) } : s)),
+  })
+  const question = (id: string, f: (q: Field) => Field) => form(id, (fields) => fields.map((q) => (q.id === id ? f(q) : q)))
   switch (c.t) {
     case 'name':
       return { ...d, name: c.v }
@@ -107,16 +115,18 @@ export function changeDraft(d: Draft, c: DraftChange): Draft {
       return update(c.step, (s) => ({ ...s, [c.list]: s[c.list].map((r, i) => (i === c.index ? c.v : r)) }))
     case 'removeReason':
       return update(c.step, (s) => ({ ...s, [c.list]: s[c.list].filter((_, i) => i !== c.index) }))
-    case 'addField':
-      return form((fields) => [...fields, { id: c.id, label: '', type: 'short-text', required: false, options: [] }])
+    case 'addField': {
+      const owner = c.step ?? steps.find(isRequest)?.id
+      return update(owner ?? '', (s) => ({ ...s, fields: [...s.fields, { id: c.id, label: '', type: 'short-text', required: false, options: [] }] }))
+    }
     case 'field':
       return question(c.field, (q) => ({ ...q, ...c.patch }))
     case 'options':
       return question(c.field, (q) => ({ ...q, options: c.v.split(/\r?\n/) }))
     case 'moveField':
-      return form((fields) => movedField(fields, c.field, c.by))
+      return form(c.field, (fields) => movedField(fields, c.field, c.by))
     case 'removeField':
-      return form((fields) => fields.filter((q) => q.id !== c.field))
+      return form(c.field, (fields) => fields.filter((q) => q.id !== c.field))
   }
 }
 
@@ -162,9 +172,12 @@ function movedField(fields: Field[], id: string, by: -1 | 1): Field[] {
 }
 
 export const canMoveField = (d: Draft, id: string, by: -1 | 1) => {
-  const fields = d.steps.find(isRequest)?.fields ?? []
+  const fields = ownerOf(d, id)?.fields ?? []
   return movedField(fields, id, by) !== fields
 }
+
+/** The step whose form has this question */
+export const ownerOf = (d: Draft, id: string) => d.steps.find((s) => s.fields.some((q) => q.id === id))
 
 /** What is wrong with a question, in a few words for the list of questions; empty when nothing is */
 export function fieldProblem(q: Field): string {
@@ -175,7 +188,7 @@ export function fieldProblem(q: Field): string {
 
 const FORM = 'Formulário do pedido'
 
-/** The request form asks at least one question, and each has a label and, for a single choice, two options */
+/** The request form asks at least one question; a review step can ask none (#92) */
 function problemsOfForm(fields: Field[]): Problem[] {
   if (!fields.length)
     return [
@@ -184,9 +197,14 @@ function problemsOfForm(fields: Field[]): Problem[] {
         message: `${FORM}: ainda não tem perguntas para quem faz o pedido… crie pelo menos uma pergunta, por exemplo «Material pedido»`,
       },
     ]
+  return problemsOfQuestions(fields, 'steps[0]', FORM)
+}
+
+/** Each question of a step has a label and, for a single choice, two options; `form` names the step in the messages */
+function problemsOfQuestions(fields: Field[], step: string, form: string): Problem[] {
   return fields.flatMap((q, j) => {
-    const at = `steps[0].fields[${j}]`
-    const where = `${FORM}, campo ${j + 1}${blank(q.label) ? '' : ` («${q.label}»)`}: `
+    const at = `${step}.fields[${j}]`
+    const where = `${form}, campo ${j + 1}${blank(q.label) ? '' : ` («${q.label}»)`}: `
     const problems: Problem[] = []
     if (blank(q.label)) problems.push({ field: `${at}.label`, message: where + 'falta o rótulo.' })
     if (q.type === 'single-choice' && q.options.filter((o) => !blank(o)).length < 2)
@@ -206,7 +224,8 @@ export function problemsOf(d: Draft): Problem[] {
   if (blank(d.name)) problems.push({ field: 'name', message: 'Dê um nome ao workflow.' })
   d.steps.forEach((s, k) => {
     const field = `steps[${k}]`
-    const where = `Passo ${k + 1}${blank(s.name) ? '' : ` («${s.name}»)`}: `
+    const named = `Passo ${k + 1}${blank(s.name) ? '' : ` («${s.name}»)`}`
+    const where = named + ': '
     if (blank(s.name)) problems.push({ field: `${field}.name`, message: where + 'falta o nome.' })
     if (blank(s.handledBy)) problems.push({ field: `${field}.handledBy`, message: where + 'escolha quem trata.' })
     if (isRequest(s)) return
@@ -220,6 +239,7 @@ export function problemsOf(d: Draft): Problem[] {
       })
     unnamed('returnReasons', 'devolução')
     unnamed('rejectReasons', 'rejeição')
+    problems.push(...problemsOfQuestions(s.fields, field, named))
   })
   const request = d.steps.find(isRequest)
   if (request) problems.push(...problemsOfForm(request.fields))

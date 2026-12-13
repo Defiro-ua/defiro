@@ -12,26 +12,35 @@ export type FieldState = (field: string, help?: string) => { id: string; wrong: 
 /**
  * «Formulário» (UC04): the questions of the request form, in order. Name, unit and manager come
  * first, from the profile, and cannot be changed; each question can be opened, moved and removed,
- * and shows what is wrong with it.
+ * and shows what is wrong with it. The fields of a review step (#92) are listed the same way, for
+ * its reviewer and without the profile.
  */
 export function FieldList({
   draft,
   fields,
+  reviewer,
   change,
   open,
   add,
 }: {
   draft: Draft
   fields: Field[]
+  /** The review step's name, when the fields are its reviewer's */
+  reviewer?: string
   change: (c: DraftChange, focus?: string) => void
   open: (id: string) => void
   add: () => void
 }) {
-  const first = profileFields.length
+  const profile = reviewer ? [] : profileFields
+  const first = profile.length
   return (
     <div className="flex flex-col gap-4">
-      <ol aria-label="Campos do formulário" className="m-0 list-none overflow-hidden rounded-md border border-line bg-panel p-0">
-        {profileFields.map((name, i) => (
+      {reviewer && !fields.length && <p className="m-0 text-[15px] leading-[22px] text-ink-3">Este passo ainda não pede nada a quem revê.</p>}
+      <ol
+        aria-label={reviewer ? `Campos de «${reviewer}»` : 'Campos do formulário'}
+        className={cx('m-0 list-none overflow-hidden rounded-md border border-line bg-panel p-0', !profile.length && !fields.length && 'hidden')}
+      >
+        {profile.map((name, i) => (
           <li key={name} className={cx('flex flex-wrap items-center gap-x-3.5 gap-y-2.5 px-4 py-3.5', i > 0 && 'border-t border-line')}>
             <span aria-hidden="true" className="w-7 shrink-0 text-center text-[14px] font-extrabold text-ink-3">
               {i + 1}
@@ -48,7 +57,7 @@ export function FieldList({
           const title = fieldTitle(q)
           const problem = fieldProblem(q)
           return (
-            <li key={q.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 border-t border-line px-4 py-3.5">
+            <li key={q.id} className={cx('flex flex-wrap items-center gap-x-3.5 gap-y-2.5 px-4 py-3.5', first + j > 0 && 'border-t border-line')}>
               <span aria-hidden="true" className="w-7 shrink-0 text-center text-[14px] font-extrabold text-ink-3">
                 {first + j + 1}
               </span>
@@ -60,7 +69,7 @@ export function FieldList({
                 <span className="flex flex-wrap items-center gap-1.5 text-label-sm text-ink-2">
                   {answerTypeName(q.type)}{' '}
                   <Chip tone="info" icon="pen">
-                    Requerente
+                    {reviewer ? 'Quem revê' : 'Requerente'}
                   </Chip>
                 </span>
                 {problem && (
@@ -100,10 +109,12 @@ export function FieldList({
         <Icon name="plus" size={18} />
         Acrescentar campo
       </button>
-      <p className="m-0 flex items-start gap-2 text-[14px] leading-[21px] text-ink-2">
-        <Icon name="lock" size={16} className="mt-px text-accent-ink" />
-        <span>Nome, unidade orgânica e chefia vêm do perfil de quem pede, guardado na defiro. Entram sozinhos no pedido e não se editam aqui.</span>
-      </p>
+      {!reviewer && (
+        <p className="m-0 flex items-start gap-2 text-[14px] leading-[21px] text-ink-2">
+          <Icon name="lock" size={16} className="mt-px text-accent-ink" />
+          <span>Nome, unidade orgânica e chefia vêm do perfil de quem pede, guardado na defiro. Entram sozinhos no pedido e não se editam aqui.</span>
+        </p>
+      )}
     </div>
   )
 }
@@ -112,12 +123,15 @@ export function FieldList({
 export function FieldEditor({
   question: q,
   at,
+  reviewer = false,
   fieldState,
   change,
 }: {
   question: Field
-  /** The question's field in the draft, steps[0].fields[j] */
+  /** The question's field in the draft, steps[k].fields[j] */
   at: string
+  /** Whether the question is a review step's, for its reviewer (#92) */
+  reviewer?: boolean
   fieldState: FieldState
   change: (c: DraftChange) => void
 }) {
@@ -130,7 +144,7 @@ export function FieldEditor({
           Rótulo <Req />
         </label>
         <span id="ajuda-cp-rot" className="text-[14px] text-ink-3">
-          A pergunta que o requerente vê. Ex.: Material pedido
+          {reviewer ? 'O que quem trata o passo preenche. Ex.: Valor a reembolsar' : 'A pergunta que o requerente vê. Ex.: Material pedido'}
         </span>
         <input
           id={label.id}
@@ -202,7 +216,9 @@ export function FieldEditor({
         />
         <span className="text-[15px] leading-[21px] font-semibold">
           Resposta obrigatória{' '}
-          <span className="mt-0.5 block text-label-sm leading-[18px] font-normal text-ink-3">O requerente não pode avançar sem responder.</span>
+          <span className="mt-0.5 block text-label-sm leading-[18px] font-normal text-ink-3">
+            {reviewer ? 'Quem trata o passo não pode aprovar sem responder.' : 'O requerente não pode avançar sem responder.'}
+          </span>
         </span>
       </label>
     </div>
