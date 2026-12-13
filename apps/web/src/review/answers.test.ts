@@ -14,8 +14,13 @@ describe('an answer as the screen shows it', () => {
 
   it('shows any other answer as it is', () => {
     expect(shown('short-text', 'PT50 0035 0000 1234 5678 9016 3')).toBe('PT50 0035 0000 1234 5678 9016 3')
-    expect(shown('number', 3)).toBe('3')
     expect(shown('short-text', '2026-11-08')).toBe('2026-11-08')
+  })
+
+  it('writes a number as Excel does in Portuguese: a decimal comma, no thousands separator', () => {
+    expect(shown('number', 3)).toBe('3')
+    expect(shown('number', 86.4)).toBe('86,4')
+    expect(shown('number', 1234.5)).toBe('1234,5')
   })
 
   it('says yes or no, and lists several values', () => {
