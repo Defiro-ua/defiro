@@ -149,7 +149,7 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
                         step.plugin(),
                         step.name(),
                         step.handledBy(),
-                        step.deadline(),
+                        is(step, SUBMISSION) ? null : step.deadline(),
                         step.returnReasons(),
                         step.rejectReasons(),
                         published(step.fields())))

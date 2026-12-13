@@ -3,6 +3,7 @@ package io.github.defiro.designer.internal;
 import static io.github.defiro.TestPeople.signedInAs;
 import static io.github.defiro.designer.internal.WorkflowDraftTest.complete;
 import static io.github.defiro.designer.internal.WorkflowDraftTest.withSteps;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -80,6 +81,29 @@ class DraftFilesIT {
 
         mvc.perform(get("/api/designer/drafts/" + id + "/specification").with(signedInAs(sofia)))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aDeadlineOnTheRequestIsRefusedBeforeSavingTheDraft() throws Exception {
+        String file = """
+                {"schemaVersion": 1, "name": "Ajudas de custo",
+                 "steps": [{"id": "p", "plugin": {"name": "submission", "version": "0.1.0"}, "name": "Pedido",
+                            "deadline": 7, "returnReasons": [], "rejectReasons": []},
+                           {"id": "r", "plugin": {"name": "review", "version": "0.1.0"}, "name": "Revisão",
+                            "deadline": 5, "returnReasons": [], "rejectReasons": []}]}""";
+        int before = drafts.all().size();
+
+        mvc.perform(post("/api/designer/drafts/import")
+                        .with(signedInAs(sofia))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(file))
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value(
+                                        "O passo «Pedido» não tem prazo. No ficheiro, defina «deadline» como null nesse passo."));
+        assertThat(drafts.all()).hasSize(before);
     }
 
     @Test

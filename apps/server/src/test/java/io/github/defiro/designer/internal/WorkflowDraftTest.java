@@ -46,6 +46,19 @@ class WorkflowDraftTest {
     }
 
     @Test
+    void publishingAnOldDraftDropsOnlyTheRequestDeadline() {
+        WorkflowDraft original = withSteps(complete("Validação da chefia"));
+        Step request = original.steps().getFirst().withDeadline(7);
+        WorkflowDraft old = new WorkflowDraft(
+                original.name(), List.of(request, original.steps().getLast()));
+
+        var published = old.specification(OUTCOMES::get);
+
+        assertThat(published.steps().getFirst().deadline()).isNull();
+        assertThat(published.steps().getLast().deadline()).isEqualTo(5);
+    }
+
+    @Test
     void aCompleteWorkflowHasNoProblems() {
         WorkflowDraft draft = withSteps(complete("Validação da chefia"), finalValidation());
 

@@ -13,7 +13,7 @@ Feature: Set legal deadlines for each step
 
   Rule: Each step has a mandatory deadline in working days, from 1 to 90
     # The request is made by the requester and has no deadline.
-    # open question: what happens to a request step that comes with a deadline, for example in a file?
+    # DraftFilesIT checks that importing a file with a deadline on the request is refused.
 
     Scenario: A step with no deadline cannot be created
       Given the step "Validação da chefia" has no deadline

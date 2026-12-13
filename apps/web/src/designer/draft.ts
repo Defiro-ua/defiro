@@ -409,5 +409,5 @@ export function problemsOf(d: Draft): Problem[] {
   return problems
 }
 
-/** How long the whole path can take, in working days */
-export const totalDeadline = (d: Draft) => d.steps.reduce((total, s) => total + (s.deadline ?? 0), 0)
+/** Only decisions count, even if an old draft put a deadline on the request. */
+export const totalDeadline = (d: Draft) => d.steps.reduce((total, s) => (isRequest(s) ? total : total + (s.deadline ?? 0)), 0)

@@ -112,6 +112,14 @@ class WorkflowFileController {
         if (steps.isEmpty()) {
             throw new NotAWorkflowFile("O ficheiro não tem passos.");
         }
+        for (JsonNode step : steps) {
+            if (step.hasNonNull("deadline")
+                    && WorkflowDraft.SUBMISSION.equals(
+                            step.path("plugin").path("name").asString(""))) {
+                throw new NotAWorkflowFile(
+                        "O passo «Pedido» não tem prazo. No ficheiro, defina «deadline» como null nesse passo.");
+            }
+        }
         // The transitions are made again from the path when publishing, so a file may leave them out.
         if (!tree.has("transitions") && tree instanceof ObjectNode object) {
             object.putArray("transitions");

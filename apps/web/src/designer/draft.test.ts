@@ -447,6 +447,13 @@ describe('the code of the workflow (#95)', () => {
 })
 
 describe('the total deadline', () => {
+  it('ignores a deadline on the request in an old draft, like «Novo pedido»', () => {
+    const old = draft(reviewStep('a', 'Validação da chefia'))
+    old.steps[0] = { ...old.steps[0], deadline: 7 }
+
+    expect(totalDeadline(old)).toBe(5)
+  })
+
   it('adds the deadlines of every step', () => {
     expect(totalDeadline(draft(reviewStep('a', 'A'), { ...reviewStep('b', 'B'), deadline: 10 }, { ...reviewStep('c', 'C'), deadline: null }))).toBe(15)
   })
