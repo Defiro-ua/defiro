@@ -134,6 +134,11 @@ final class DesignerScreen implements AutoCloseable {
                         AriaRole.RADIO, new Page.GetByRoleOptions().setName(Pattern.compile("^" + name + " [A-Z]"))));
     }
 
+    /** «Vê o NIF e o IBAN por inteiro», on a step's screen (pending alterations §2.3) */
+    Locator seesInFull() {
+        return page.getByLabel(Pattern.compile("^Vê o NIF e o IBAN por inteiro"));
+    }
+
     Locator fieldError(String message) {
         return page.locator(".error-line").filter(new Locator.FilterOptions().setHasText(message));
     }

@@ -445,6 +445,30 @@ describe('the code of the workflow (#95)', () => {
   })
 })
 
+describe('the steps that see the NIF and the IBAN in full (pending alterations §2.3)', () => {
+  it('adds a step that sees them masked, until it is marked', () => {
+    const d = changeDraft(draft(), { t: 'addStep', id: 'n', plugin: review })
+
+    expect(d.steps[1].seesProtectedFields).toBe(false)
+    expect(changeDraft(d, { t: 'seesProtectedFields', step: 'n', v: true }).steps[1].seesProtectedFields).toBe(true)
+  })
+
+  it('never marks the request, as the requester always sees their own, as the server says', () => {
+    const marked = {
+      ...draft(reviewStep('a', 'Validação da chefia')),
+      steps: [{ ...request, seesProtectedFields: true }, reviewStep('a', 'Validação da chefia')],
+    }
+
+    expect(problemsOf(marked)).toEqual([
+      {
+        field: 'steps[0].seesProtectedFields',
+        message: 'Passo 1 («Pedido»): quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido.',
+      },
+    ])
+    expect(problemsOf(draft({ ...reviewStep('a', 'Verificação financeira'), seesProtectedFields: true }))).toEqual([])
+  })
+})
+
 describe('the total deadline', () => {
   it('adds the deadlines of every step', () => {
     expect(totalDeadline(draft(reviewStep('a', 'A'), { ...reviewStep('b', 'B'), deadline: 10 }, { ...reviewStep('c', 'C'), deadline: null }))).toBe(15)
