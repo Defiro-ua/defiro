@@ -163,9 +163,10 @@ export async function approve(task: string, answers?: Record<string, unknown>): 
   const url = `/api/engine/tasks/${task}/approve`
   // Always a body: the Engine takes JSON with the answers, or none on a step with no questions
   const response = await send('POST', url, { answers: answers ?? {} })
+  // Only a 422 with the answers it refused is about them; any other, as for a missing transition, is a failure
   if (response.status === 422) {
     const refused = (await response.json()) as { detail: string; fields?: Record<string, string> }
-    return { done: false, reason: refused.detail, fields: refused.fields ?? {} }
+    if (refused.fields) return { done: false, reason: refused.detail, fields: refused.fields }
   }
   if (response.status === 409) return { done: false, reason: ((await response.json()) as { detail: string }).detail }
   if (!response.ok) throw unexpected('POST', url, response)

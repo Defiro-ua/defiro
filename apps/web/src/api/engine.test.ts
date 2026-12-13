@@ -172,8 +172,9 @@ describe('the Engine API', () => {
       })
       expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ answers: {} })
 
-      answer(422, { detail: 'Não pode.' })
-      await expect(approve('t1')).resolves.toEqual({ done: false, reason: 'Não pode.', fields: {} })
+      // A 422 with no answers refused, as when the workflow has no transition, is a failure
+      answer(422, { detail: 'The step has no transition for approved.' })
+      await expect(approve('t1')).rejects.toThrow('answered 422')
     })
 
     it('keeps her draft', async () => {
