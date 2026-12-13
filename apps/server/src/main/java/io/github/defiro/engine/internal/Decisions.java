@@ -90,6 +90,13 @@ class Decisions {
             UUID me = person.id();
             if (tasks.take(task.id(), me)) {
                 auditLog.append(me, AuditLog.REVIEWER, procedure.id(), TAKEN, task.id(), at(step, person));
+                // With no draft of hers, the step's questions start from its last approval: the
+                // answers are read from it, the files are copied into her draft (#102)
+                if (!step.fields().isEmpty()
+                        && stepAnswers.draftOf(procedure.id(), step, me).isEmpty()
+                        && stepFiles.draftOf(procedure.id(), step.id(), me).isEmpty()) {
+                    stepFiles.fromLastApproval(procedure.id(), step.id(), me);
+                }
             } else if (!me.equals(tasks.find(task.id()).map(Task::takenBy).orElse(null))) {
                 throw takenByOther(task.id());
             }

@@ -149,6 +149,53 @@ class StepFiles {
                 .update();
     }
 
+    /**
+     * The step is reached again and she has no draft for it: she starts from the files of its last
+     * approval, as from its answers (Pedro, 2026-12-13). They are copied into her draft, so she may
+     * remove them without changing what that approval attached.
+     */
+    void fromLastApproval(UUID procedure, String step, UUID person) {
+        record Copied(UUID from, String field, String filename, String sha256, OffsetDateTime at) {}
+        List<Copied> files = jdbc.sql("""
+                        select f.id, f.field, f.filename, f.sha256, f.attached_at
+                        from engine.step_file f
+                        where f.task = (select t.id from engine.task t
+                                        where t.procedure = :procedure and t.step = :step and t.outcome = 'approved'
+                                        order by t.completed_at desc limit 1)""")
+                .param("procedure", procedure)
+                .param("step", step)
+                .query((row, n) -> new Copied(
+                        row.getObject("id", UUID.class),
+                        row.getString("field"),
+                        row.getString("filename"),
+                        row.getString("sha256"),
+                        row.getObject("attached_at", OffsetDateTime.class)))
+                .list();
+        for (Copied file : files) {
+            UUID id = UUID.randomUUID();
+            String key = Files.storageKey(id);
+            jdbc.sql("""
+                            insert into engine.step_file
+                                (id, procedure, step, author, field, filename, storage_key, sha256, attached_at)
+                            values (:id, :procedure, :step, :person, :field, :filename, :key, :sha256, :at)""")
+                    .param("id", id)
+                    .param("procedure", procedure)
+                    .param("step", step)
+                    .param("person", person)
+                    .param("field", file.field())
+                    .param("filename", file.filename())
+                    .param("key", key)
+                    .param("sha256", file.sha256())
+                    .param("at", file.at())
+                    .update();
+            store.put(
+                    key,
+                    store.get(Files.storageKey(file.from()))
+                            .orElseThrow(() -> new IllegalStateException(
+                                    "The File store has no bytes for the file " + file.from())));
+        }
+    }
+
     /** The approval is undone: its files are its reviewer's draft again. */
     void backToDraft(UUID task) {
         jdbc.sql("update engine.step_file set task = null where task = :task")
