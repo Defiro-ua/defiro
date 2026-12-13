@@ -84,6 +84,13 @@ public class StepQuestionsSteps {
         approvesItAnswering(person, step, label, answer);
     }
 
+    @Given("{person} attached {string} in «{}» and approved it at {string}, answering {string} with {string}")
+    public void attachedAndApproved(
+            String person, String filename, String filesLabel, String step, String label, String answer) {
+        attachesAndApproves(person, filename, filesLabel, step, label, answer);
+        assertThat(review.lastResponse().statusCode()).as(person + " approves").isEqualTo(200);
+    }
+
     @Then("^(?:s?he) is told «(.+)» next to \"([^\"]+)\"$")
     public void isToldNextTo(String text, String label) {
         Response refused = review.lastResponse();

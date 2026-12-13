@@ -119,8 +119,8 @@ Feature: Approve a document
   #     second person of Divisão Financeira is in the mockup). Returning or rejecting keeps it.
   #   - Undoing the approval turns its answers back into her draft.
   #   - When the request reaches the step again after a correction, the questions come with the
-  #     answers of the last approval; the reviewer sees what the requester changed («Alterado») and
-  #     decides whether to recalculate. A changed answer is not marked: the old one is in the history.
+  #     answers and files of the last approval; the reviewer sees what the requester changed
+  #     («Alterado») and decides whether to recalculate. A changed answer is not marked: the old one is in the history.
   #   - A «Ficheiros» question works on a review step too: the reviewer attaches files to it.
   #   - «Validação final» works the same when it has questions.
   Rule: The review screen shows the step's questions before «Aprovar», with the same fields as the request form
@@ -161,6 +161,19 @@ Feature: Approve a document
       # out «Valor a reembolsar», was chosen with Pedro in the verification session (2026-12-13).
       Given "Verificação financeira" of "Ajudas de custo" also asks its reviewer "Mapa de cálculo", files that are mandatory
       When Carla Dias attaches "mapa_calculo.pdf" in «Mapa de cálculo» and approves it at "Verificação financeira", answering "Valor a reembolsar" with "86,40"
+      Then the request is at "Validação final", in the inbox of Joana Pires
+      And Joana Pires sees the file "mapa_calculo.pdf" of «Verificação financeira»
+
+    Scenario: The step reached again starts from the last approval's files too
+      # «Mapa de cálculo» as in the scenario above (not in the documentation). That the files come
+      # back with the answers was decided with Pedro (2026-12-13).
+      Given "Verificação financeira" of "Ajudas de custo" also asks its reviewer "Mapa de cálculo", files that are mandatory
+      And Carla Dias attached "mapa_calculo.pdf" in «Mapa de cálculo» and approved it at "Verificação financeira", answering "Valor a reembolsar" with "86,40"
+      And Joana Pires took it at "Validação final"
+      And Joana Pires returned the request "AC-2026-0147" for "Datas do certificado não coincidem" with the message "As datas do certificado não coincidem com as da deslocação."
+      And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10", attached "certificado_presenca.pdf" in «Certificado de presença» and sent the request "AC-2026-0147" again
+      And Rui Matos approved the request "AC-2026-0147"
+      When Carla Dias approves it at "Verificação financeira", answering "Valor a reembolsar" with "86,40"
       Then the request is at "Validação final", in the inbox of Joana Pires
       And Joana Pires sees the file "mapa_calculo.pdf" of «Verificação financeira»
 
