@@ -976,7 +976,9 @@ describe("a review step's questions (#102)", () => {
     await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
     await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
     expect(await screen.findByText('«Valor a reembolsar» tem de ser um número.')).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: /^Valor a reembolsar/ })).toHaveAttribute('aria-invalid', 'true')
+    const answer = screen.getByRole('textbox', { name: /^Valor a reembolsar/ })
+    expect(answer).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => expect(answer).toHaveFocus())
   })
 
   it('keeps what she types as her draft', async () => {
@@ -1038,6 +1040,7 @@ describe("a review step's questions (#102)", () => {
           { id: 'partida', label: 'Partida', type: 'date-time', ...optional },
           { id: 'certIni', label: 'Início do certificado', type: 'date', ...optional },
           { id: 'nif', label: 'NIF', type: 'nif', ...optional },
+          { id: 'iban', label: 'IBAN', type: 'iban', ...optional },
         ],
         answers: {},
         files: [],
@@ -1054,6 +1057,9 @@ describe("a review step's questions (#102)", () => {
     await userEvent.type(partida.getByRole('textbox', { name: /^Hora/ }), '0730')
     await userEvent.type(within(screen.getByRole('group', { name: 'Início do certificado' })).getByRole('textbox', { name: /^Data/ }), '08112026')
     await userEvent.type(screen.getByRole('textbox', { name: /^NIF/ }), '234567414')
+    const iban = screen.getByRole('textbox', { name: /^IBAN/ })
+    await userEvent.type(iban, 'pt50003500001234567890163')
+    expect(iban).toHaveValue('PT50 0035 0000 1234 5678 9016 3')
     await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
     expect(api.approve).toHaveBeenCalledWith('t1', {
       desc: 'Formação em Lisboa',
@@ -1061,6 +1067,7 @@ describe("a review step's questions (#102)", () => {
       partida: '2026-11-08T07:30',
       certIni: '2026-11-08',
       nif: '234567414',
+      iban: 'PT50003500001234567890163',
     })
     expect(await screen.findByText('Pedido aprovado')).toBeInTheDocument()
   })
