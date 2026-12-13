@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useRef, type ChangeEvent, type ReactNode } from 'react'
 import { cx } from '../lib/cx'
+import { inputClass } from '../lib/formStyles'
 import { Icon } from './Icon'
 
 /** The asterisk of a required field (the label says «obrigatório» to screen readers where needed) */
@@ -109,6 +110,68 @@ export function WizardFooter({
         <Icon name={last ? 'check' : 'arrowRight'} size={18} />
       </button>
     </div>
+  )
+}
+
+type DateInputProps = {
+  id: string
+  /** What the calendar button says: «Escolher a data de partida no calendário» */
+  calendarLabel: string
+  text: string
+  /** The day typed, as aaaa-mm-dd, or '' while it is not one */
+  iso: string
+  /** The first day the calendar offers */
+  min?: string
+  wrong?: boolean
+  describedBy?: string
+  onChange: (e: ChangeEvent<HTMLInputElement>) => void
+  onPick: (iso: string) => void
+}
+
+/** A date typed as dd/mm/aaaa, with a calendar button next to it, as the prototype has it */
+export function DateInput({ id, calendarLabel, text, iso, min, wrong, describedBy, onChange, onPick }: DateInputProps) {
+  const picker = useRef<HTMLInputElement>(null)
+  return (
+    <span className="flex gap-2">
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={text}
+        onChange={onChange}
+        aria-invalid={wrong || undefined}
+        aria-describedby={describedBy}
+        className={inputClass(!!wrong)}
+      />
+      <span
+        className="calendar relative box-border grid size-12 shrink-0 place-items-center rounded-md border border-field bg-panel text-accent-ink"
+        title={calendarLabel}
+      >
+        <Icon name="calendar" size={20} />
+        <button
+          type="button"
+          aria-label={calendarLabel}
+          onClick={() => {
+            try {
+              picker.current?.showPicker()
+            } catch {
+              // a browser that cannot open it: the date is typed
+              document.getElementById(id)?.focus()
+            }
+          }}
+        />
+        <input
+          ref={picker}
+          type="date"
+          tabIndex={-1}
+          aria-hidden="true"
+          min={min || undefined}
+          value={iso}
+          onChange={(e) => e.target.value && onPick(e.target.value)}
+        />
+      </span>
+    </span>
   )
 }
 

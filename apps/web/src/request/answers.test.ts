@@ -4,6 +4,7 @@ import {
   answersOf,
   dateFromText,
   fileProblem,
+  isNeeded,
   sizeOf,
   maskDate,
   maskIban,
@@ -24,7 +25,7 @@ const motivo = q('motivo', 'Motivo', 'single-choice', true, ['Formação', 'Reun
 const destino = q('destino', 'Destino', 'short-text')
 const desc = q('desc', 'Descrição', 'long-text', false)
 const partida = q('partida', 'Partida', 'date-time')
-const regresso = q('regresso', 'Regresso', 'date-time')
+const regresso = { ...q('regresso', 'Regresso', 'date-time'), after: 'partida' }
 const certIni = q('certIni', 'Início do certificado', 'date')
 const km = q('km', 'Quilómetros', 'number', false)
 const viatura = q('viatura', 'Viatura própria', 'yes-no', false)
@@ -104,10 +105,26 @@ describe('what is typed in the form', () => {
     expect(problemOf(partida, { [timeKey('partida')]: '07:30' })).toBe('Indique a data de partida.')
   })
 
-  it('points out a return before the departure', () => {
-    const typed = { ...complete(), regresso: '08/11/2026', [timeKey('regresso')]: '07:30' }
+  it('points out a period that ends before it starts, and takes one that ends as it starts', () => {
+    const typed = { ...complete(), regresso: '08/11/2026', [timeKey('regresso')]: '07:29' }
 
-    expect(problems(form, typed)).toEqual({ regresso: 'O regresso tem de ser depois da partida.' })
+    expect(problems(form, typed)).toEqual({ regresso: '«Regresso» não pode ser antes de «Partida».' })
+    expect(problems(form, { ...typed, [timeKey('regresso')]: '07:30' })).toEqual({})
+  })
+
+  it('takes two dates that are not a period in any order, whatever their ids', () => {
+    const typed = { partida: '10/11/2026', [timeKey('partida')]: '19:40', regresso: '08/11/2026', [timeKey('regresso')]: '07:30' }
+
+    expect(problems([partida, q('regresso', 'Regresso', 'date-time')], typed)).toEqual({})
+  })
+
+  it('needs the start of a period when it needs its end (UC13, criterion 5)', () => {
+    const start = q('a', 'Início', 'date', false)
+    const end = { ...q('b', 'Fim', 'date'), after: 'a' }
+
+    expect(isNeeded(start, [start, end])).toBe(true)
+    expect(problems([start, end], { b: '08/11/2026' })).toEqual({ a: 'Indique a data de início.' })
+    expect(isNeeded(start, [start, { ...end, required: false }])).toBe(false)
   })
 
   it('points out a number or a choice that is not one', () => {
@@ -163,10 +180,10 @@ describe('what is typed in the form', () => {
   })
 
   it('points out a certificate that ends before it starts, and takes one of a day', () => {
-    const certFim = q('certFim', 'Fim do certificado', 'date')
+    const certFim = { ...q('certFim', 'Fim do certificado', 'date'), after: 'certIni' }
 
     expect(problems([certIni, certFim], { certIni: '09/11/2026', certFim: '08/11/2026' })).toEqual({
-      certFim: 'O fim do certificado tem de ser igual ou depois do início.',
+      certFim: '«Fim do certificado» não pode ser antes de «Início do certificado».',
     })
     expect(problems([certIni, certFim], { certIni: '09/11/2026', certFim: '09/11/2026' })).toEqual({})
   })

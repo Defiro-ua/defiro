@@ -157,7 +157,8 @@ class Tasks {
      * submission and the resubmission too (UC13, UC20).
      */
     UUID open(UUID procedure, UUID requester, String requesterUnit, StepSpecification step) {
-        AssigneeRule rule = candidates.ruleOf(step);
+        AssigneeRule rule =
+                candidates.ruleOf(step).orElseThrow(() -> new NobodyToHandleException(step.name(), step.handledBy()));
         List<UUID> people = candidates.of(rule, requesterUnit, requester);
         if (people.isEmpty()) {
             throw new NobodyToHandleException(step.name(), step.handledBy());

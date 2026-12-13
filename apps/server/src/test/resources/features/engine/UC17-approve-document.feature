@@ -10,7 +10,6 @@
 #   - UC13 (Dinis): the request is created by a test step, not by the request form.
 #   - UC01 (Daniel): who is in each group and unit comes from the test's directory of accounts.
 #   - UC15 (Dinis): files are kept by a temporary store in the database, behind the Files interface.
-#   - UC20 (Dinis): «Ana corrects and resubmits» is a test step over a resubmit stand-in.
 #   - UC27 (Daniel): the inbox is a minimal list: reference, requester, step and «Rever».
 @UC17
 Feature: Approve a document
@@ -93,7 +92,9 @@ Feature: Approve a document
     # a new file is marked «Novo na versão 2». The correction is the one of the mockup.
 
     Background:
-      Given Ana Ferreira corrected "Regresso" to "09/11/2026 19:10" and attached "certificado_presenca.pdf", resubmitting the request "AC-2026-0147" as version 2
+      Given Rui Matos took the request "AC-2026-0147" from his inbox
+      And Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente" with the message "Corrija a data de regresso e junte o certificado, por favor."
+      And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10", attached "certificado_presenca.pdf" in «Certificado de presença» and sent the request "AC-2026-0147" again
 
     Scenario: A changed field shows its previous answer
       When Rui Matos opens the request "AC-2026-0147"
@@ -290,13 +291,12 @@ Feature: Approve a document
         | Rui Matos, Chefe de Divisão, aprovou o passo «Validação da chefia» |
 
   # The browser journey of UC17 in the QA Strategy, with the return and correction of the mockup.
-  # «Ana corrects and resubmits» stays a test step until UC20 (Dinis).
   @browser
   Rule: Journey: Rui returns with a note, Ana corrects, Rui approves
 
     Scenario: A returned request comes back corrected and is approved
       Given Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente", with the note "Falta o certificado de presença com o carimbo da entidade formadora." on "Início do certificado"
-      And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10" and attached "certificado_presenca.pdf", resubmitting it as version 2
+      And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10", attached "certificado_presenca.pdf" in «Certificado de presença» and sent the request "AC-2026-0147" again
       When Rui Matos approves the request "AC-2026-0147" from his inbox, after seeing what changed
       Then he is back on his inbox with the notice «Pedido aprovado»
       And the request is at "Verificação financeira"

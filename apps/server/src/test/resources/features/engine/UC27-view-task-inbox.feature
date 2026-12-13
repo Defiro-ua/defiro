@@ -41,8 +41,8 @@
 #   - A resubmitted request reaches its first review step again, so its due date counts again from the
 #     day of the resubmission. Undoing a return gives the task back with the due date it had.
 #
-# Stand-ins, as in UC17: UC13 (the request is submitted by a test step, ProcedureSeed), UC20 («Ana
-#   resubmitted it» is ProcedureSeed's resubmission), UC01 (the directory of accounts).
+# Stand-ins, as in UC17: UC13 (the request is submitted by a test step, ProcedureSeed), UC01 (the
+#   directory of accounts).
 # PLACEHOLDER, to revisit: Paulo Reis is not in the mockup: a second requester of Rui's unit, so the
 #   inbox shows two different requesters. «Horas extraordinárias» is a placeholder workflow, so two
 #   tasks have different deadlines.
