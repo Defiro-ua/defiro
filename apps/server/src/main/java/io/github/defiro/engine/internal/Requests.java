@@ -206,7 +206,7 @@ class Requests {
 
     // In the order they were given, each step once, as its last approval answered it
     private List<StepAnswered> stepAnswers(Procedure procedure, WorkflowSpecification specification) {
-        return stepAnswers.approved(procedure.id()).stream()
+        return stepAnswers.approved(procedure.id(), specification).stream()
                 .map(given -> {
                     StepSpecification step = Workflows.step(specification, given.step());
                     return new StepAnswered(
@@ -226,11 +226,11 @@ class Requests {
         }
         List<StepFiles.StepFile> attached = stepFiles.draftOf(procedure.id(), step.id(), me);
         return stepAnswers
-                .draftOf(procedure.id(), step.id(), me)
+                .draftOf(procedure.id(), step, me)
                 .map(draft -> new StepForm(step.fields(), draft, attached, true))
                 .orElseGet(() -> new StepForm(
                         step.fields(),
-                        stepAnswers.approved(procedure.id()).stream()
+                        stepAnswers.approved(procedure.id(), specification).stream()
                                 .filter(given -> given.step().equals(step.id()))
                                 .findFirst()
                                 .map(StepAnswers.Given::answers)

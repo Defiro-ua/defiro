@@ -1,6 +1,8 @@
 package io.github.defiro.engine.internal;
 
 import io.github.defiro.spec.FieldSpecification;
+import io.github.defiro.spec.StepSpecification;
+import io.github.defiro.spec.WorkflowSpecification;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -17,7 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The answers a reviewer gives to her step's own questions (UC17, #102), in engine.step_answers:
- * her draft while she works, for this request and this step, then the answers of her approval.
+ * her draft while she works, for this request and this step, then the answers of her approval. A NIF
+ * or an IBAN is stored encrypted, as the request's are (ProtectedFields, #91).
  *
  * <p>Only who took the open task writes her draft, in one statement that checks that, as Notes does.
  */
@@ -29,10 +32,12 @@ class StepAnswers {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
+    private final ProtectedFields protectedFields;
 
-    StepAnswers(JdbcClient jdbc, JsonMapper json) {
+    StepAnswers(JdbcClient jdbc, JsonMapper json, ProtectedFields protectedFields) {
         this.jdbc = jdbc;
         this.json = json;
+        this.protectedFields = protectedFields;
     }
 
     /** Answers to a step's questions, by the question's id, and who gave them, as she was then. */
@@ -66,7 +71,7 @@ class StepAnswers {
      * Keeps what the reviewer typed as her draft, if she has the open task: gives false if she does
      * not, because someone else has it, nobody took it, or it was decided.
      */
-    boolean keep(UUID task, Person person, Map<String, Object> answers) {
+    boolean keep(UUID task, UUID procedure, StepSpecification step, Person person, Map<String, Object> answers) {
         return jdbc.sql("""
                                 insert into engine.step_answers
                                     (procedure, step, author, author_name, author_job_title, answers)
@@ -80,17 +85,17 @@ class StepAnswers {
                         .param("person", person.id())
                         .param("name", person.name())
                         .param("jobTitle", person.jobTitle())
-                        .param("answers", json.writeValueAsString(answers))
+                        .param("answers", stored(procedure, step, answers))
                         .update()
                 == 1;
     }
 
     /** The approval's answers, checked: the reviewer's draft of that step is no longer needed. */
-    void approve(UUID procedure, String step, UUID task, Person person, Map<String, Object> answers) {
+    void approve(UUID procedure, StepSpecification step, UUID task, Person person, Map<String, Object> answers) {
         jdbc.sql(
                         "delete from engine.step_answers where procedure = :procedure and step = :step and author = :person and task is null")
                 .param("procedure", procedure)
-                .param("step", step)
+                .param("step", step.id())
                 .param("person", person.id())
                 .update();
         jdbc.sql("""
@@ -98,11 +103,11 @@ class StepAnswers {
                             (procedure, step, author, author_name, author_job_title, answers, task)
                         values (:procedure, :step, :person, :name, :jobTitle, cast(:answers as jsonb), :task)""")
                 .param("procedure", procedure)
-                .param("step", step)
+                .param("step", step.id())
                 .param("person", person.id())
                 .param("name", person.name())
                 .param("jobTitle", person.jobTitle())
-                .param("answers", json.writeValueAsString(answers))
+                .param("answers", stored(procedure, step, answers))
                 .param("task", task)
                 .update();
     }
@@ -120,14 +125,14 @@ class StepAnswers {
     }
 
     /** The person's draft for this step of the request. */
-    Optional<Map<String, Object>> draftOf(UUID procedure, String step, UUID person) {
+    Optional<Map<String, Object>> draftOf(UUID procedure, StepSpecification step, UUID person) {
         return jdbc.sql("""
                         select answers from engine.step_answers
                         where procedure = :procedure and step = :step and author = :person and task is null""")
                 .param("procedure", procedure)
-                .param("step", step)
+                .param("step", step.id())
                 .param("person", person)
-                .query((row, n) -> answers(row.getString("answers")))
+                .query((row, n) -> protectedFields.opened(procedure, step.fields(), answers(row.getString("answers"))))
                 .optional();
     }
 
@@ -135,15 +140,29 @@ class StepAnswers {
      * The answers of the last approval of each step of the request, in the order they were given. An
      * approval undone has none: its answers went back to their author's draft.
      */
-    List<Given> approved(UUID procedure) {
+    List<Given> approved(UUID procedure, WorkflowSpecification specification) {
         return jdbc.sql("""
                         select distinct on (a.step) a.task, a.step, a.answers, a.author_name, a.author_job_title, t.completed_at
                         from engine.step_answers a
                         join engine.task t on t.id = a.task
                         where a.procedure = :procedure and t.outcome = 'approved'
                         order by a.step, t.completed_at desc""").param("procedure", procedure).query(this::given).list().stream()
+                .map(given -> new Given(
+                        given.task(),
+                        given.step(),
+                        protectedFields.opened(
+                                procedure,
+                                Workflows.step(specification, given.step()).fields(),
+                                given.answers()),
+                        given.author(),
+                        given.at()))
                 .sorted(Comparator.comparing(Given::at))
                 .toList();
+    }
+
+    // As engine.step_answers keeps them: a NIF or an IBAN encrypted
+    private String stored(UUID procedure, StepSpecification step, Map<String, Object> answers) {
+        return json.writeValueAsString(protectedFields.sealed(procedure, step.fields(), answers));
     }
 
     private Given given(ResultSet row, int n) throws SQLException {

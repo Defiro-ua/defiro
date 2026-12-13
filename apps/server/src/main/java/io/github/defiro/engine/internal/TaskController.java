@@ -30,13 +30,11 @@ class TaskController {
 
     private final Decisions decisions;
     private final OrganizationPeople people;
-    private final StepAnswers stepAnswers;
     private final StepFiles stepFiles;
 
-    TaskController(Decisions decisions, OrganizationPeople people, StepAnswers stepAnswers, StepFiles stepFiles) {
+    TaskController(Decisions decisions, OrganizationPeople people, StepFiles stepFiles) {
         this.decisions = decisions;
         this.people = people;
-        this.stepAnswers = stepAnswers;
         this.stepFiles = stepFiles;
     }
 
@@ -73,7 +71,7 @@ class TaskController {
     @PutMapping("/answers")
     ResponseEntity<Void> keep(@PathVariable UUID id, @RequestBody Approval draft, Principal principal) {
         Map<String, Object> answers = draft.answers() == null ? Map.of() : draft.answers();
-        return stepAnswers.keep(id, people.signedIn(principal), answers)
+        return decisions.keepAnswers(id, answers, people.signedIn(principal))
                 ? ResponseEntity.noContent().build()
                 : ResponseEntity.notFound().build();
     }

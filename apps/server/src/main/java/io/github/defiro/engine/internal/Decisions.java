@@ -116,6 +116,21 @@ class Decisions {
         });
     }
 
+    /**
+     * Keeps what the reviewer typed in her step's questions as her draft (#102), if she has the open
+     * task: false if there is no such task, or she does not have it.
+     */
+    @Transactional
+    boolean keepAnswers(UUID id, Map<String, Object> answers, Person person) {
+        return tasks.find(id)
+                .map(task -> {
+                    Procedure procedure = procedures.find(task.procedure()).orElseThrow();
+                    StepSpecification step = Workflows.step(workflows.of(procedure), task.step());
+                    return stepAnswers.keep(task.id(), procedure.id(), step, person, answers);
+                })
+                .orElse(false);
+    }
+
     /** Who has the task now, as «Rui Matos, Chefe de Divisão», if anyone. */
     Optional<String> reviewer(UUID task) {
         return auditLog.last(TAKEN, task).map(AuditLog.Entry::who);
@@ -174,7 +189,7 @@ class Decisions {
             if (outcome == Outcome.APPROVED && !step.fields().isEmpty()) {
                 Map<String, Object> kept = Answers.checked(
                         step.fields(), answers, stepFiles.draftByField(procedure.id(), step.id(), person.id()));
-                stepAnswers.approve(procedure.id(), step.id(), task.id(), person, kept);
+                stepAnswers.approve(procedure.id(), step, task.id(), person, kept);
                 stepFiles.approve(procedure.id(), step.id(), task.id(), person.id());
                 details.put(ANSWERS, StepAnswers.shown(step.fields(), kept));
             }
