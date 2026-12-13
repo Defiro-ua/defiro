@@ -43,10 +43,10 @@ describe('the API of correcting a request', () => {
   })
 
   it('gives what to correct, field by field, or why it was not sent', async () => {
-    answer(422, { detail: 'O pedido tem respostas por corrigir.', fields: { regresso: 'O regresso tem de ser depois da partida.' } })
+    answer(422, { detail: 'O pedido tem respostas por corrigir.', fields: { regresso: '«Regresso» não pode ser antes de «Partida».' } })
     await expect(resubmit('AC-2026-0147', 1, {})).resolves.toEqual({
       done: false,
-      fields: { regresso: 'O regresso tem de ser depois da partida.' },
+      fields: { regresso: '«Regresso» não pode ser antes de «Partida».' },
       reason: 'O pedido tem respostas por corrigir.',
     })
 
