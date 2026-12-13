@@ -55,7 +55,7 @@
 
 **What it changed for UC17–UC19** (done in #74):
 - `Tasks.open` chooses the candidates (`Candidates.of`, never the requester) and stores them in `task_candidate`. The rule they were chosen by stays in `task.assignee_rule`, only to show it.
-- The inbox is the open tasks where the person is a candidate.
+- The inbox lists the person’s own returned requests first, then the open tasks where they are a candidate.
 - Who may open a request is a row in `engine.participant`. For anyone else the API answers 404, as for an unknown reference, so nobody learns that a request exists.
 
 ### 4. People are defiro's internal ids
@@ -151,7 +151,7 @@
 |---|---|
 | `id`, `procedure`, `step` | |
 | `assignee_rule` | The rule the candidates were chosen by, only to show it (decisions 3 and 9) |
-| `due_on` | A date, from the step's deadline in working days. Nothing sets it yet. |
+| `due_on` | UC27 sets this when the task opens, counting the step's working days from the next day in Lisbon. It stays empty for steps without a deadline. Undoing a decision preserves the original date. |
 | `created_at` | |
 | `taken_by` | The candidate reviewing it now, or empty (UC17) |
 | `completed_at`, `outcome`, `completed_by` | **All empty while the task is open, all set once someone acts.** The database refuses anything in between. `outcome` is a decision (`approved`, `returned`, `rejected`, …) or `withdrawn`. |
@@ -235,12 +235,12 @@ DELETE /api/engine/procedures/{reference}/files/{id}
 `Corrections`, for the requester of a `returned` request only:
 
 ```
-GET  /api/engine/returned                                the person's returned requests, for their inbox
+GET  /api/engine/returned                                the person's returned requests
 GET  /api/engine/procedures/{reference}/correction       the request to correct
 POST /api/engine/procedures/{reference}/resubmission     {"expectedVersion": 1, "answers": {fieldId: value, …}}
 ```
 
-- `returned` gives `[{reference, workflow, by, reasons, at}]`, the request started first at the top: who returned each, why, and when. The temporary inbox lists them first, with «Corrigir». UC27 (Daniel) builds the real inbox.
+- `returned` gives `[{reference, workflow, by, reasons, at}]`, ordered by the date of each request’s latest return, oldest first. The web app uses `GET /api/engine/inbox` (UC27) for both kinds of work. Corrections come before all reviews, including overdue ones. Each correction shows the step that returned the request, who returned it (`returnedBy`), the reasons and «Corrigir». Reviews follow in due date order, with undated reviews last.
 - `correction` gives the form's `fields`, the `answers` and `version` of the last version, its `files` (`{id, field, filename}`, kept from the versions sent, and not removable), the files `attached` since it came back, the `returned` decision (`{by, reasons, message}`) and the `notes` sent with it (`{field, label, text, author}`; a note on a file has the field `file:<id>`). 404 if the request is not returned, or not this person's.
 - `resubmission` says in `expectedVersion` which `version` of the correction was corrected. If the request was corrected and returned again since, in another tab, it answers 409 and asks to reload the page, so old answers never replace newer ones (Daniel, on #85). It checks the answers as a submission does (422, field by field). A files field keeps the files of the last version and adds those attached since. Then, in one transaction: any task still open on the request is withdrawn, the first review step gets a new task, the next version is added, the procedure is `in-progress` at that step, and a `resubmitted` entry keeps the version, who sent it as they were then, and where it went. 200 with `{reference, version, step, handledBy}`.
 - 409 when the request is not returned any more (`NotReturnedException`: «O pedido … não está à espera de correção.»), while the reviewer who returned it is undoing that (`WaitException`), or when nobody can handle the first review step. 404 for anyone else's request.
@@ -342,6 +342,7 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 2. **Requests started and never submitted, and their files** (Pedro, on #83 and #84). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, and the files attached to it stay with it, so those rows and their bytes pile up. Who removes them, and after how long? And should a request have a limit on how many files it takes? Files attached while correcting a returned request (UC20) are left behind the same way if the reviewer undoes the return and then approves or rejects the request: only a resubmission moves them to the request, so the reviewer never sees them and the requester can no longer remove them (Daniel, on #85).
 
 **Proposed for UC13 (2026-12-02) and UC15, for the team to confirm:**
+- **NIF and IBAN are stored encrypted** (legal requirements §3.2 and §7.2). `ProtectedFields` encrypts each value on its own, with AES-256-GCM and the request and the question bound into it, when `Procedures.addVersion` stores a version, and decrypts it when the Engine reads one. Until UC04 gives each field a data category, the answer types `nif` and `iban` are what make a field protected. The key is `defiro.engine.protected-fields-key`, from the environment outside development (README). An answer stored before this is read as it is: `request_data` never changes, so it can't be encrypted afterwards.
 - **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
 - **Who may start a workflow** is checked when the request is started, not again when it is submitted. A request someone started stays theirs to submit, even if they leave the workflow's group meanwhile (Pedro, on #83).
 - **NIF and IBAN** are answer types of their own, checked for their check digits as well as their format, as the pending alterations ask (§4, task 06). UC13's feature uses 234 567 414 and PT50 0035 0000 1234 5678 9016 3, which pass it, and since #87 the examples of UC17 to UC19 use them too.
@@ -354,7 +355,7 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 
 ## Still to do
 
-- **UC13 · NIF and IBAN kept encrypted and shown masked** (legal requirements §3.2, §7.2).
+- **UC13 · NIF and IBAN shown masked** (legal requirements §3.2 and §4.1): «PT50 •••• 9015 4» to every step but those the workflow marks, and in full to the requester. It needs the specification to say which steps see protected fields in full, which UC05 adds to the Designer (pending alterations, §2.3), so the Engine can mask what it sends to the others.
 - **UC20 · the review stories' resubmissions** (Pedro). Their steps still resubmit through `ProcedureSeed.resubmit`, not through `Corrections`. Since #87 their examples use UC13's NIF and IBAN, which pass a real resubmission's checks, so once #85 reaches `develop` they can move onto `Corrections`. The seed's `resubmit` only goes if `DecisionsIT`, `NotesIT` and `ReturnAndRejectIT` stop using it too.
 - **UC20 · removing a file already sent**, while correcting, is not possible yet.
 - **UC15 · which question a file answers.** The request shows its files as one list, without saying which are the receipts. The reviewer tells them apart by their names only.

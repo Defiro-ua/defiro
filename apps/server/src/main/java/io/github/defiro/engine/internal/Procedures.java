@@ -1,9 +1,11 @@
 package io.github.defiro.engine.internal;
 
+import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,14 +22,13 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 class Procedures {
 
-    /**
-     * The requester of the procedure {@code p} as the request is now, in its newest version of the
-     * data: a subquery, with aliases of its own, for queries that join engine.procedure as p.
-     */
-    static final String CURRENT_REQUESTER_OF_P = """
-            (select current_data.requester from engine.request_data current_data
-             where current_data.procedure = p.id
-             order by current_data.version desc limit 1)""";
+    /** The requester as of the latest submission, for lists that join engine.procedure as p. */
+    static final String CURRENT_REQUESTER = """
+            cross join lateral (
+                select d.requester from engine.request_data d
+                where d.procedure = p.id order by d.version desc limit 1
+            ) latest
+            """;
 
     private static final TypeReference<Map<String, Object>> ANSWERS = new TypeReference<>() {};
 
@@ -39,10 +40,12 @@ class Procedures {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
+    private final ProtectedFields protectedFields;
 
-    Procedures(JdbcClient jdbc, JsonMapper json) {
+    Procedures(JdbcClient jdbc, JsonMapper json, ProtectedFields protectedFields) {
         this.jdbc = jdbc;
         this.json = json;
+        this.protectedFields = protectedFields;
     }
 
     /**
@@ -87,15 +90,17 @@ class Procedures {
 
     /**
      * The procedure's request was submitted, as this version of its data: its answers, and the
-     * requester as they were then.
+     * requester as they were then. Its protected answers, the NIF and the IBAN, are stored encrypted, as
+     * the procedure's own copy of the specification says which they are.
      */
     void addVersion(UUID procedure, int version, RequestData.Requester requester, Map<String, Object> answers) {
+        Map<String, Object> stored = protectedFields.sealed(procedure, formOf(procedure), answers);
         jdbc.sql("""
                         insert into engine.request_data (procedure, version, answers, requester)
                         values (:procedure, :version, cast(:answers as jsonb), cast(:requester as jsonb))""")
                 .param("procedure", procedure)
                 .param("version", version)
-                .param("answers", json.writeValueAsString(answers))
+                .param("answers", json.writeValueAsString(stored))
                 .param("requester", json.writeValueAsString(requester))
                 .update();
     }
@@ -155,15 +160,55 @@ class Procedures {
                 row.getObject("requester", UUID.class));
     }
 
+    record ReturnedRequest(
+            String reference,
+            String workflow,
+            String step,
+            String requester,
+            String requesterJobTitle,
+            String by,
+            List<String> reasons,
+            OffsetDateTime at) {}
+
+    // A failed resubmission can follow the decision. Read only the last decision and the latest
+    // requester, leaving the answers, field notes and full history for the correction screen.
+    private static final String RETURNED_TO = """
+            select p.reference, p.specification ->> 'name' as workflow,
+                   decision.details ->> 'step' as step,
+                   latest.requester ->> 'name' as requester_name,
+                   latest.requester ->> 'jobTitle' as requester_job_title,
+                   decision.details ->> 'name' as reviewer_name,
+                   decision.details ->> 'jobTitle' as reviewer_job_title,
+                   coalesce(decision.details -> 'reasons', '[]'::jsonb) as reasons, decision.at
+            from engine.procedure p
+            """ + CURRENT_REQUESTER + """
+            cross join lateral (
+                select a.id, a.details, a.at from engine.audit_entry a
+                where a.procedure = p.id and a.action in (:outcomes)
+                order by a.id desc limit 1
+            ) decision
+            where p.requester = :requester and p.state = :state
+            order by decision.at, decision.id""";
+
+    private static final TypeReference<List<String>> REASONS = new TypeReference<>() {};
+
     /** The requests this person made that came back to them to be corrected (UC20), the oldest first. */
-    List<Procedure> returnedTo(UUID requester) {
-        return jdbc.sql("""
-                        select id, reference, specification, state, current_step, requester
-                        from engine.procedure where requester = :requester and state = :state
-                        order by started_at""")
+    List<ReturnedRequest> returnedTo(UUID requester) {
+        return jdbc.sql(RETURNED_TO)
                 .param("requester", requester)
                 .param("state", RETURNED)
-                .query(this::procedure)
+                .param(
+                        "outcomes",
+                        Arrays.stream(Outcome.values()).map(Outcome::code).toList())
+                .query((row, n) -> new ReturnedRequest(
+                        row.getString("reference"),
+                        row.getString("workflow"),
+                        row.getString("step"),
+                        row.getString("requester_name"),
+                        row.getString("requester_job_title"),
+                        AuditLog.Entry.who(row.getString("reviewer_name"), row.getString("reviewer_job_title")),
+                        json.readValue(row.getString("reasons"), REASONS),
+                        row.getObject("at", OffsetDateTime.class)))
                 .list();
     }
 
@@ -226,6 +271,7 @@ class Procedures {
     }
 
     private List<RequestData> versions(UUID procedure, int last) {
+        List<FieldSpecification> form = formOf(procedure);
         return jdbc.sql("""
                         select version, requester, answers from engine.request_data
                         where procedure = :procedure order by version desc limit :last""")
@@ -234,7 +280,17 @@ class Procedures {
                 .query((row, n) -> new RequestData(
                         row.getInt("version"),
                         json.readValue(row.getString("requester"), RequestData.Requester.class),
-                        json.readValue(row.getString("answers"), ANSWERS)))
+                        protectedFields.opened(procedure, form, json.readValue(row.getString("answers"), ANSWERS))))
                 .list();
+    }
+
+    // The questions of the procedure's request, on its own copy of the specification
+    private List<FieldSpecification> formOf(UUID procedure) {
+        String specification = jdbc.sql("select specification from engine.procedure where id = :id")
+                .param("id", procedure)
+                .query(String.class)
+                .single();
+        return Workflows.request(json.readValue(specification, WorkflowSpecification.class))
+                .fields();
     }
 }

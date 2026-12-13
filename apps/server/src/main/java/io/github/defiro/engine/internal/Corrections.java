@@ -81,13 +81,8 @@ class Corrections {
     /** The requests of this person that came back to them to be corrected, the oldest first. */
     public List<ReturnedRequest> returnedTo(Person person) {
         return procedures.returnedTo(person.id()).stream()
-                .flatMap(procedure -> requests.whyReturned(procedure).stream()
-                        .map(why -> new ReturnedRequest(
-                                procedure.reference(),
-                                procedure.specification().name(),
-                                why.decision().by(),
-                                why.decision().reasons(),
-                                why.at())))
+                .map(request -> new ReturnedRequest(
+                        request.reference(), request.workflow(), request.by(), request.reasons(), request.at()))
                 .toList();
     }
 

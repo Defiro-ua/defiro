@@ -33,7 +33,6 @@ class Requests {
     private final Files files;
     private final AuditLog auditLog;
     private final JdbcClient jdbc;
-    private final Decisions decisions;
     private final Notes notes;
     private final Waits waits;
 
@@ -44,7 +43,6 @@ class Requests {
             Files files,
             AuditLog auditLog,
             JdbcClient jdbc,
-            Decisions decisions,
             Notes notes,
             Waits waits) {
         this.procedures = procedures;
@@ -53,7 +51,6 @@ class Requests {
         this.files = files;
         this.auditLog = auditLog;
         this.jdbc = jdbc;
-        this.decisions = decisions;
         this.notes = notes;
         this.waits = waits;
     }
@@ -137,7 +134,7 @@ class Requests {
                     String reviewer = tasks.openOf(procedure.id()).stream()
                             .filter(open -> open.takenBy() != null)
                             .findFirst()
-                            .flatMap(open -> decisions.reviewer(open.id()))
+                            .map(Tasks.OpenTask::reviewer)
                             .orElse(null);
                     boolean mine = procedure.requester().equals(me);
                     return new Request(
