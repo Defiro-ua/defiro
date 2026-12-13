@@ -15,6 +15,7 @@
 #   deadlineState      UPCOMING, SOON (one or two working days), TODAY, OVERDUE or null
 #   overdue            NEW: true when dueOn is before today (the app's clock, in Lisbon); false otherwise
 #   kind               NEW: "review" (a task to decide) or "correct" (a returned request, to correct)
+#   returnedBy         who last returned the request, with job title when available, or null for a review
 #   reasons            NEW: the reasons of the return, for "correct"; empty for "review"
 #   reviewer, mine     as UC17 has them: who took the task, and whether it is the person themselves
 #
@@ -29,17 +30,16 @@
 #   07/04/2026 + 2 working days = 09/04/2026
 #   08/04/2026 + 2 working days = 10/04/2026
 #
-# Decisions for the team to confirm:
-#   - Order: the most urgent first, by due date; on the same due date, the oldest first; tasks with
-#     no due date after all the others, the oldest first. «so that I know what to do next and by
-#     when» (the user story) reads as «what is due first, first».
+# Inbox rules:
+#   - Corrections come first because the procedure waits for the requester. Order them by the
+#     latest return date, oldest first. Then show reviews by earliest due date, undated ones
+#     last. The oldest task comes first when dates match or are missing.
 #   - A task is overdue from the day after its due date: on the due date itself it is still on time.
 #   - A request to correct has no task, no due date and is never overdue: a return opens no task, and
 #     the request step has no deadline (UC06: «The request is made by the requester and has no
 #     deadline»).
 #   - A resubmitted request reaches its first review step again, so its due date counts again from the
 #     day of the resubmission. Undoing a return gives the task back with the due date it had.
-#   - Returns come between dated and undated reviews, oldest last-return date first.
 #
 # Stand-ins, as in UC17: UC13 (the request is submitted by a test step, ProcedureSeed), UC20 («Ana
 #   resubmitted it» is ProcedureSeed's resubmission), UC01 (the directory of accounts).
@@ -101,10 +101,7 @@ Feature: View my task inbox
         | reference    | requester    | job title        | workflow        | step                   | due on     |
         | AC-2026-0147 | Ana Ferreira | Técnica Superior | Ajudas de custo | Verificação financeira | 09/04/2026 |
 
-  Rule: The most urgent task comes first
-    # Decision for the team to confirm: by due date, the earliest first; on the same due date, the
-    # oldest first; tasks with no due date after all the others, the oldest first (see the top of
-    # the file).
+  Rule: Corrections come first, then reviews by due date
 
     Scenario: A newer task due sooner comes first
       Given Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 01/04/2026
@@ -136,7 +133,7 @@ Feature: View my task inbox
         | AC-2026-0147 | Ana Ferreira | Técnica Superior   | Ajudas de custo       | Validação da chefia | 09/04/2026 |
         | HE-2026-0003 | Paulo Reis   | Assistente Técnico | Horas extraordinárias | Validação da chefia | 09/04/2026 |
 
-    Scenario: Dated tasks come before corrections, followed by undated tasks in creation order
+    Scenario: Corrections come before even overdue reviews, then undated tasks in creation order
       # PLACEHOLDER: «Material de escritório» is a workflow whose review step has no deadline, as a
       # workflow deployed straight to the Engine can have (UC06 only makes the Designer ask for one).
       Given the workflow "Material de escritório" has the path, with deadlines in working days
@@ -154,12 +151,12 @@ Feature: View my task inbox
       And Paulo Reis submitted the request "ME-2026-0001" for "Material de escritório" on 01/04/2026
       And Ana Ferreira submitted the request "ME-2026-0002" for "Material de escritório" on 02/04/2026
       And Ana Ferreira submitted the request "AC-2026-0147" for "Ajudas de custo" on 06/04/2026
-      And today is 07/04/2026
+      And today is 14/04/2026
       When Rui Matos looks at the inbox
       Then he sees these tasks, in this order
         | reference    | requester    | job title          | workflow               | step                | due on     |
-        | AC-2026-0147 | Ana Ferreira | Técnica Superior   | Ajudas de custo        | Validação da chefia | 13/04/2026 |
         | CO-2026-0001 | Rui Matos    | Chefe de Divisão   | Compras                | Análise de orçamento |            |
+        | AC-2026-0147 | Ana Ferreira | Técnica Superior   | Ajudas de custo        | Validação da chefia | 13/04/2026 |
         | ME-2026-0001 | Paulo Reis   | Assistente Técnico | Material de escritório | Validação da chefia |            |
         | ME-2026-0002 | Ana Ferreira | Técnica Superior   | Material de escritório | Validação da chefia |            |
 
@@ -211,8 +208,8 @@ Feature: View my task inbox
     Scenario: The requester has the returned request to correct, with the reasons
       When Ana Ferreira looks at the inbox
       Then she sees these tasks, in this order
-        | reference    | requester    | job title        | workflow        | step                | task       | reasons                                                 |
-        | AC-2026-0147 | Ana Ferreira | Técnica Superior | Ajudas de custo | Validação da chefia | to correct | Preenchido incorretamente; Falta documento comprovativo |
+        | reference    | requester    | job title        | workflow        | step                | task       | returned by                 | reasons                                                 |
+        | AC-2026-0147 | Ana Ferreira | Técnica Superior | Ajudas de custo | Validação da chefia | to correct | Rui Matos, Chefe de Divisão | Preenchido incorretamente; Falta documento comprovativo |
       And the request "AC-2026-0147" to correct has no task and no due date, and is not overdue
 
     Scenario: Corrections follow the date of the latest return, not the original submission

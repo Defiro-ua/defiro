@@ -53,6 +53,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  *   "dueOn":             "2026-04-09" | null,  // NEW, ISO 8601; null when the step has no deadline
  *   "overdue":           false,                // NEW, dueOn before today, by the app's clock (Lisbon)
  *   "kind":              "review" | "correct", // NEW
+ *   "returnedBy":       "Rui Matos, Chefe de Divisão", // null for a review
  *   "reasons":           ["…"],                // NEW, the reasons of the return; [] for "review"
  *   "reviewer":          null,                 // as in UC17
  *   "mine":              false                 // as in UC17
@@ -60,8 +61,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * </pre>
  *
  * <p>The due date is the step's legal deadline (UC06) counted in working days from the day the
- * request reaches the step, by the app's clock. The order is by due date, the earliest first, then
- * the tasks with no due date, the oldest first: a decision for the team to confirm.
+ * request reaches the step, by the app's clock. Corrections come first, then dated reviews by
+ * due date, then undated reviews in creation order.
  *
  * <p>Each scenario gets a new instance. The workflows here have deadlines, which {@link RequestSteps}
  * does not give its steps, so this class deploys and submits its own; the inbox is read with
@@ -226,7 +227,7 @@ public class InboxSteps {
     /**
      * The inbox the last «looks at the inbox» got, item by item and in its order. Only the table's
      * columns are checked: reference, requester, job title, workflow, step, due on (dd/MM/yyyy),
-     * task («to review» or «to correct») and reasons («one; another»).
+     * task («to review» or «to correct»), returned by and reasons («one; another»).
      */
     @Then("(s)he sees these tasks, in this order")
     public void seesTheseTasksInThisOrder(DataTable expected) {
@@ -244,6 +245,7 @@ public class InboxSteps {
             checkIfGiven(softly, row, "job title", item, "requesterJobTitle", which);
             checkIfGiven(softly, row, "workflow", item, "workflow", which);
             checkIfGiven(softly, row, "step", item, "step", which);
+            checkIfGiven(softly, row, "returned by", item, "returnedBy", which);
             if (row.containsKey("due on")) {
                 // An empty cell: the task has no due date
                 String due = row.get("due on");

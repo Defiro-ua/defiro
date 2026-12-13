@@ -11,10 +11,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * The task inbox (UC27): what waits for a person. The open tasks they are a candidate for (UC13's
- * engine.task_candidate), the most urgent first, and their own requests returned to them to be
- * corrected (UC20), which open no task. Each task is due when its step's deadline ends (UC06), and is
- * overdue from the day after, by the app's clock.
+ * The inbox (UC27) starts with requests that cannot proceed until the requester corrects them
+ * (UC20). Reviews follow in due date order, with undated tasks last (UC06).
  */
 @Component
 class Inbox {
@@ -83,30 +81,12 @@ class Inbox {
         }
     }
 
-    /** Dated reviews first, then the oldest returns, then undated reviews in creation order. */
+    /** Each query orders its own rows. Keep the oldest outstanding returns ahead of all reviews. */
     List<Item> of(Person person) {
         UUID me = person.id();
         LocalDate today = LocalDate.now(clock);
         LocalDate soonThrough = workingDays.dueOn(today, 2);
         List<Item> items = new ArrayList<>();
-        List<Item> undated = new ArrayList<>();
-        for (Tasks.OpenTask task : tasks.openFor(me)) {
-            List<Item> destination = task.dueOn() == null ? undated : items;
-            destination.add(new Item(
-                    task.id(),
-                    task.reference(),
-                    task.requesterName(),
-                    task.requesterJobTitle(),
-                    task.workflow(),
-                    task.stepName(),
-                    task.dueOn(),
-                    DeadlineState.of(task.dueOn(), today, soonThrough),
-                    Kind.REVIEW,
-                    List.of(),
-                    null,
-                    task.reviewer(),
-                    me.equals(task.takenBy())));
-        }
         for (Procedures.ReturnedRequest request : procedures.returnedTo(me)) {
             items.add(new Item(
                     null,
@@ -123,7 +103,22 @@ class Inbox {
                     null,
                     true));
         }
-        items.addAll(undated);
+        for (Tasks.OpenTask task : tasks.openFor(me)) {
+            items.add(new Item(
+                    task.id(),
+                    task.reference(),
+                    task.requesterName(),
+                    task.requesterJobTitle(),
+                    task.workflow(),
+                    task.stepName(),
+                    task.dueOn(),
+                    DeadlineState.of(task.dueOn(), today, soonThrough),
+                    Kind.REVIEW,
+                    List.of(),
+                    null,
+                    task.reviewer(),
+                    me.equals(task.takenBy())));
+        }
         return items;
     }
 }
