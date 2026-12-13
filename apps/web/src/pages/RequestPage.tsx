@@ -154,6 +154,7 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
     const answers = stepAnswers.checked()
     if (!answers) return
     setBusy(true)
+    await stepAnswers.keepNow()
     let approval: Awaited<ReturnType<typeof approve>>
     try {
       approval = await approve(task, answers)
@@ -360,7 +361,14 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
                   onDecide={(outcome, why) => endIt(r.task as string, outcome, why)}
                 />
                 {r.stepForm && <StepQuestions answers={stepAnswers} />}
-                <Button id="btn-aprovar" size="l" icon="check" iconSize={20} disabled={busy} onClick={() => approveIt(r.task as string)}>
+                <Button
+                  id="btn-aprovar"
+                  size="l"
+                  icon="check"
+                  iconSize={20}
+                  disabled={busy || stepAnswers.uploading}
+                  onClick={() => approveIt(r.task as string)}
+                >
                   Aprovar
                 </Button>
               </div>

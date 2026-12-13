@@ -972,6 +972,7 @@ describe("a review step's questions (#102)", () => {
 
   it('shows what the Engine refused next to its question', async () => {
     open()
+    vi.mocked(api.keepAnswers).mockResolvedValue()
     vi.mocked(api.approve).mockResolvedValue({ done: false, reason: 'invalid', fields: { valor: '«Valor a reembolsar» tem de ser um número.' } })
     await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
     await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
@@ -987,6 +988,29 @@ describe("a review step's questions (#102)", () => {
     await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
     await waitFor(() => expect(api.keepAnswers).toHaveBeenLastCalledWith('t1', { valor: 86.4 }))
     expect(await screen.findByText('Rascunho guardado.')).toBeInTheDocument()
+  })
+
+  // «Aprovar» right after typing: the draft is kept before the approval, never after it
+  it('keeps what she typed before approving it', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.approve).mockResolvedValue({ done: true, result: approved })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
+    expect(await screen.findByText('Pedido aprovado')).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    expect(api.keepAnswers).toHaveBeenCalledOnce()
+    expect(vi.mocked(api.keepAnswers).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.approve).mock.invocationCallOrder[0])
+  })
+
+  it('keeps what she typed when she leaves the request right after', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    await userEvent.click(screen.getByRole('link', { name: /^Anterior/ }))
+    expect(api.keepAnswers).toHaveBeenCalledWith('t1', { valor: 86.4 })
   })
 
   it('starts from her draft, as the server gives it', async () => {
@@ -1091,6 +1115,18 @@ describe("a review step's questions (#102)", () => {
       await userEvent.click(screen.getByRole('button', { name: 'Remover mapa_calculo.pdf' }))
       expect(api.removeStepFile).toHaveBeenCalledWith('t1', 'm1')
       await waitFor(() => expect(screen.queryByRole('list', { name: 'Ficheiros de «Mapa de cálculo»' })).not.toBeInTheDocument())
+    })
+
+    // A file still on its way would be left out of the approval
+    it('does not approve while a file is being attached', async () => {
+      open(withFiles([]))
+      let attached: (value: { done: true; file: typeof file }) => void = () => {}
+      vi.mocked(api.attachStepFile).mockReturnValue(new Promise((resolve) => (attached = resolve)))
+      await userEvent.upload(await drop(), pdf('mapa_calculo.pdf'))
+      expect(screen.getByRole('button', { name: 'Aprovar' })).toBeDisabled()
+
+      attached({ done: true, file })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Aprovar' })).toBeEnabled())
     })
 
     it('says why a file was not attached', async () => {

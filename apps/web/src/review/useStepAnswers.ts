@@ -27,22 +27,38 @@ export function useStepAnswers(task: string | null, form: StepForm | null) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [notAttached, setNotAttached] = useState<Record<string, string>>({})
   const [kept, setKept] = useState<'' | 'kept' | 'failed'>('')
+  const [uploading, setUploading] = useState(0)
   const changed = useRef(false)
+  // The save waiting for her to stop typing, and its timer
+  const pending = useRef<{ save: () => Promise<void>; timer: ReturnType<typeof setTimeout> } | null>(null)
 
   useEffect(() => {
     if (!task || !changed.current) return
-    const timer = setTimeout(() => {
-      // Only what is right goes in the draft: the Engine keeps answers, not what is half typed
-      const right = Object.fromEntries(Object.entries(answersOf(questions, typed, form?.answers)).filter(([id]) => !problemOf(questionOf(id), typed)))
+    // Only what is right goes in the draft: the Engine keeps answers, not what is half typed
+    const right = Object.fromEntries(Object.entries(answersOf(questions, typed, form?.answers)).filter(([id]) => !problemOf(questionOf(id), typed)))
+    const save = () =>
       keepAnswers(task, right).then(
         () => setKept('kept'),
         () => setKept('failed'),
       )
-    }, KEEP_AFTER_MS)
+    const timer = setTimeout(() => void keepNow(), KEEP_AFTER_MS)
+    pending.current = { save, timer }
     return () => clearTimeout(timer)
     // questions and form come with the task, and do not change while she has it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task, typed])
+
+  // What she typed last is kept when she leaves the request too
+  useEffect(() => () => void keepNow(), [])
+
+  /** Keeps now what is waiting to be kept: before «Aprovar», so the save never comes after the approval */
+  async function keepNow() {
+    const waiting = pending.current
+    if (!waiting) return
+    pending.current = null
+    clearTimeout(waiting.timer)
+    await waiting.save()
+  }
 
   const questionOf = (id: string) => questions.find((q) => q.id === id) as Question
 
@@ -56,6 +72,7 @@ export function useStepAnswers(task: string | null, form: StepForm | null) {
   async function attach(q: Question, chosen: File[]) {
     if (!task) return
     const reasons = chosen.map(fileProblem).filter(Boolean)
+    setUploading((n) => n + 1)
     for (const file of chosen.filter((f) => !fileProblem(f))) {
       try {
         const attachment = await attachStepFile(task, q.id, file)
@@ -65,6 +82,7 @@ export function useStepAnswers(task: string | null, form: StepForm | null) {
         reasons.push(`Não foi possível juntar «${file.name}». Tente outra vez daqui a pouco.`)
       }
     }
+    setUploading((n) => n - 1)
     setNotAttached((n) => ({ ...n, [q.id]: reasons.join(' ') }))
     setErrors(({ [q.id]: _gone, ...rest }) => rest)
   }
@@ -103,5 +121,5 @@ export function useStepAnswers(task: string | null, form: StepForm | null) {
     if (first) focusSoon(inputId(first.id))
   }
 
-  return { questions, typed, files, errors, notAttached, kept, change, attach, remove, checked, refuse }
+  return { questions, typed, files, errors, notAttached, kept, uploading: uploading > 0, change, attach, remove, checked, refuse, keepNow }
 }
