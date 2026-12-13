@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -221,6 +222,16 @@ public class RequestSteps {
      */
     UUID task() {
         return seed.openTask(request).orElse(request.task());
+    }
+
+    /** The task open on the request now, if any: none while it is returned to its requester. */
+    Optional<UUID> openTask() {
+        return seed.openTask(request);
+    }
+
+    /** The request as the Engine keeps it, for the steps that change its copy of the workflow. */
+    ProcedureSeed.Submitted submitted() {
+        return request;
     }
 
     /** The id the Engine gave a file of the request, whichever version it came with. */

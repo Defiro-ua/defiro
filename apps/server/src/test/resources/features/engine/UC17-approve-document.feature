@@ -192,16 +192,16 @@ Feature: Approve a document
       And Carla Dias took it at "Verificação financeira"
 
     Scenario: Returning with the question unanswered
-      When Carla Dias returns the request "AC-2026-0147" for "Falta documento comprovativo"
+      When Carla Dias returns the request "AC-2026-0147" for "Falta documento comprovativo" with the message "Junte o comprovativo que falta, por favor."
       Then the request is returned to Ana Ferreira
 
     Scenario: Rejecting with the question unanswered
-      When Carla Dias rejects the request "AC-2026-0147" for "Despesa não elegível"
+      When Carla Dias rejects the request "AC-2026-0147" for "Despesa não elegível" with the message "A despesa não é elegível."
       Then the request is rejected
 
     Scenario: Her draft is still there when the request comes back
       Given Carla Dias typed "86,40" in "Valor a reembolsar"
-      And Carla Dias returned the request "AC-2026-0147" for "Falta documento comprovativo"
+      And Carla Dias returned the request "AC-2026-0147" for "Falta documento comprovativo" with the message "Junte o comprovativo que falta, por favor."
       And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10", attached "certificado_presenca.pdf" in «Certificado de presença» and sent the request "AC-2026-0147" again
       And Rui Matos approved the request "AC-2026-0147"
       When Carla Dias opens the request "AC-2026-0147"
@@ -254,7 +254,8 @@ Feature: Approve a document
       Then she sees "Valor a reembolsar" "86,40" of «Verificação financeira», answered by Carla Dias, Técnica da Divisão Financeira
 
     Scenario: The step reached again starts from the last approval's answers
-      Given Joana Pires returned the request "AC-2026-0147" for "Datas do certificado não coincidem"
+      Given Joana Pires took it at "Validação final"
+      And Joana Pires returned the request "AC-2026-0147" for "Datas do certificado não coincidem" with the message "As datas do certificado não coincidem com as da deslocação."
       And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10", attached "certificado_presenca.pdf" in «Certificado de presença» and sent the request "AC-2026-0147" again
       And Rui Matos approved the request "AC-2026-0147"
       When Carla Dias opens the request "AC-2026-0147"

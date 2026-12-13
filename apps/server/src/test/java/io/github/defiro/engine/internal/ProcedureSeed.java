@@ -46,6 +46,37 @@ public class ProcedureSeed {
     public record Submitted(UUID procedure, UUID task) {}
 
     /**
+     * Gives a review step one more question (UC04, #92) in the request's own copy of the workflow, as
+     * if the workflow had it when the request was submitted: the copy is what the Engine follows.
+     */
+    @Transactional
+    public void ask(Submitted request, String step, String id, String label, String type) {
+        int changed = jdbc.sql("""
+                        update engine.procedure p
+                        set specification = jsonb_set(
+                                p.specification,
+                                array['steps', s.k::text, 'fields'],
+                                (p.specification #> array['steps', s.k::text, 'fields'])
+                                        || jsonb_build_array(jsonb_build_object(
+                                                'id', :id, 'label', :label, 'type', :type, 'required', true,
+                                                'options', '[]'::jsonb, 'screen', null, 'after', null)))
+                        from (select e.k - 1 as k
+                              from engine.procedure q,
+                                   jsonb_array_elements(q.specification -> 'steps') with ordinality as e (step, k)
+                              where q.id = :procedure and e.step ->> 'name' = :step) s
+                        where p.id = :procedure""")
+                .param("procedure", request.procedure())
+                .param("step", step)
+                .param("id", id)
+                .param("label", label)
+                .param("type", type)
+                .update();
+        if (changed != 1) {
+            throw new IllegalArgumentException("The request's workflow has no step " + step);
+        }
+    }
+
+    /**
      * A request submitted on the given version of a workflow, waiting at the step after the
      * request's, in the inbox of that step's candidates. A request with the same reference from an
      * earlier scenario is removed first.
