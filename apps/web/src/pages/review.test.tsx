@@ -1008,4 +1008,102 @@ describe("a review step's questions (#102)", () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ver histórico' }))
     expect(screen.getByText('Valor a reembolsar: 86,4')).toBeInTheDocument()
   })
+
+  it('says so when approving with the answers fails, and keeps them', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.approve).mockRejectedValue(new Error('POST answered 500'))
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
+    expect(await screen.findByText('Não foi possível aprovar')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: /^Valor a reembolsar/ })).toHaveValue('86,40')
+  })
+
+  it('says so when her draft could not be kept', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockRejectedValue(new Error('PUT answered 500'))
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    expect(await screen.findByText('Não foi possível guardar o rascunho. Continue: tenta outra vez.')).toBeInTheDocument()
+  })
+
+  // The other types of question, with labels of the documented form of «Ajudas de custo»
+  it('asks any type of question, as the request form does', async () => {
+    const optional = { required: false, options: [] }
+    open({
+      currentStep: 's3',
+      stepForm: {
+        questions: [
+          { id: 'desc', label: 'Descrição', type: 'long-text', ...optional },
+          { id: 'motivo', label: 'Motivo', type: 'single-choice', required: false, options: ['Formação', 'Reunião', 'Serviço externo'] },
+          { id: 'partida', label: 'Partida', type: 'date-time', ...optional },
+          { id: 'certIni', label: 'Início do certificado', type: 'date', ...optional },
+          { id: 'nif', label: 'NIF', type: 'nif', ...optional },
+        ],
+        answers: {},
+        files: [],
+        draft: false,
+      },
+    })
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.approve).mockResolvedValue({ done: true, result: approved })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Descrição/ }), 'Formação em Lisboa')
+    await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Motivo' })).getByRole('radio', { name: 'Reunião' }))
+    const partida = within(screen.getByRole('group', { name: 'Partida' }))
+    await userEvent.type(partida.getByRole('textbox', { name: /^Data/ }), '08112026')
+    await userEvent.type(partida.getByRole('textbox', { name: /^Hora/ }), '0730')
+    await userEvent.type(within(screen.getByRole('group', { name: 'Início do certificado' })).getByRole('textbox', { name: /^Data/ }), '08112026')
+    await userEvent.type(screen.getByRole('textbox', { name: /^NIF/ }), '234567414')
+    await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
+    expect(api.approve).toHaveBeenCalledWith('t1', {
+      desc: 'Formação em Lisboa',
+      motivo: 'Reunião',
+      partida: '2026-11-08T07:30',
+      certIni: '2026-11-08',
+      nif: '234567414',
+    })
+    expect(await screen.findByText('Pedido aprovado')).toBeInTheDocument()
+  })
+
+  describe('a files question', () => {
+    const mapa = { id: 'mapa', label: 'Mapa de cálculo', type: 'files', required: false, options: [] }
+    const file = { id: 'm1', step: 's3', field: 'mapa', filename: 'mapa_calculo.pdf' }
+    const withFiles = (files: (typeof file)[]) => ({ currentStep: 's3', stepForm: { questions: [mapa], answers: {}, files, draft: true } })
+    const drop = () => screen.findByLabelText(/^Mapa de cálculo/, { selector: 'input[type=file]' })
+    const pdf = (name: string) => new File(['%PDF-1.7'], name, { type: 'application/pdf' })
+
+    it('attaches a file and removes it', async () => {
+      open(withFiles([]))
+      vi.mocked(api.attachStepFile).mockResolvedValue({ done: true, file })
+      vi.mocked(api.removeStepFile).mockResolvedValue()
+      await userEvent.upload(await drop(), pdf('mapa_calculo.pdf'))
+      const list = await screen.findByRole('list', { name: 'Ficheiros de «Mapa de cálculo»' })
+      expect(api.attachStepFile).toHaveBeenCalledWith('t1', 'mapa', expect.any(File))
+      expect(within(list).getByText('mapa_calculo.pdf')).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Remover mapa_calculo.pdf' }))
+      expect(api.removeStepFile).toHaveBeenCalledWith('t1', 'm1')
+      await waitFor(() => expect(screen.queryByRole('list', { name: 'Ficheiros de «Mapa de cálculo»' })).not.toBeInTheDocument())
+    })
+
+    it('says why a file was not attached', async () => {
+      open(withFiles([]))
+      vi.mocked(api.attachStepFile)
+        .mockResolvedValueOnce({ done: false, reason: 'Não foi possível juntar «mapa_calculo.pdf»: está vazio.' })
+        .mockRejectedValueOnce(new Error('POST answered 500'))
+      await userEvent.upload(await drop(), pdf('mapa_calculo.pdf'))
+      expect(await screen.findByText('Não foi possível juntar «mapa_calculo.pdf»: está vazio.')).toBeInTheDocument()
+
+      await userEvent.upload(await drop(), pdf('mapa.pdf'))
+      expect(await screen.findByText('Não foi possível juntar «mapa.pdf». Tente outra vez daqui a pouco.')).toBeInTheDocument()
+    })
+
+    it('says so when a file could not be removed, and keeps it', async () => {
+      open(withFiles([file]))
+      vi.mocked(api.removeStepFile).mockRejectedValue(new Error('DELETE answered 500'))
+      await userEvent.click(await screen.findByRole('button', { name: 'Remover mapa_calculo.pdf' }))
+      expect(await screen.findByText('Não foi possível remover «mapa_calculo.pdf». Tente outra vez daqui a pouco.')).toBeInTheDocument()
+      expect(screen.getByRole('list', { name: 'Ficheiros de «Mapa de cálculo»' })).toBeInTheDocument()
+    })
+  })
 })
