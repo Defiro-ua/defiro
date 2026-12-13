@@ -155,6 +155,18 @@ class Procedures {
                 row.getObject("requester", UUID.class));
     }
 
+    /** The requests this person made that came back to them to be corrected (UC20), the oldest first. */
+    List<Procedure> returnedTo(UUID requester) {
+        return jdbc.sql("""
+                        select id, reference, specification, state, current_step, requester
+                        from engine.procedure where requester = :requester and state = :state
+                        order by started_at""")
+                .param("requester", requester)
+                .param("state", RETURNED)
+                .query(this::procedure)
+                .list();
+    }
+
     /** The procedure goes on, and waits at this step now. */
     void goOnAt(UUID procedure, String step) {
         waitAt(procedure, step, IN_PROGRESS);
