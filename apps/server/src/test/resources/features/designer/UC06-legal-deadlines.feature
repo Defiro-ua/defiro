@@ -65,7 +65,7 @@ Feature: Set legal deadlines for each step
 
   @browser
   Rule: The workflow summary shows the total deadline in working days
-    # open question: how is a total of one day written, «1 dia útil»?
+    # A total of one working day reads «1 dia útil» (DesignerPage.test.tsx).
 
     Scenario: The total of two review steps
       Given the step "Validação da chefia" has a deadline of 5 working days

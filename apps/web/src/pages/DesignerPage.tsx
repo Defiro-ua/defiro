@@ -47,6 +47,7 @@ import { cx } from '../lib/cx'
 import { focusSoon } from '../lib/focus'
 import { cardClass, describedBy, enterMovesOn, inputClass, primarySmall, radioClass, secondaryMedium, secondarySmall } from '../lib/formStyles'
 import { useProfile } from '../lib/useProfile'
+import { workingDays, workingDayUnit } from '../lib/workingDays'
 import { paths } from '../routes'
 import { FieldEditor, FieldList } from './RequestFormScreens'
 
@@ -535,7 +536,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             )}
           />
           <span id="dias-uteis" className="text-[20px] leading-7 font-semibold text-ink-2">
-            dias úteis
+            {workingDayUnit(step.deadline)}
           </span>
         </span>
         {f.error && (
@@ -546,7 +547,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         <p aria-live="polite" className="edge mt-2.5 mb-0 flex items-start gap-2 rounded-md bg-soft px-4 py-3.5 text-[15px] leading-[22px]">
           <Icon name="clock" size={18} className="mt-px text-accent-ink" />
           <span>
-            {filled && !f.wrong ? `Com este prazo, o percurso todo pode demorar até ${total} dias úteis.` : `Os outros passos somam ${others} dias úteis.`}
+            {filled && !f.wrong ? `Com este prazo, o percurso todo pode demorar até ${workingDays(total)}.` : `Os outros passos somam ${workingDays(others)}.`}
           </span>
         </p>
       </div>
@@ -691,7 +692,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
                     {!first && (
                       <>
                         <dt className="text-ink-2">Prazo legal</dt>
-                        <dd className={cx('m-0', !s.deadline && 'font-semibold text-error')}>{s.deadline ? s.deadline + ' dias úteis' : 'Falta indicar'}</dd>
+                        <dd className={cx('m-0', !s.deadline && 'font-semibold text-error')}>{s.deadline ? workingDays(s.deadline) : 'Falta indicar'}</dd>
                         <dt className="text-ink-2">Motivos</dt>
                         <dd className="m-0">
                           {s.returnReasons.length} para devolver · {s.rejectReasons.length} para rejeitar
@@ -765,7 +766,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         </div>
         <p className="m-0 flex items-center gap-2 text-[15px] leading-[22px] text-ink-2">
           <Icon name="clock" size={18} className="text-accent-ink" />
-          Prazo total: {total} dias úteis. Disponível para: {request.handledBy || '—'}.
+          Prazo total: {workingDays(total)}. Disponível para: {request.handledBy || '—'}.
         </p>
       </div>
     )
@@ -839,7 +840,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
           decisions.map((s, i) => ({
             rot: `${i + 2}. ${stepName(s)}`,
             v:
-              `${s.handledBy || 'Falta escolher quem trata'} · ${s.deadline ? s.deadline + ' dias úteis' : 'sem prazo'} · ${s.returnReasons.length} para devolver, ${s.rejectReasons.length} para rejeitar` +
+              `${s.handledBy || 'Falta escolher quem trata'} · ${s.deadline ? workingDays(s.deadline) : 'sem prazo'} · ${s.returnReasons.length} para devolver, ${s.rejectReasons.length} para rejeitar` +
               (s.fields.length ? ` · campos: ${s.fields.map(fieldTitle).join(', ')}` : ''),
           })),
           ofPath,
@@ -856,7 +857,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         <p className="m-0 flex items-start gap-2 text-[15px] leading-[23px] text-ink-2">
           <Icon name="send" size={16} className="mt-0.5 text-accent-ink" />
           <span>
-            Prazo total: {total} dias úteis. Disponível para: {request.handledBy || '—'}. Fica logo disponível em «Novo pedido».
+            Prazo total: {workingDays(total)}. Disponível para: {request.handledBy || '—'}. Fica logo disponível em «Novo pedido».
           </span>
         </p>
       </div>
