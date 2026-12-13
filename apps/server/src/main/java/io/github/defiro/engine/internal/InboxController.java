@@ -5,7 +5,7 @@ import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** TEMPORARY, for UC27 (Daniel): see {@link Inbox}. */
+/** The task inbox (UC27): see {@link Inbox}. */
 @RestController
 class InboxController {
 

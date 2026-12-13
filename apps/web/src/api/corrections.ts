@@ -2,9 +2,6 @@ import type { NoteFrom } from './engine'
 import { send, unexpected } from './http'
 import type { AttachedFile, Question, Requester } from './newRequests'
 
-/** A request of this person that came back to them to be corrected (UC20), as the inbox lists it */
-export type ReturnedRequest = { reference: string; workflow: string; by: string; reasons: string[]; at: string }
-
 /** A file the request has from a version already sent, in its files question */
 export type KeptFile = { id: string; field: string; filename: string }
 
@@ -35,13 +32,6 @@ export type Resubmitted = { reference: string; version: number; step: string; ha
 export type Resubmission = { done: true; result: Resubmitted } | { done: false; fields: Record<string, string>; reason: string }
 
 const PROCEDURES = '/api/engine/procedures'
-
-export async function listReturned(): Promise<ReturnedRequest[]> {
-  const url = '/api/engine/returned'
-  const response = await send('GET', url)
-  if (!response.ok) throw unexpected('GET', url, response)
-  return (await response.json()) as ReturnedRequest[]
-}
 
 /**
  * The request to correct, what to wait for while its return is being undone, or null if it is not
