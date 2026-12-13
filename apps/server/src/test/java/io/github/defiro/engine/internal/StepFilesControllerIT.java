@@ -138,8 +138,15 @@ class StepFilesControllerIT {
     }
 
     @Test
-    void aDraftWithNoAnswersIsKept() throws Exception {
+    void herDraftIsWhatSheSentLast() throws Exception {
+        keep(carla, "{\"answers\": {\"valor\": 86.4}}").andExpect(status().isNoContent());
+        assertThat(requests.open(reference, carla).orElseThrow().stepForm().answers())
+                .containsEntry("valor", 86.4);
+
+        // She erased it: a body with no answers is a draft with none
         keep(carla, "{}").andExpect(status().isNoContent());
+        assertThat(requests.open(reference, carla).orElseThrow().stepForm().answers())
+                .doesNotContainKey("valor");
     }
 
     @Test

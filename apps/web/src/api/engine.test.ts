@@ -205,6 +205,9 @@ describe('the Engine API', () => {
         reason: 'Não foi possível juntar «mapa_calculo.pdf»: não é PDF, JPG nem PNG.',
       })
 
+      answer(413, { detail: 'Não foi possível juntar o ficheiro: tem mais de 10 MB.' })
+      await expect(attachStepFile('t1', 'mapa', pdf)).resolves.toEqual({ done: false, reason: 'Não foi possível juntar o ficheiro: tem mais de 10 MB.' })
+
       answer(500)
       await expect(attachStepFile('t1', 'mapa', pdf)).rejects.toThrow('answered 500')
     })
