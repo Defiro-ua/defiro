@@ -24,8 +24,8 @@
 #     it.
 #
 # Open questions:
-#   - (Candeias) The eight screens of «Ajudas de custo» and its NIF, IBAN, expenses and certificate
-#     have no answer type in the form fields of UC04 yet, and nothing groups fields into screens.
+#   - (Candeias) Nothing groups the form fields of UC04 into the eight screens of «Ajudas de custo»
+#     yet, and the Designer does not offer the answer types NIF and IBAN.
 #   - (Candeias) The workflow's code (AC) is not in the specification yet: the Designer would ask it.
 #
 # @wip on each scenario that cannot run yet. The @browser ones that name the screens of «Ajudas de
