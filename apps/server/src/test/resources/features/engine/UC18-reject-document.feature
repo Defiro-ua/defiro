@@ -3,7 +3,7 @@
 # and the mockup (the message of Rui Matos's return of AC-2026-0147). No Example Mapping was run yet.
 #
 # Stand-ins, as in UC17: UC13 (the request is created by a test step), UC15 (temporary file store),
-# UC20 («Ana resubmits» is a test step), UC27 (minimal inbox), UC01 (the directory of accounts).
+# UC27 (minimal inbox), UC01 (the directory of accounts).
 # PLACEHOLDER, to revisit: Segunda Chefia, as in UC17. «Mensagem de rejeição» stands for whatever the
 #   reviewer writes: the message is free text.
 # Each decision follows the workflow as the Designer publishes it (Pedro, 2026-11-29): a step may have
@@ -185,12 +185,11 @@ Feature: Reject a document
 
     Scenario: A return is not undone once the requester resubmitted
       Given Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente" with the message "Corrija a data de regresso e junte o certificado, por favor."
-      And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10" and attached "certificado_presenca.pdf", resubmitting the request "AC-2026-0147" as version 2
+      And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10", attached "certificado_presenca.pdf" in «Certificado de presença» and sent the request "AC-2026-0147" again
       When he undoes his decision
       Then he is told «Já não é possível desfazer: o pedido já foi tratado no passo «Pedido». Comunique o caso a um superior.»
 
     Scenario: The requester waits while the return is undone
-      # Ana's correction screen is UC20 (Dinis); the Engine already refuses her resubmission.
       Given Rui Matos returned the request "AC-2026-0147" for "Preenchido incorretamente" with the message "Corrija a data de regresso e junte o certificado, por favor."
       And Rui Matos undid his decision
       When Ana Ferreira corrects "Regresso" to "09/11/2026 19:10" and resubmits the request "AC-2026-0147"
