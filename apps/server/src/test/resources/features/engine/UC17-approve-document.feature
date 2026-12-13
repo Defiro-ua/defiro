@@ -291,7 +291,6 @@ Feature: Approve a document
         | Rui Matos, Chefe de Divisão, aprovou o passo «Validação da chefia» |
 
   # The browser journey of UC17 in the QA Strategy, with the return and correction of the mockup.
-  # «Ana corrects and resubmits» stays a test step until UC20 (Dinis).
   @browser
   Rule: Journey: Rui returns with a note, Ana corrects, Rui approves
 
