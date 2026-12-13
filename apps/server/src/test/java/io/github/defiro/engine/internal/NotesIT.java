@@ -56,6 +56,9 @@ class NotesIT {
     ProcedureSeed seed;
 
     @Autowired
+    Corrections corrections;
+
+    @Autowired
     Deployment deployment;
 
     final String reference = "IT-" + UUID.randomUUID().toString().substring(0, 8);
@@ -231,7 +234,7 @@ class NotesIT {
     void theRequesterNoLongerHasThemOnceTheRequestIsResubmitted() {
         editor.put(task, "regresso", NOTE, rui);
         decisions.sendBack(task, List.of(INCORRECT), "", rui);
-        seed.resubmit(submitted, asTheRequester().requester(), Map.of(), Map.of(), review);
+        corrections.resubmit(reference, 1, Map.of("regresso", "2026-11-10T19:40"), ana);
 
         assertThat(asTheRequester().notesFrom()).isEmpty();
     }

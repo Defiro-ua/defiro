@@ -38,6 +38,9 @@ class DecisionsIT {
     ProcedureSeed seed;
 
     @Autowired
+    Corrections corrections;
+
+    @Autowired
     NoteEditor noteEditor;
 
     @Autowired
@@ -51,6 +54,8 @@ class DecisionsIT {
 
     @Autowired
     OrganizationPeople people;
+
+    static final String MISSING = "Falta documento comprovativo";
 
     static final RequestData.Requester ANA =
             new RequestData.Requester("Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos");
@@ -123,12 +128,16 @@ class DecisionsIT {
     @Test
     void anApprovalIsNoLongerUndoneOnceTheRequestCameBackAndWasApprovedAgain() {
         StepSpecification first = step("Validação da chefia", "review");
-        StepSpecification second = step("Verificação financeira", "final-validation");
+        StepSpecification second = step("Verificação financeira", "final-validation", List.of(MISSING));
         ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), first, second);
-        takeAndApprove(submitted.task(), person("rui"));
-        // Corrected and resubmitted (UC18, UC20): back to the first review, where Segunda approves
-        ProcedureSeed.Resubmitted resubmitted = seed.resubmit(submitted, ANA, Map.of(), Map.of(), first);
-        UUID secondsNextTask = takeAndApprove(resubmitted.request().task(), person("segunda"))
+        UUID carlasTask =
+                takeAndApprove(submitted.task(), person("rui")).orElseThrow().nextTask();
+        // Returned at the next step and resubmitted (UC18, UC20): back to the first review, where
+        // Segunda approves
+        decisions.take(carlasTask, person("carla"));
+        decisions.sendBack(carlasTask, List.of(MISSING), "Mensagem de devolução", person("carla"));
+        corrections.resubmit(reference, 1, Map.of(), person("Ana Ferreira"));
+        UUID secondsNextTask = takeAndApprove(seed.openTask(submitted).orElseThrow(), person("segunda"))
                 .orElseThrow()
                 .nextTask();
 
@@ -365,13 +374,18 @@ class DecisionsIT {
     }
 
     private static StepSpecification step(String name, String plugin) {
+        return step(name, plugin, List.of());
+    }
+
+    // A step the unit handles, which may send the request back for these reasons
+    private static StepSpecification step(String name, String plugin, List<String> returnReasons) {
         return new StepSpecification(
                 UUID.randomUUID().toString(),
                 new PluginRef(plugin, "0.1.0"),
                 name,
                 UNIT,
                 null,
-                List.of(),
+                returnReasons,
                 List.of(),
                 List.of());
     }

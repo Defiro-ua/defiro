@@ -138,7 +138,9 @@ public class InboxSteps {
                     deadline == null || deadline.isBlank() ? null : Integer.valueOf(deadline.strip()),
                     RequestSteps.reasons(row.get("reasons to return")),
                     List.of(),
-                    k == 0 ? RequestSteps.FORM : List.of()));
+                    // The inbox shows no answers, so the requests here have none, and UC20 checks the
+                    // answers of a resubmission against the form: it asks nothing
+                    List.of()));
         }
         WorkflowSpecification specification = new WorkflowSpecification(
                 WorkflowSpecification.SCHEMA_VERSION, name, steps, Flows.asTheDesigner(steps));
@@ -212,16 +214,19 @@ public class InboxSteps {
         returnedFrom.remove(reference);
     }
 
-    // Stands in for UC20 (Dinis), as ProcedureSeed does: the request goes back to its first review step
+    // As UC20's screen sends it (Corrections): the request goes back to its first review step
     @Given("{person} resubmitted the request {string} on {word}")
     public void resubmittedTheRequestOn(String person, String reference, String day) {
         Submitted submitted = requests.get(reference);
         assertThat(submitted).as("the request " + reference).isNotNull();
         todayIs(day);
-        ProcedureSeed.Resubmitted resubmitted = seed.resubmit(
-                submitted, requesterAsTheyAre(person), Map.of(), Map.of(), firstReview(workflowOf.get(reference)));
-        requests.put(reference, resubmitted.request());
-        waitingTasks.put(reference, resubmitted.request().task());
+        Response resubmitted = people.of(person)
+                .request()
+                .contentType(ContentType.JSON)
+                .body(Map.of("expectedVersion", seed.version(submitted), "answers", Map.of()))
+                .post("/api/engine/procedures/" + reference + "/resubmission");
+        assertThat(resubmitted.statusCode()).as(person + " resubmits").isEqualTo(200);
+        waitingTasks.put(reference, seed.openTask(submitted).orElseThrow());
     }
 
     /**

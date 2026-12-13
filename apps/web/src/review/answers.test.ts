@@ -7,6 +7,11 @@ describe('an answer as the screen shows it', () => {
     expect(shown('date-time', '2026-11-08T07:30')).toBe('08/11/2026 07:30')
   })
 
+  it('groups the NIF and the IBAN, which the Engine keeps without spaces, as the form does', () => {
+    expect(shown('nif', '234567414')).toBe('234 567 414')
+    expect(shown('iban', 'PT50003500001234567890163')).toBe('PT50 0035 0000 1234 5678 9016 3')
+  })
+
   it('shows any other answer as it is', () => {
     expect(shown('short-text', 'PT50 0035 0000 1234 5678 9016 3')).toBe('PT50 0035 0000 1234 5678 9016 3')
     expect(shown('number', 3)).toBe('3')
