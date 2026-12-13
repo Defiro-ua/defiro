@@ -73,8 +73,8 @@ Feature: Set legal deadlines for each step
       When she opens the summary of the workflow
       Then the summary shows a total deadline of 15 working days
 
-  # The inbox is UC27's (Engine): this rule runs once it exists.
-  @wip
+  # The inbox is UC27's (Engine). The request is submitted by Ana Ferreira through UC13, and the task
+  # is in the inbox of Rui Matos, the «Chefias» of her unit (InboxSteps).
   Rule: In the inbox, each task shows its due date, calculated from the step's deadline
 
     # Good Friday, 03/04/2026, and the weekend do not count.

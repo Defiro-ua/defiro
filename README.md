@@ -138,6 +138,16 @@ update identity.app_user set active = false where lower(email) = 'ana.dias@examp
 
 `WORKFLOW_MANAGER` opens the designer. Nothing asks for `ADMINISTRATOR` yet. A workflow's step keeps its group's name, so after renaming a group, choose it again in the drafts that use it.
 
+### NIF and IBAN
+
+The NIF and the IBAN of each request are stored encrypted, each value on its own (legal requirements §3.2 and §7.2). The server doesn't start without their key:
+
+| Variable | Example |
+|---|---|
+| `DEFIRO_ENGINE_PROTECTEDFIELDSKEY` | 32 bytes in base64, from `openssl rand -base64 32` |
+
+The `dev` profile and the tests have keys of their own, for development only. Keep the real key out of the repository and keep a copy apart from the backups: without it, no NIF or IBAN stored with it can be read again, and a new key can't read the ones already stored.
+
 ---
 
 ## Project layout

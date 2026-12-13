@@ -9,7 +9,8 @@ import java.util.List;
  * @param deadline the legal deadline in working days, or null for the first step
  * @param returnReasons why the step may return the request to be corrected
  * @param rejectReasons why the step may reject the request for good
- * @param fields the questions of the request form; only the first step, the request, has them
+ * @param fields the questions of the step's form: for the first step, the request form; for a
+ *     review step, what its reviewer records, if anything
  */
 public record StepSpecification(
         String id,

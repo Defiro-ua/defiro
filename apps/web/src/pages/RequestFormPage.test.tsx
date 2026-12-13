@@ -20,7 +20,8 @@ const ana: Profile = {
 
 const q = (id: string, label: string, type: string, required = true, options: string[] = []): Question => ({ id, label, type, required, options })
 
-// Part of «Ajudas de custo»: one screen per question, after «Os seus dados» and before the summary
+// A form whose questions have no screen: one per screen, after «Os seus dados» and before the summary.
+// RequestFormPage.screens.test.tsx has the one with screens
 const form: RequestForm = {
   reference: 'AC-2026-0147',
   workflow: 'Ajudas de custo',
@@ -29,7 +30,7 @@ const form: RequestForm = {
     q('destino', 'Destino', 'short-text'),
     q('desc', 'Descrição', 'long-text', false),
     q('partida', 'Partida', 'date-time'),
-    q('regresso', 'Regresso', 'date-time'),
+    { ...q('regresso', 'Regresso', 'date-time'), after: 'partida' },
     q('nif', 'NIF', 'nif'),
     q('outros', 'Outros documentos', 'files', false),
   ],
@@ -264,7 +265,7 @@ describe('the request form', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /Hora/ }), '0730')
     await userEvent.tab()
 
-    expect(screen.getByText('O regresso tem de ser depois da partida.')).toBeInTheDocument()
+    expect(screen.getByText('«Regresso» não pode ser antes de «Partida».')).toBeInTheDocument()
   })
 
   it('sums up every answer, with «Alterar» for each, which comes back to the summary', async () => {

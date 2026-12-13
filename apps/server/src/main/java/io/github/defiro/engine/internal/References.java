@@ -1,5 +1,6 @@
 package io.github.defiro.engine.internal;
 
+import io.github.defiro.spec.WorkflowSpecification;
 import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.List;
@@ -42,14 +43,17 @@ class References {
     }
 
     /**
-     * The workflow's code, from the first letters of its name without the small words: «Ajudas de
-     * custo» is AC.
-     *
-     * <p>TEMPORARY, for UC03 (Duarte): the Designer will ask the Workflow Manager for the code, and
-     * the specification will have it. Two workflows with the same initials share their numbering
-     * meanwhile, so their references are still never the same.
+     * The workflow's code, which the Workflow Manager gives it in the Designer (#95). A workflow
+     * published before it was asked for has none, and takes the initials of its name. Two workflows
+     * with the same code share their numbering, so their references are never the same.
      */
-    static String codeOf(String workflow) {
+    static String codeOf(WorkflowSpecification workflow) {
+        String code = workflow.code();
+        return code == null || code.isBlank() ? initialsOf(workflow.name()) : code;
+    }
+
+    // The first letters of the name without the small words: «Ajudas de custo» is AC
+    private static String initialsOf(String workflow) {
         String plain = Normalizer.normalize(workflow, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
         List<String> words = Arrays.stream(plain.split("[^\\p{Alnum}]+"))
                 .filter(word -> !word.isEmpty())

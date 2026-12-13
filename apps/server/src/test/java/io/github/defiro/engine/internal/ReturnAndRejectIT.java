@@ -63,6 +63,9 @@ class ReturnAndRejectIT {
     Deployment deployment;
 
     @Autowired
+    Corrections corrections;
+
+    @Autowired
     JdbcClient jdbc;
 
     final String reference = "IT-" + UUID.randomUUID().toString().substring(0, 8);
@@ -232,9 +235,8 @@ class ReturnAndRejectIT {
     @Test
     void aReturnIsNoLongerUndoneOnceTheRequestCameBackAndWasReturnedAgain() {
         decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
-        UUID again = seed.resubmit(submitted, REQUESTER, Map.of(), Map.of(), review)
-                .request()
-                .task();
+        resubmit();
+        UUID again = seed.openTask(submitted).orElseThrow();
         decisions.take(again, segunda);
         decisions.sendBack(again, List.of(MISSING), MESSAGE, segunda);
 
@@ -248,7 +250,7 @@ class ReturnAndRejectIT {
     @Test
     void aResubmittedRequestGoesOnWithNoDecisionToShow() {
         decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
-        seed.resubmit(submitted, REQUESTER, Map.of(), Map.of(), review);
+        resubmit();
 
         assertThat(asAna().status()).isEqualTo("in-progress");
         assertThat(asAna().decision()).isNull();
@@ -298,6 +300,11 @@ class ReturnAndRejectIT {
                 .param("task", task)
                 .query(Integer.class)
                 .single();
+    }
+
+    // Ana sends the returned request again, as she submitted it (UC20)
+    private void resubmit() {
+        corrections.resubmit(reference, 1, Map.of("certIni", "2026-11-08"), ana);
     }
 
     private static StepSpecification step(
