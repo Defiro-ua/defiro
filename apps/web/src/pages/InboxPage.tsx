@@ -13,6 +13,8 @@ import { refusedNotice, takeFailed, undoFailed, undoneNotice, type ReviewState }
 import { useArrival } from '../review/useArrival'
 import { paths } from '../routes'
 
+const lisbonDay = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon' })
+
 /**
  * The task inbox (UC27), the first screen after signing in: the requests waiting for this person,
  * the most urgent first as the Engine gives them, each with its requester, workflow, step and due
@@ -33,13 +35,35 @@ export function InboxPage() {
   const [items, setItems] = useState<InboxItem[] | null | 'failed'>(null)
 
   useEffect(() => {
-    let current = true
-    listInbox().then(
-      (list) => current && setItems(list),
-      () => current && setItems('failed'),
-    )
+    let requestedDay = ''
+    let timer: number
+
+    // The engine owns the deadline states. Ask once per Lisbon day, including after a suspended tab wakes up.
+    function refresh() {
+      const today = lisbonDay.format(new Date())
+      if (today === requestedDay) return
+      requestedDay = today
+      listInbox().then(
+        (list) => today === requestedDay && setItems(list),
+        () => today === requestedDay && setItems('failed'),
+      )
+    }
+
+    // Lisbon midnight always falls on a UTC hour boundary, including on clock-change weekends.
+    function schedule() {
+      refresh()
+      const hour = 3_600_000
+      timer = window.setTimeout(schedule, hour - (Date.now() % hour))
+    }
+
+    schedule()
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
     return () => {
-      current = false
+      requestedDay = ''
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
     }
   }, [])
 

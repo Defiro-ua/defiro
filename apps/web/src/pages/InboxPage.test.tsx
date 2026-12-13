@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes, useParams } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -179,6 +179,41 @@ const shapeOf = (icon: Element) => (icon.tagName.toLowerCase() === 'svg' ? icon.
 afterEach(() => vi.resetAllMocks())
 
 describe('the task inbox (UC27)', () => {
+  describe('when the day changes in Lisbon', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    async function openBeforeMidnight() {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-04-09T22:59:30Z'))
+      vi.mocked(api.listInbox)
+        .mockResolvedValueOnce([{ ...toReview, deadlineState: 'TODAY' }])
+        .mockResolvedValue([{ ...toReview, deadlineState: 'OVERDUE', overdue: true }])
+      await act(async () => openInboxOf(rui))
+      expect(taskItem(toReview.reference)).toHaveTextContent('Vence hoje: 09/04/2026')
+    }
+
+    it('updates the visible inbox at midnight, before UTC midnight in summer time', async () => {
+      await openBeforeMidnight()
+      await act(async () => vi.advanceTimersByTimeAsync(29_999))
+      expect(taskItem(toReview.reference)).toHaveTextContent('Vence hoje')
+      await act(async () => vi.advanceTimersByTimeAsync(1))
+      expect(taskItem(toReview.reference)).toHaveTextContent('Prazo ultrapassado: 09/04/2026')
+    })
+
+    it('catches up once when a suspended tab becomes visible and focused', async () => {
+      await openBeforeMidnight()
+      vi.setSystemTime(new Date('2026-04-10T07:00:00Z'))
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(taskItem(toReview.reference)).toHaveTextContent('Prazo ultrapassado: 09/04/2026')
+      expect(api.listInbox).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it('shows each task’s reference, requester with their job title, workflow, step and due date', async () => {
     vi.mocked(api.listInbox).mockResolvedValue([toReview])
     openInboxOf(rui)
