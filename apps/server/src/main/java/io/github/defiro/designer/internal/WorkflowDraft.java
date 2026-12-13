@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -327,7 +328,7 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
             if (isBlank(question.label())) {
                 problems.add(new Problem(at + ".label", where + "falta o rótulo."));
             }
-            if (!FieldSpecification.TYPES.contains(question.type())) {
+            if (question.type() == null || !FieldSpecification.TYPES.contains(question.type())) {
                 problems.add(
                         new Problem(at + ".type", where + "o tipo de resposta " + question.type() + " não existe."));
             } else if (FieldSpecification.SINGLE_CHOICE.equals(question.type())
@@ -359,8 +360,10 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
         FieldSpecification end = fields.get(j);
         for (int i = 0; i < j; i++) {
             FieldSpecification start = fields.get(i);
-            if (start.id().equals(end.after())) {
-                return DATES.contains(end.type())
+            // A file may leave out an id, a type or a screen: they are missing, never an error of the server
+            if (Objects.equals(start.id(), end.after())) {
+                return end.type() != null
+                        && DATES.contains(end.type())
                         && end.type().equals(start.type())
                         && end.screen() != null
                         && end.screen().equals(start.screen());

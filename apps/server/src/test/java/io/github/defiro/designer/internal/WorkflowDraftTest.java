@@ -330,6 +330,32 @@ class WorkflowDraftTest {
     }
 
     @Test
+    void aQuestionWithNoIdBeforeAPeriodIsNotAnError() {
+        WorkflowDraft draft = asking(
+                new FieldSpecification(null, "Nota", "short-text", false, List.of(), "Datas", null),
+                new FieldSpecification("partida", "Partida", "date", true, List.of(), "Datas", null),
+                new FieldSpecification("regresso", "Regresso", "date", true, List.of(), "Datas", "partida"));
+
+        assertThat(draft.problems(CATALOGUE, GROUPS)).isEmpty();
+    }
+
+    @Test
+    void theEndOfAPeriodWithNoAnswerTypeIsListedAsAProblem() {
+        WorkflowDraft draft = asking(
+                new FieldSpecification("partida", "Partida", "date", true, List.of(), "Datas", null),
+                new FieldSpecification("regresso", "Regresso", null, true, List.of(), "Datas", "partida"));
+
+        assertThat(draft.problems(CATALOGUE, GROUPS))
+                .containsExactly(
+                        new Problem(
+                                "steps[0].fields[1].type",
+                                "Formulário do pedido, campo 2 («Regresso»): o tipo de resposta null não existe."),
+                        new Problem(
+                                "steps[0].fields[1].after",
+                                "Formulário do pedido, campo 2 («Regresso»): o período tem de começar numa data do mesmo tipo, antes deste campo e no mesmo ecrã."));
+    }
+
+    @Test
     void aQuestionsIdIsItsOwnInTheWholeWorkflowNotOnlyInItsStep() {
         Step review = complete("Verificação financeira")
                 .withFields(
