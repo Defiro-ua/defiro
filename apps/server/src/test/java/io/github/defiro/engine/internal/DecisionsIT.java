@@ -164,7 +164,7 @@ class DecisionsIT {
         assertThat(decisions.undo(submitted.task(), rui)).isPresent();
 
         String wait = "Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.";
-        assertThatThrownBy(() -> decisions.approve(next, carla))
+        assertThatThrownBy(() -> decisions.approve(next, Map.of(), carla))
                 .isInstanceOf(WaitException.class)
                 .hasMessage(wait);
         assertThatThrownBy(() -> decisions.take(next, carla)).hasMessage(wait);
@@ -187,7 +187,7 @@ class DecisionsIT {
         UUID again = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
 
         assertThat(again).as("a new task for the next step").isNotEqualTo(next);
-        assertThatThrownBy(() -> decisions.approve(next, person("carla")))
+        assertThatThrownBy(() -> decisions.approve(next, Map.of(), person("carla")))
                 .isInstanceOf(AlreadyDecidedException.class)
                 .hasMessage("Este pedido já foi tratado por Rui Matos, Chefe de Divisão.");
     }
@@ -200,7 +200,7 @@ class DecisionsIT {
         Person carla = person("carla");
         decisions.take(submitted.task(), carla);
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), carla))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), carla))
                 .isInstanceOf(NobodyToHandleException.class)
                 .hasMessage(
                         "Não é possível passar ao passo «Validação final»: ninguém o pode tratar (Recursos Humanos)."
@@ -236,7 +236,8 @@ class DecisionsIT {
 
     @Test
     void thereIsNoDecisionOnAnUnknownTask() {
-        assertThat(decisions.approve(UUID.randomUUID(), person("carla"))).isEmpty();
+        assertThat(decisions.approve(UUID.randomUUID(), Map.of(), person("carla")))
+                .isEmpty();
     }
 
     @Test
@@ -267,7 +268,7 @@ class DecisionsIT {
         // A double click on «Aprovar»
         List<Boolean> approved = Flows.race(() -> {
             try {
-                return decisions.approve(submitted.task(), carla).isPresent();
+                return decisions.approve(submitted.task(), Map.of(), carla).isPresent();
             } catch (AlreadyDecidedException late) {
                 return false;
             }
@@ -283,7 +284,7 @@ class DecisionsIT {
                 submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
         decisions.take(submitted.task(), person("carla"));
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), person("outra")))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), person("outra")))
                 .isInstanceOf(NotAllowedException.class);
     }
 
@@ -292,7 +293,7 @@ class DecisionsIT {
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), person("carla")))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), person("carla")))
                 .isInstanceOf(NotAllowedException.class);
     }
 
@@ -345,7 +346,7 @@ class DecisionsIT {
     // As in the web app: «Rever» takes the task, then «Aprovar»
     private Optional<Decisions.Decided> takeAndApprove(UUID task, Person person) {
         decisions.take(task, person);
-        return decisions.approve(task, person);
+        return decisions.approve(task, Map.of(), person);
     }
 
     private ProcedureSeed.Submitted submit(StepSpecification request, StepSpecification... reviews) {
