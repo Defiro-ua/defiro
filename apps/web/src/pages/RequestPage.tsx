@@ -41,7 +41,7 @@ const send = { returned: sendBack, rejected: reject }
 
 /**
  * E08 · Rever pedido (UC17): the request, its files, its path and its history, and, for a
- * candidate of the current step, the decision. The expenses and their total are UC15 (Dinis);
+ * candidate of the current step, the decision. The receipts of the expenses are among its files (UC15);
  * the notes are UC19, and returning and rejecting UC18. The requester sees here why it was
  * returned or rejected, and «Corrigir pedido» opens a returned one to correct it (UC20).
  */
