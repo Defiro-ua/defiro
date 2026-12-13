@@ -50,6 +50,7 @@ public class CreateWorkflowSteps {
     private final Browser ana = new Browser();
     private String draftId;
     private Map<String, Object> draft;
+    private String code;
     private Response response;
     private String lastStep;
     private DesignerScreen screen;
@@ -244,6 +245,22 @@ public class CreateWorkflowSteps {
         reviewStep.put("rejectReasons", List.of("Pedido não autorizado"));
         file = Map.of(
                 "schemaVersion", 1, "name", name, "steps", List.of(requestStep, reviewStep), "transitions", List.of());
+    }
+
+    @Given("the file's {string} and {string} both ask a question with the id {string}")
+    @SuppressWarnings("unchecked")
+    public void theFilesStepsBothAsk(String first, String second, String id) {
+        for (Object step : (List<Object>) file.get("steps")) {
+            Map<String, Object> asking = (Map<String, Object>) step;
+            if (asking.get("name").equals(first) || asking.get("name").equals(second)) {
+                Map<String, Object> question = FormFieldsSteps.field("Valor", "number", true, List.of());
+                question.put("id", id);
+                List<Object> fields =
+                        new java.util.ArrayList<>((List<Object>) asking.getOrDefault("fields", List.of()));
+                fields.add(question);
+                asking.put("fields", fields);
+            }
+        }
     }
 
     @When("she loads the file")
@@ -526,12 +543,48 @@ public class CreateWorkflowSteps {
         return (List<Map<String, Object>>) draft.get("steps");
     }
 
-    private void save() {
+    /**
+     * Creates another workflow, complete, with this name and the code of its initials, apart from the
+     * one she is designing (#95)
+     */
+    void createAnother(String name) {
+        Map<String, Object> other = as(sofia)
+                .body(Map.of("name", name))
+                .post(DRAFTS)
+                .then()
+                .statusCode(201)
+                .extract()
+                .jsonPath()
+                .getMap("$");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> request = new HashMap<>(((List<Map<String, Object>>) other.get("steps")).getFirst());
+        request.put("fields", List.of(FormFieldsSteps.field("Material pedido", "short-text", true, List.of())));
+        Map<String, Object> review = reviewStep("Validação da chefia", "Chefias da unidade do requerente", 5);
+        review.put("returnReasons", List.of("Preenchido incorretamente"));
+        review.put("rejectReasons", List.of("Pedido não autorizado"));
+        String id = (String) other.get("id");
         as(sofia)
-                .body(Map.of("name", draft.get("name"), "steps", steps()))
-                .put(DRAFTS + "/" + draftId)
+                .body(Map.of("name", name, "steps", List.of(request, review)))
+                .put(DRAFTS + "/" + id)
                 .then()
                 .statusCode(200);
+        as(sofia).post(DRAFTS + "/" + id + "/publish").then().statusCode(201);
+    }
+
+    /** The workflow's code, as she typed it (#95); until she does, the Designer takes the initials of the name */
+    void giveCode(String typed) {
+        code = typed;
+        save();
+    }
+
+    private void save() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("name", draft.get("name"));
+        body.put("steps", steps());
+        if (code != null) {
+            body.put("code", code);
+        }
+        as(sofia).body(body).put(DRAFTS + "/" + draftId).then().statusCode(200);
     }
 
     private Response load() {
