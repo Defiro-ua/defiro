@@ -25,9 +25,15 @@ class Staff {
         people.clear();
     }
 
-    /** Someone joins the organization, in a unit and groups (by name). */
+    /**
+     * Someone joins the organization, in a unit and groups (by name). A unit is a group too, with the
+     * people who work in it, as UC01 keeps them.
+     */
     Person join(String name, String unit, String jobTitle, String... groups) {
         UUID person = people.register(name, null, unit, jobTitle, null);
+        if (unit != null) {
+            people.join(person, people.group(unit));
+        }
         for (String group : groups) {
             people.join(person, people.group(group));
         }

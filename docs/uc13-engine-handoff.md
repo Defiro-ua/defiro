@@ -49,7 +49,7 @@
 
 ### 3. A task goes to specific people, chosen when it is created
 
-**Decided.** When a request reaches a step that waits, the Engine turns the step's rule (a group, a unit, the managers of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
+**Decided.** When a request reaches a step that waits, the Engine turns the step's rule (a group, the managers of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
 
 **Why.** It is the architecture's decision 5: the inbox is "tasks where I'm a candidate". If someone changes group later, the task stays with the people it was given to. And the rule that nobody decides their own request is applied once, when the task is created, instead of in every query.
 
@@ -93,15 +93,13 @@
 
 **Why.** It is the date retention periods will count from. A stored «overdue» flag would need a job to keep it right: an open task is overdue when its `due_on` is before today.
 
-### 9. A step handled by a unit goes to the unit
+### 9. A unit is a group
 
-**Decided** (2026-12-01). The plugin contract has a rule for a unit: `AssigneeRule.Unit(unitId)`, kept in `task.assignee_rule` as `{"type": "unit", "unitId": "Divisão Financeira"}`. Until defiro keeps units with an id (#73 keeps a person's unit as text), the unit's id is its name. «Chefias da unidade do requerente» is `AssigneeRule.ManagersOfRequesterUnit`: the people in the «Chefias» group who work in the requester's unit, as `Candidates` already chose them.
+**Decided** (Candeias, on #30, 2026-12-12). A step is handled by a group, or by «Chefias da unidade do requerente», as the Designer offers them (UC05). A unit of the organization, such as «Divisão Financeira», is a group too, and its people are the group's members. So the plugin contract has no rule for a unit: `AssigneeRule.Unit`, added on 2026-12-01 until we knew whether the Designer would offer units, is gone.
 
-**Why.** Before, a unit was given as `AssigneeRule.Group` with the unit's name where a group's id goes (Pedro's question on #74). A group's id and a unit's name are different things, so the rule says which one it holds.
+«Chefias da unidade do requerente» is `AssigneeRule.ManagersOfRequesterUnit`: the people in the «Chefias» group who work in the requester's unit.
 
-**What it changed.** `Candidates.ruleOf` gives a `Unit` rule for a name that is not a group of the organization, and `Candidates.stored` keeps it as `{"type": "unit", …}`. Who the candidates are does not change.
-
-**Since #86.** In UC01's model a unit is a group too (the dev data has the group «Divisão Financeira»), and the Designer only offers groups and «Chefias da unidade do requerente». So a step goes to a unit only when its name is not, or is no longer, a group. The Designer will not offer units, so this fallback can go (see [Still open](#still-open)).
+**What it changed** (proposed, for the team to confirm). A step keeps its group's name. When the organization has no group by that name, for example because it was renamed, the step has nobody to handle it, and whatever would take a request there is refused (409). Before, the Engine gave the step to whoever worked in a unit with that name. Publishing the workflow with the new group solves it for new requests only: a request already under way follows its own copy of the specification, so it waits until a group has the old name again.
 
 ## What the review stories added
 
@@ -255,7 +253,7 @@ UC13 (`NewRequests`, `NewRequestController`) does this in two requests from the 
 
 **Start: `POST /api/engine/procedures`** with `{"workflow": "<the Designer's draft id>"}`:
 - `201`: `{"reference": "AC-2026-0147", "requester": {"name", "jobTitle", "unit", "manager"}}`. The requester comes from the profile, and the form shows it pre-filled.
-- `403`: the person may not make this workflow's requests. Who may make them is whoever handles the request step: «Todos os trabalhadores» means everyone, otherwise it is a group or a unit (UC05).
+- `403`: the person may not make this workflow's requests. Who may make them is whoever handles the request step: «Todos os trabalhadores» means everyone, otherwise it is a group (UC05).
 - `404`: the workflow was never published.
 
 The request starts on the workflow's **latest** version.
@@ -311,7 +309,6 @@ If nobody can handle the first review step, nothing above is kept. A `failed` en
 
 **`assignee_rule`**, one per `AssigneeRule`:
 - `{"type": "group", "groupId": "<the group's id>"}`
-- `{"type": "unit", "unitId": "Divisão Financeira"}`
 - `{"type": "managers-of-requester-unit"}`
 - `{"type": "requester"}`
 
@@ -338,8 +335,7 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 
 ## Still open
 
-1. **Units.** A step is handled by a group, or by «Chefias da unidade do requerente»: the Designer offers no unit (Candeias, on #30, 2026-12-12). So `AssigneeRule.Unit` can go from the Engine and the plugin contract, with the tests that send a step to a unit. Until then it stays as the fallback (decision 9).
-2. **Requests started and never submitted, and their files** (Pedro, on #83 and #84). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, and the files attached to it stay with it, so those rows and their bytes pile up. Who removes them, and after how long? And should a request have a limit on how many files it takes? Files attached while correcting a returned request (UC20) are left behind the same way if the reviewer undoes the return and then approves or rejects the request: only a resubmission moves them to the request, so the reviewer never sees them and the requester can no longer remove them (Daniel, on #85).
+1. **Requests started and never submitted, and their files** (Pedro, on #83 and #84). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, and the files attached to it stay with it, so those rows and their bytes pile up. Who removes them, and after how long? And should a request have a limit on how many files it takes? Files attached while correcting a returned request (UC20) are left behind the same way if the reviewer undoes the return and then approves or rejects the request: only a resubmission moves them to the request, so the reviewer never sees them and the requester can no longer remove them (Daniel, on #85).
 
 **Proposed for UC13 (2026-12-02) and UC15, for the team to confirm:**
 - **NIF and IBAN are stored encrypted** (legal requirements §3.2 and §7.2). `ProtectedFields` encrypts each value on its own, with AES-256-GCM and the request and the question bound into it, when `Procedures.addVersion` stores a version, and decrypts it when the Engine reads one. Until UC04 gives each field a data category, the answer types `nif` and `iban` are what make a field protected. The key is `defiro.engine.protected-fields-key`, from the environment outside development (README). An answer stored before this is read as it is: `request_data` never changes, so it can't be encrypted afterwards.
