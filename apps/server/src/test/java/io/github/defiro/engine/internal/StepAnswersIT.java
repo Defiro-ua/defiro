@@ -21,7 +21,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * A review step's answers (#102) keep a NIF or an IBAN encrypted, as the request's are (#91): in the
- * reviewer's draft and in her approval, read back as she typed it, and never in the history.
+ * reviewer's draft and in her approval, read back as she typed it, and never in the history. Her
+ * draft keeps only answers to the step's questions.
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -98,14 +99,37 @@ class StepAnswersIT {
                 .allSatisfy(entry -> assertThat(String.valueOf(entry.details())).doesNotContain("1234567890163"));
     }
 
+    // As a client other than the web app could send it: a NIF as a number, and an answer to no question
+    @Test
+    void herDraftHasOnlyTheStepsQuestionsAndANifSentAsANumberIsEncryptedToo() {
+        assertThat(decisions.keepAnswers(task, Map.of("nif", 234567414, "destino", "Lisboa"), carla))
+                .isTrue();
+
+        assertThat(stored("nif")).startsWith("enc:v1:").doesNotContain("234567414");
+        assertThat(jdbc.sql(
+                                "select jsonb_exists(answers, 'destino') from engine.step_answers where procedure = :procedure")
+                        .param("procedure", procedure)
+                        .query(Boolean.class)
+                        .single())
+                .as("an answer to no question of the step")
+                .isFalse();
+        assertThat(requests.open(reference, carla).orElseThrow().stepForm().answers())
+                .containsExactly(Map.entry("nif", "234567414"));
+    }
+
     private String stored() {
-        return jdbc.sql("select answers ->> 'iban' from engine.step_answers where procedure = :procedure")
+        return stored("iban");
+    }
+
+    private String stored(String question) {
+        return jdbc.sql("select answers ->> :question from engine.step_answers where procedure = :procedure")
+                .param("question", question)
                 .param("procedure", procedure)
                 .query(String.class)
                 .single();
     }
 
-    // A request with a destination, then a review step that asks its reviewer for an IBAN
+    // A request with a destination, then a review step that asks its reviewer for a NIF and an IBAN
     private void deploy(UUID draft, Person publisher) {
         StepSpecification request = new StepSpecification(
                 UUID.randomUUID().toString(),
@@ -124,7 +148,9 @@ class StepAnswersIT {
                 5,
                 List.of(),
                 List.of(),
-                List.of(new FieldSpecification("iban", "IBAN", "iban", true, List.of())));
+                List.of(
+                        new FieldSpecification("nif", "NIF", "nif", false, List.of()),
+                        new FieldSpecification("iban", "IBAN", "iban", true, List.of())));
         List<StepSpecification> steps = List.of(request, review);
         deployment.deploy(
                 new WorkflowSpecification(

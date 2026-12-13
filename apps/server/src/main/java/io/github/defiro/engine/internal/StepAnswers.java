@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -85,9 +86,24 @@ class StepAnswers {
                         .param("person", person.id())
                         .param("name", person.name())
                         .param("jobTitle", person.jobTitle())
-                        .param("answers", stored(procedure, step, answers))
+                        .param("answers", stored(procedure, step, draft(step.fields(), answers)))
                         .update()
                 == 1;
+    }
+
+    // A draft is not checked as an approval is, but it keeps only answers to the step's questions, and
+    // a NIF or an IBAN as text, which is what ProtectedFields encrypts, whatever the client sent
+    private static Map<String, Object> draft(List<FieldSpecification> questions, Map<String, Object> answers) {
+        Map<String, Object> draft = new LinkedHashMap<>();
+        for (FieldSpecification question : questions) {
+            Object answer = answers.get(question.id());
+            if (answer == null || Answers.FILES.equals(question.type())) {
+                continue;
+            }
+            boolean secret = Answers.NIF.equals(question.type()) || Answers.IBAN.equals(question.type());
+            draft.put(question.id(), secret ? String.valueOf(answer) : answer);
+        }
+        return draft;
     }
 
     /** The approval's answers, checked: the reviewer's draft of that step is no longer needed. */
