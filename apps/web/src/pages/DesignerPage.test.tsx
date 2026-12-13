@@ -568,6 +568,42 @@ describe('the screens of the request form (#95)', () => {
     ])
   })
 
+  it('moves a question to the screen typed only once she leaves the field, not while she types', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(
+      asking(on('Dados', 'NIF', { type: 'nif' }), on('Datas', 'Partida', { type: 'date' }), on('Transporte', 'Meio'), on(null, 'Nota')),
+    )
+    const user = open('/workflows/criar/d1?ecra=campo:Nota')
+    await question()
+
+    await user.type(screen.getByLabelText(/^Ecrã/), 'Dados bancários')
+    expect(screen.getByLabelText(/^Ecrã/)).toHaveValue('Dados bancários')
+    await user.tab()
+    await user.click(screen.getByRole('button', { name: 'Guardar o campo' }))
+
+    expect(await question()).toHaveTextContent('Que dados pede ao requerente?')
+    expect(savedFields()?.map((f) => [f.label, f.screen])).toEqual([
+      ['NIF', 'Dados'],
+      ['Partida', 'Datas'],
+      ['Meio', 'Transporte'],
+      ['Nota', 'Dados bancários'],
+    ])
+  })
+
+  it('confirms the screen typed with Enter, and moves on with the next one', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(travel())
+    const user = open('/workflows/criar/d1?ecra=campo:Partida')
+    await question()
+
+    await user.clear(screen.getByLabelText(/^Ecrã/))
+    await user.type(screen.getByLabelText(/^Ecrã/), 'Dados{Enter}')
+    expect(screen.getByLabelText(/^Ecrã/)).toHaveValue('Dados')
+    expect(api.saveDraft).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
+
+    expect(await question()).toHaveTextContent('Que dados pede ao requerente?')
+    expect(savedFields()?.map((f) => f.screen)).toEqual(['Dados', 'Dados', 'Dados'])
+  })
+
   it('shows the screen of each question in the review', async () => {
     vi.mocked(api.loadDraft).mockResolvedValue(travel())
     open('/workflows/criar/d1?ecra=rever')
