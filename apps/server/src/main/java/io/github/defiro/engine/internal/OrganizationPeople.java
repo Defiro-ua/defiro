@@ -80,12 +80,4 @@ class OrganizationPeople {
                 .query(UUID.class)
                 .list();
     }
-
-    /** The active people who work in the unit. */
-    List<UUID> inUnit(String unit) {
-        return jdbc.sql("select id from identity.app_user where department = :unit and active")
-                .param("unit", unit)
-                .query(UUID.class)
-                .list();
-    }
 }
