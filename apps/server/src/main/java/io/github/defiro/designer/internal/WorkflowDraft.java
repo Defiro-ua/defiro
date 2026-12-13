@@ -73,7 +73,8 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
                         step.deadline(),
                         step.returnReasons(),
                         step.rejectReasons(),
-                        step.fields()))
+                        step.fields(),
+                        step.seesProtectedFields()))
                 .toList();
         return new WorkflowDraft(file.name(), file.code(), path);
     }
@@ -152,7 +153,8 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
                         step.deadline(),
                         step.returnReasons(),
                         step.rejectReasons(),
-                        published(step.fields())))
+                        published(step.fields()),
+                        step.seesProtectedFields()))
                 .toList();
         List<Transition> transitions = new ArrayList<>();
         String request = steps.getFirst().id();
@@ -268,6 +270,13 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
         }
         if (!is(step, SUBMISSION)) {
             problems.addAll(problemsOfDecision(step, field, where));
+        }
+        if (is(step, SUBMISSION) && Boolean.TRUE.equals(step.seesProtectedFields())) {
+            problems.add(
+                    new Problem(
+                            field + ".seesProtectedFields",
+                            where
+                                    + "quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido."));
         }
         if (k > 0) {
             problems.addAll(problemsOfQuestions(k, field, stepName));

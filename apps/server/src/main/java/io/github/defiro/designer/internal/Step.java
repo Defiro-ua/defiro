@@ -25,12 +25,27 @@ record Step(
         Integer deadline,
         List<String> returnReasons,
         List<String> rejectReasons,
-        List<FieldSpecification> fields) {
+        List<FieldSpecification> fields,
+        Boolean seesProtectedFields) {
 
     Step {
+        seesProtectedFields = Boolean.TRUE.equals(seesProtectedFields);
         returnReasons = returnReasons == null ? List.of() : List.copyOf(returnReasons);
         rejectReasons = rejectReasons == null ? List.of() : List.copyOf(rejectReasons);
         fields = fields == null ? List.of() : arranged(fields);
+    }
+
+    /** A step that sees the NIF and the IBAN masked, as a step does until the Workflow Manager marks it */
+    Step(
+            String id,
+            PluginRef plugin,
+            String name,
+            String handledBy,
+            Integer deadline,
+            List<String> returnReasons,
+            List<String> rejectReasons,
+            List<FieldSpecification> fields) {
+        this(id, plugin, name, handledBy, deadline, returnReasons, rejectReasons, fields, false);
     }
 
     /**
@@ -49,22 +64,31 @@ record Step(
     }
 
     Step withPlugin(PluginRef newPlugin) {
-        return new Step(id, newPlugin, name, handledBy, deadline, returnReasons, rejectReasons, fields);
+        return new Step(
+                id, newPlugin, name, handledBy, deadline, returnReasons, rejectReasons, fields, seesProtectedFields);
     }
 
     Step withHandledBy(String newHandledBy) {
-        return new Step(id, plugin, name, newHandledBy, deadline, returnReasons, rejectReasons, fields);
+        return new Step(
+                id, plugin, name, newHandledBy, deadline, returnReasons, rejectReasons, fields, seesProtectedFields);
     }
 
     Step withDeadline(Integer newDeadline) {
-        return new Step(id, plugin, name, handledBy, newDeadline, returnReasons, rejectReasons, fields);
+        return new Step(
+                id, plugin, name, handledBy, newDeadline, returnReasons, rejectReasons, fields, seesProtectedFields);
     }
 
     Step withReasons(List<String> newReturnReasons, List<String> newRejectReasons) {
-        return new Step(id, plugin, name, handledBy, deadline, newReturnReasons, newRejectReasons, fields);
+        return new Step(
+                id, plugin, name, handledBy, deadline, newReturnReasons, newRejectReasons, fields, seesProtectedFields);
     }
 
     Step withFields(List<FieldSpecification> newFields) {
-        return new Step(id, plugin, name, handledBy, deadline, returnReasons, rejectReasons, newFields);
+        return new Step(
+                id, plugin, name, handledBy, deadline, returnReasons, rejectReasons, newFields, seesProtectedFields);
+    }
+
+    Step withSeesProtectedFields(boolean inFull) {
+        return new Step(id, plugin, name, handledBy, deadline, returnReasons, rejectReasons, fields, inFull);
     }
 }

@@ -60,6 +60,11 @@ export type Step = {
   rejectReasons: string[]
   /** The questions of the step's form: the request form, or what the step's reviewer records (#92) */
   fields: Field[]
+  /**
+   * Whether whoever handles the step sees the NIF and the IBAN in full: the other steps see them
+   * masked, and the requester always sees their own (pending alterations §2.3). Unmarked when missing
+   */
+  seesProtectedFields?: boolean
 }
 
 /** `code` starts the references of the requests, such as AC (#95); a draft with none takes the initials of its name */
@@ -78,6 +83,7 @@ export type DraftChange =
   | { t: 'name'; v: string }
   | { t: 'step'; step: string; k: 'name' | 'handledBy'; v: string }
   | { t: 'deadline'; step: string; v: string }
+  | { t: 'seesProtectedFields'; step: string; v: boolean }
   | { t: 'addStep'; id: string; plugin: PluginRef }
   | { t: 'removeStep'; step: string }
   | { t: 'moveStep'; step: string; by: -1 | 1 }
@@ -127,6 +133,8 @@ export function changeDraft(d: Draft, c: DraftChange): Draft {
       const digits = c.v.replace(/\D/g, '')
       return update(c.step, (s) => ({ ...s, deadline: digits ? Number(digits) : null }))
     }
+    case 'seesProtectedFields':
+      return update(c.step, (s) => ({ ...s, seesProtectedFields: c.v }))
     case 'addStep':
       return { ...d, steps: withStep(steps, c.id, c.plugin) }
     case 'removeStep':
@@ -195,6 +203,7 @@ function withStep(steps: Step[], id: string, plugin: PluginRef): Step[] {
     returnReasons: ['Preenchido incorretamente'],
     rejectReasons: ['Pedido não autorizado'],
     fields: [],
+    seesProtectedFields: false,
   }
   const at = final >= 0 ? final : steps.length
   return [...steps.slice(0, at), step, ...steps.slice(at)]
@@ -390,7 +399,14 @@ export function problemsOf(d: Draft): Problem[] {
     const where = named + ': '
     if (blank(s.name)) problems.push({ field: `${field}.name`, message: where + 'falta o nome.' })
     if (blank(s.handledBy)) problems.push({ field: `${field}.handledBy`, message: where + 'escolha quem trata.' })
-    if (isRequest(s)) return
+    if (isRequest(s)) {
+      if (s.seesProtectedFields)
+        problems.push({
+          field: `${field}.seesProtectedFields`,
+          message: where + 'quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido.',
+        })
+      return
+    }
     if (s.deadline === null) problems.push({ field: `${field}.deadline`, message: where + 'indique o prazo legal, de 1 a 90 dias úteis.' })
     else if (s.deadline < 1 || s.deadline > 90) problems.push({ field: `${field}.deadline`, message: where + 'o prazo legal tem de ser de 1 a 90 dias úteis.' })
     if (!s.returnReasons.length && !s.rejectReasons.length)

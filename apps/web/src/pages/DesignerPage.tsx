@@ -496,6 +496,23 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
           {fq.error && <FieldError id={'erro-' + fq.id}>{fq.error}</FieldError>}
           {groupCards('quem-' + step.id, step.handledBy, (g) => change({ t: 'step', step: step.id, k: 'handledBy', v: g }), groups.handlers)}
         </fieldset>
+        {/* Pending alterations §2.3: the Engine masks the NIF and the IBAN for every step not marked */}
+        <label className={cardClass(!!step.seesProtectedFields, 'max-w-[560px] items-center self-start')}>
+          <input
+            type="checkbox"
+            checked={!!step.seesProtectedFields}
+            onChange={(e) => change({ t: 'seesProtectedFields', step: step.id, v: e.target.checked })}
+            aria-labelledby="ve-protegidos"
+            aria-describedby="ajuda-protegidos"
+            className={radioClass}
+          />
+          <span className="text-[15px] leading-[21px] font-semibold">
+            <span id="ve-protegidos">Vê o NIF e o IBAN por inteiro</span>
+            <span id="ajuda-protegidos" className="mt-0.5 block text-label-sm leading-[18px] font-normal text-ink-3">
+              Nos outros passos aparecem escondidos, por exemplo PT50 •••• 9015 4. Quem faz o pedido vê sempre os seus.
+            </span>
+          </span>
+        </label>
       </div>
     )
   } else if (step && kind === 'pp') {
@@ -834,7 +851,8 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             rot: `${i + 2}. ${stepName(s)}`,
             v:
               `${s.handledBy || 'Falta escolher quem trata'} · ${s.deadline ? s.deadline + ' dias úteis' : 'sem prazo'} · ${s.returnReasons.length} para devolver, ${s.rejectReasons.length} para rejeitar` +
-              (s.fields.length ? ` · campos: ${s.fields.map(fieldTitle).join(', ')}` : ''),
+              (s.fields.length ? ` · campos: ${s.fields.map(fieldTitle).join(', ')}` : '') +
+              (s.seesProtectedFields ? ' · vê o NIF e o IBAN por inteiro' : ''),
           })),
           ofPath,
         )}
