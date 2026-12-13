@@ -202,6 +202,35 @@ describe('the task inbox (UC27)', () => {
       expect(taskItem(toReview.reference)).toHaveTextContent('Prazo ultrapassado: 09/04/2026')
     })
 
+    it('checks again shortly after midnight if the server still had yesterday’s date', async () => {
+      await openBeforeMidnight()
+      vi.mocked(api.listInbox).mockResolvedValueOnce([{ ...toReview, deadlineState: 'TODAY' }])
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+      expect(taskItem(toReview.reference)).toHaveTextContent('Vence hoje')
+      await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000))
+      expect(taskItem(toReview.reference)).toHaveTextContent('Prazo ultrapassado')
+    })
+
+    it('ignores a late response from a tab waking up just after midnight', async () => {
+      await openBeforeMidnight()
+      vi.setSystemTime(new Date('2026-04-09T23:00:01Z'))
+      let finish!: (items: api.InboxItem[]) => void
+      vi.mocked(api.listInbox).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'))
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      expect(api.listInbox).toHaveBeenCalledTimes(2)
+      await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000))
+      expect(taskItem(toReview.reference)).toHaveTextContent('Prazo ultrapassado')
+      await act(async () => finish([{ ...toReview, deadlineState: 'TODAY' }]))
+      expect(taskItem(toReview.reference)).toHaveTextContent('Prazo ultrapassado')
+    })
+
     it('catches up once when a suspended tab becomes visible and focused', async () => {
       await openBeforeMidnight()
       vi.setSystemTime(new Date('2026-04-10T07:00:00Z'))
@@ -211,6 +240,30 @@ describe('the task inbox (UC27)', () => {
       })
       expect(taskItem(toReview.reference)).toHaveTextContent('Prazo ultrapassado: 09/04/2026')
       expect(api.listInbox).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps the previous tasks when waking offline and retries on focus the same day', async () => {
+      await openBeforeMidnight()
+      vi.setSystemTime(new Date('2026-04-10T07:00:00Z'))
+      vi.mocked(api.listInbox).mockRejectedValueOnce(new Error('offline'))
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      expect(taskItem(toReview.reference)).toHaveTextContent('Vence hoje')
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(taskItem(toReview.reference)).toHaveTextContent('Prazo ultrapassado')
+    })
+
+    it('retries a failed first load at the next hour', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-04-09T08:59:30Z'))
+      vi.mocked(api.listInbox).mockRejectedValueOnce(new Error('offline')).mockResolvedValue([toReview])
+      await act(async () => openInboxOf(rui))
+      expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível ler as tarefas')
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+      expect(taskItem(toReview.reference)).toHaveTextContent('Prazo: 09/04/2026')
     })
   })
 

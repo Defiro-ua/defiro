@@ -35,32 +35,38 @@ export function InboxPage() {
   const [items, setItems] = useState<InboxItem[] | null | 'failed'>(null)
 
   useEffect(() => {
-    let requestedDay = ''
+    const hour = 3_600_000
+    const margin = 2 * 60_000
+    let requested: { day: string; provisional: boolean } | undefined
     let timer: number
 
-    // The engine owns the deadline states. Ask once per Lisbon day, including after a suspended tab wakes up.
     function refresh() {
-      const today = lisbonDay.format(new Date())
-      if (today === requestedDay) return
-      requestedDay = today
+      const now = Date.now()
+      const day = lisbonDay.format(now)
+      // The browser can be ahead of the engine. Recheck any midnight reading at 00:02 in Lisbon.
+      const provisional = day !== lisbonDay.format(now - margin)
+      // Lisbon midnight always falls on a UTC hour boundary, including on clock-change weekends.
+      window.clearTimeout(timer)
+      timer = window.setTimeout(refresh, (provisional ? margin : hour) - (now % hour))
+
+      if (requested?.day === day && requested.provisional === provisional) return
+      const request = { day, provisional }
+      requested = request
       listInbox().then(
-        (list) => today === requestedDay && setItems(list),
-        () => today === requestedDay && setItems('failed'),
+        (list) => request === requested && setItems(list),
+        () => {
+          if (request !== requested) return
+          requested = undefined
+          setItems((previous) => previous ?? 'failed')
+        },
       )
     }
 
-    // Lisbon midnight always falls on a UTC hour boundary, including on clock-change weekends.
-    function schedule() {
-      refresh()
-      const hour = 3_600_000
-      timer = window.setTimeout(schedule, hour - (Date.now() % hour))
-    }
-
-    schedule()
+    refresh()
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('focus', refresh)
     return () => {
-      requestedDay = ''
+      requested = undefined
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('focus', refresh)
