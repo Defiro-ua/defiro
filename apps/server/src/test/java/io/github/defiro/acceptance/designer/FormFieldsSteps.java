@@ -157,6 +157,22 @@ public class FormFieldsSteps {
                 .body(stepPath(step) + ".fields[0].required", equalTo(true));
     }
 
+    @Given("the request form asks {string} with the id {string}")
+    public void theRequestFormAsksWithTheId(String label, String id) {
+        Map<String, Object> question = field(label, "number", true, List.of());
+        question.put("id", id);
+        designer.requestFields().add(question);
+        designer.saveDraft();
+    }
+
+    @Given("{string} asks its reviewer {string} with the id {string}")
+    public void asksItsReviewerWithTheId(String step, String label, String id) {
+        Map<String, Object> question = field(label, "number", true, List.of());
+        question.put("id", id);
+        reviewerFields(step).add(question);
+        designer.saveDraft();
+    }
+
     @Given("{string} asks its reviewer a question with no label")
     public void asksItsReviewerAQuestionWithNoLabel(String step) {
         reviewerFields(step).add(field("", "short-text", false, List.of()));

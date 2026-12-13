@@ -107,6 +107,22 @@ Feature: Define the form fields of each step
       When she creates the workflow
       Then it is refused with "Passo 3 («Verificação financeira»), campo 1: falta o rótulo."
 
+  Rule: Each question has an id of its own in the whole workflow
+    # With the same id in two steps, the designer could not tell the questions apart (#93)
+
+    Scenario: A file that gives two questions the same id is not loaded
+      Given she has the file of the workflow "Horas extraordinárias" with the path "Pedido", "Validação da chefia"
+      And the file's "Pedido" and "Validação da chefia" both ask a question with the id "valor"
+      When she loads the file
+      Then the file is refused with "O ficheiro tem mais do que uma pergunta com o id «valor». Cada pergunta precisa de um id só seu."
+
+    Scenario: A workflow that gives two questions the same id cannot be created
+      Given the workflow is complete
+      And the request form asks "Valor pedido" with the id "valor"
+      And "Verificação financeira" asks its reviewer "Valor a reembolsar" with the id "valor"
+      When she creates the workflow
+      Then it is refused with "Passo 3 («Verificação financeira»), campo 1 («Valor a reembolsar»): o id «valor» já é de outra pergunta."
+
   Rule: Only the request needs at least one question
 
     Scenario: A review step with no fields
