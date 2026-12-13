@@ -84,26 +84,27 @@ class DraftFilesIT {
     }
 
     @Test
-    void aDeadlineOnTheRequestIsRefusedBeforeSavingTheDraft() throws Exception {
+    void anOldFileLosesOnlyTheRequestDeadlineWhenLoaded() throws Exception {
         String file = """
                 {"schemaVersion": 1, "name": "Ajudas de custo",
                  "steps": [{"id": "p", "plugin": {"name": "submission", "version": "0.1.0"}, "name": "Pedido",
                             "deadline": 7, "returnReasons": [], "rejectReasons": []},
                            {"id": "r", "plugin": {"name": "review", "version": "0.1.0"}, "name": "Revisão",
                             "deadline": 5, "returnReasons": [], "rejectReasons": []}]}""";
-        int before = drafts.all().size();
 
         mvc.perform(post("/api/designer/drafts/import")
                         .with(signedInAs(sofia))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(file))
-                .andExpect(status().isBadRequest())
-                .andExpect(
-                        jsonPath("$.detail")
-                                .value(
-                                        "O passo «Pedido» não tem prazo. No ficheiro, defina «deadline» como null nesse passo."));
-        assertThat(drafts.all()).hasSize(before);
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Defiro-Request-Deadline-Removed", "true"))
+                .andExpect(jsonPath("$.steps[0].deadline").isEmpty())
+                .andExpect(jsonPath("$.steps[1].deadline").value(5));
+        assertThat(drafts.all()).singleElement().satisfies(stored -> {
+            assertThat(stored.draft().steps().getFirst().deadline()).isNull();
+            assertThat(stored.draft().steps().getLast().deadline()).isEqualTo(5);
+        });
     }
 
     @Test
@@ -122,6 +123,7 @@ class DraftFilesIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(file))
                 .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Defiro-Request-Deadline-Removed"))
                 .andExpect(jsonPath("$.name").value("Horas extraordinárias"))
                 .andExpect(jsonPath("$.steps[0].name").value("Pedido"))
                 .andExpect(jsonPath("$.steps[0].fields[0].label").value("Transporte"))

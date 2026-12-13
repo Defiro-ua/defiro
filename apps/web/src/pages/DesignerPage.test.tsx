@@ -7,6 +7,7 @@ import type { StoredDraft } from '../api/designer'
 import type { Profile } from '../api/session'
 import type { Field, Step } from '../designer/draft'
 import { DesignerPage } from './DesignerPage'
+import { WorkflowsPage } from './WorkflowsPage'
 
 vi.mock('../api/designer')
 
@@ -109,6 +110,28 @@ afterEach(() => {
 })
 
 describe('creating a workflow', () => {
+  it('explains why the request deadline was removed when opening an old file for review', async () => {
+    const draft = stored('Ajudas de custo', reviewStep('a', 'Validação da chefia'))
+    vi.mocked(api.importDraft).mockResolvedValue({ loaded: true, draft, requestDeadlineRemoved: true })
+    vi.mocked(api.loadDraft).mockResolvedValue(draft)
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/workflows']}>
+        <Routes>
+          <Route element={<Outlet context={sofia} />}>
+            <Route path="/workflows" element={<WorkflowsPage />} />
+            <Route path="/workflows/criar/:id" element={<DesignerPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await user.upload(await screen.findByLabelText('Carregar ficheiro'), new File(['{}'], 'antigo.json', { type: 'application/json' }))
+
+    expect(await screen.findByText('O prazo do passo «Pedido» foi removido.')).toBeVisible()
+    expect(screen.getByText(/Prazo total: 5 dias úteis/)).toBeVisible()
+  })
+
   it('starts a draft and opens it on the name, the first of five screens', async () => {
     vi.mocked(api.startDraft).mockResolvedValue(stored(''))
     vi.mocked(api.loadDraft).mockResolvedValue(stored(''))

@@ -15,6 +15,7 @@ import {
   type StoredDraft,
 } from '../api/designer'
 import { IconButton } from '../components/Button'
+import { Flash, type Notice } from '../components/Flash'
 import { Chip } from '../components/Chip'
 import { ArrowHint, FieldError, Req, StepError, WizardFooter } from '../components/form'
 import { Icon } from '../components/Icon'
@@ -48,6 +49,7 @@ import { focusSoon } from '../lib/focus'
 import { cardClass, describedBy, enterMovesOn, inputClass, primarySmall, radioClass, secondaryMedium, secondarySmall } from '../lib/formStyles'
 import { useProfile } from '../lib/useProfile'
 import { workingDays, workingDayUnit } from '../lib/workingDays'
+import { useArrival } from '../review/useArrival'
 import { paths } from '../routes'
 import { FieldEditor, FieldList } from './RequestFormScreens'
 
@@ -110,6 +112,7 @@ export function DesignerPage() {
 function Designer({ id, draft: first, types, groups }: Loaded) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  const [notice, setNotice] = useState<Notice | null>(useArrival().notice ?? null)
   const [draft, setDraft] = useState(first)
   // Keep the text being edited on this screen. The draft can only store a number or null.
   const [deadlineText, setDeadlineText] = useState<string | null>(null)
@@ -867,6 +870,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   const question = questions[kind]
   return (
     <WizardLayout title={draft.name ? 'Novo workflow · ' + draft.name : 'Novo workflow'} pct={pct} exitTo={paths.workflows} exitSr="sem criar o workflow">
+      <Flash notice={notice} onClose={() => setNotice(null)} />
       <div className={cx('flex w-full flex-wrap items-start gap-x-10 gap-y-8', step ? 'max-w-[1180px]' : 'max-w-[900px]')}>
         <form
           noValidate
