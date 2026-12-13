@@ -305,6 +305,15 @@ export function FieldEditor({
   const options = fieldState(`${at}.options`, 'ajuda-cp-opcoes')
   const period = fieldState(`${at}.after`)
   const types = partner ? answerTypes.filter((a) => dateTypes.includes(a.type)) : answerTypes
+  // The screen typed moves the question only when she leaves the field: while she types «Dados
+  // bancários», the question would pass through «Dados» and end up in the middle of the form
+  const [typed, setTyped] = useState<{ field: string; v: string } | null>(null)
+  const where = typed?.field === q.id ? typed.v : (q.screen ?? '')
+  const applyScreen = () => {
+    if (typed?.field !== q.id) return
+    change({ t: 'screen', field: q.id, v: typed.v })
+    setTyped(null)
+  }
   return (
     <div className="flex flex-col gap-6">
       <div className="flex max-w-[560px] flex-col gap-1.5">
@@ -340,8 +349,15 @@ export function FieldEditor({
             type="text"
             autoComplete="off"
             list="ecras"
-            value={q.screen ?? ''}
-            onChange={(e) => change({ t: 'screen', field: q.id, v: e.target.value })}
+            value={where}
+            onChange={(e) => setTyped({ field: q.id, v: e.target.value })}
+            onBlur={applyScreen}
+            onKeyDown={(e) => {
+              // Enter confirms the screen typed, as when choosing a suggestion; the next one moves on
+              if (e.key !== 'Enter' || typed?.field !== q.id) return
+              e.preventDefault()
+              applyScreen()
+            }}
             aria-describedby="ajuda-cp-ecra"
             className={inputClass(false, 'px-3.5')}
           />

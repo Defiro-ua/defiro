@@ -28,7 +28,7 @@ API, for Workflow Managers only:
 | `steps[].returnReasons` | Why the step may return the request to the requester, to be corrected. |
 | `steps[].rejectReasons` | Why the step may reject the request for good. |
 | `steps[].fields` | The questions of the step's form. The request's are the request form (UC04), which asks at least one; name, organizational unit and manager are never questions there: they come from the requester's profile. A review step's are what its reviewer records, such as «Valor a reembolsar» (#92); most have `[]`. |
-| `steps[].fields[].id` | The question's id, unique in the step. |
+| `steps[].fields[].id` | The question's id, unique in the whole workflow, not only in its step: the answers of a request and of each review are kept by it. A file that repeats one is not loaded. |
 | `steps[].fields[].label` | The question, as the requester (or the step's reviewer) reads it, for example «Material pedido». |
 | `steps[].fields[].type` | The answer type: `short-text`, `long-text`, `number`, `date`, `date-time`, `yes-no`, `single-choice`, `files`, `nif` (a Portuguese NIF, 9 digits) or `iban` (a Portuguese IBAN, PT50 and 21 digits). The Engine checks the NIF and the IBAN, digits included, and keeps them without spaces. |
 | `steps[].fields[].required` | Whether it must be answered; an optional one says «(opcional)» in the form. |

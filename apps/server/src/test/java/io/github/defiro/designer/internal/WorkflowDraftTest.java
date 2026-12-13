@@ -330,6 +330,67 @@ class WorkflowDraftTest {
     }
 
     @Test
+    void aQuestionWithNoIdBeforeAPeriodIsNotAnError() {
+        WorkflowDraft draft = asking(
+                new FieldSpecification(null, "Nota", "short-text", false, List.of(), "Datas", null),
+                new FieldSpecification("partida", "Partida", "date", true, List.of(), "Datas", null),
+                new FieldSpecification("regresso", "Regresso", "date", true, List.of(), "Datas", "partida"));
+
+        assertThat(draft.problems(CATALOGUE, GROUPS)).isEmpty();
+    }
+
+    @Test
+    void theEndOfAPeriodWithNoAnswerTypeIsListedAsAProblem() {
+        WorkflowDraft draft = asking(
+                new FieldSpecification("partida", "Partida", "date", true, List.of(), "Datas", null),
+                new FieldSpecification("regresso", "Regresso", null, true, List.of(), "Datas", "partida"));
+
+        assertThat(draft.problems(CATALOGUE, GROUPS))
+                .containsExactly(
+                        new Problem(
+                                "steps[0].fields[1].type",
+                                "Formulário do pedido, campo 2 («Regresso»): o tipo de resposta null não existe."),
+                        new Problem(
+                                "steps[0].fields[1].after",
+                                "Formulário do pedido, campo 2 («Regresso»): o período tem de começar numa data do mesmo tipo, antes deste campo e no mesmo ecrã."));
+    }
+
+    @Test
+    void aQuestionsIdIsItsOwnInTheWholeWorkflowNotOnlyInItsStep() {
+        Step review = complete("Verificação financeira")
+                .withFields(
+                        List.of(new FieldSpecification("material", "Valor a reembolsar", "number", true, List.of())));
+
+        WorkflowDraft draft = withSteps(review);
+
+        assertThat(draft.problems(CATALOGUE, GROUPS))
+                .containsExactly(
+                        new Problem(
+                                "steps[1].fields[0].id",
+                                "Passo 2 («Verificação financeira»), campo 1 («Valor a reembolsar»): o id «material» já é de outra pergunta."));
+        assertThat(draft.repeatedQuestionId()).contains("material");
+    }
+
+    @Test
+    void twoQuestionsOfTheSameStepCannotShareAnId() {
+        WorkflowDraft draft =
+                asking(MATERIAL, new FieldSpecification("material", "Transporte", "short-text", false, List.of()));
+
+        assertThat(draft.problems(CATALOGUE, GROUPS))
+                .containsExactly(new Problem(
+                        "steps[0].fields[1].id",
+                        "Formulário do pedido, campo 2 («Transporte»): o id «material» já é de outra pergunta."));
+        assertThat(draft.repeatedQuestionId()).contains("material");
+    }
+
+    @Test
+    void aWorkflowWhoseQuestionsHaveIdsOfTheirOwnRepeatsNone() {
+        assertThat(withSteps(complete("Verificação financeira").withFields(List.of(AMOUNT)))
+                        .repeatedQuestionId())
+                .isEmpty();
+    }
+
+    @Test
     void aReviewStepsQuestionsGoIntoTheWorkflowFileAndComeBack() {
         WorkflowDraft draft = withSteps(complete("Verificação financeira").withFields(List.of(AMOUNT)));
 
