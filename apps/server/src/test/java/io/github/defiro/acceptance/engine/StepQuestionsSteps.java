@@ -123,10 +123,10 @@ public class StepQuestionsSteps {
         assertThat(released.statusCode()).as(person + " releases the task").isEqualTo(200);
     }
 
-    // Whoever made the scenario's first decision: «she» after «Carla Dias undoes her approval»
+    // «She» after «Carla Dias undoes her approval»
     @When("^(?:s?he) opens the request \"([^\"]+)\"$")
     public void opensTheRequest(String reference) {
-        review.opensTheRequest(review.decider(), reference);
+        review.opensTheRequest(review.undoer(), reference);
     }
 
     @Then("^\"([^\"]+)\" has \"([^\"]+)\", (her draft|from her last approval)$")
@@ -139,7 +139,7 @@ public class StepQuestionsSteps {
 
     @Then("the request has no answers of {string}")
     public void theRequestHasNoAnswersOf(String step) {
-        List<String> steps = review.requestSeenBy(review.decider()).getList("stepAnswers.step", String.class);
+        List<String> steps = review.requestSeenBy(review.undoer()).getList("stepAnswers.step", String.class);
         assertThat(steps).doesNotContain(step);
     }
 

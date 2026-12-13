@@ -41,6 +41,9 @@ public class ReviewSteps {
     // The scenario's first decision, which «his approval» and «his decision» mean.
     private String decider;
     private UUID decided;
+    // Each person's last decision, which «undoes her approval» undoes, and who undid one last
+    private final Map<String, UUID> lastDecided = new HashMap<>();
+    private String undoer;
 
     @Autowired
     RequestSteps requests;
@@ -95,9 +98,11 @@ public class ReviewSteps {
 
     @When("{person} undoes his/her approval/decision")
     public void undoesHisDecision(String person) {
-        assertThat(decided).as("a decision to undo").isNotNull();
+        UUID hers = lastDecided.getOrDefault(person, decided);
+        assertThat(hers).as("a decision to undo").isNotNull();
+        undoer = person;
         actedFrom = Instant.now();
-        response = people.of(person).request().post(TASKS + decided + "/undo");
+        response = people.of(person).request().post(TASKS + hers + "/undo");
         actedTo = Instant.now();
         access.answered(response);
     }
@@ -356,6 +361,9 @@ public class ReviewSteps {
         actedFrom = from;
         actedTo = Instant.now();
         access.answered(response);
+        if (response.statusCode() == 200) {
+            lastDecided.put(person, task);
+        }
         if (response.statusCode() == 200 && decided == null) {
             decider = person;
             decided = task;
@@ -377,9 +385,9 @@ public class ReviewSteps {
         return taken != null ? taken : waitingTask();
     }
 
-    /** Who made the scenario's first decision, whom «her approval» means. */
-    String decider() {
-        return decider;
+    /** Who undid a decision last, whom «she» means after it. */
+    String undoer() {
+        return undoer;
     }
 
     /** The name of the step the request is at now. */
