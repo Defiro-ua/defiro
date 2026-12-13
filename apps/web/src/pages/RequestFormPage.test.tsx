@@ -376,6 +376,26 @@ describe('the request form', () => {
 
     const fileInput = () => screen.getByLabelText(/Certificado de presença/, { selector: 'input[type=file]' })
 
+    it('warns against attaching the data of other people, on every files question and no other', async () => {
+      const warning = /Evite documentos com dados de outras pessoas que não sejam necessários\./
+      vi.mocked(api.openForm).mockResolvedValue({ ...withFiles, fields: [outros, certificado, q('destino', 'Destino', 'short-text')], files: [attached({})] })
+      open()
+      await screen.findByRole('heading', { level: 2, name: /Confirme os seus dados/ })
+      expect(screen.queryByText(warning)).not.toBeInTheDocument()
+
+      await proceed()
+      expect(title()).toHaveTextContent('Outros documentos')
+      expect(screen.getByText(warning)).toBeVisible()
+
+      await proceed()
+      expect(title()).toHaveTextContent('Certificado de presença')
+      expect(screen.getByText(warning)).toBeVisible()
+
+      await proceed()
+      expect(title()).toHaveTextContent('Destino')
+      expect(screen.queryByText(warning)).not.toBeInTheDocument()
+    })
+
     it('attaches a file as soon as it is chosen, lists it and says so', async () => {
       vi.mocked(api.attachFile).mockResolvedValue({ done: true, file: attached({ filename: 'certificado_presenca.pdf', size: 240 * 1024 }) })
       await atTheCertificate()
