@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { canMove, canMoveField, changeDraft, fieldProblem, problemsOf, totalDeadline, type Draft, type Field, type Step } from './draft'
+import {
+  arranged,
+  blocksOf,
+  canMove,
+  canMoveField,
+  canMoveScreen,
+  changeDraft,
+  fieldProblem,
+  initials,
+  problemsOf,
+  totalDeadline,
+  type Draft,
+  type Field,
+  type Step,
+} from './draft'
 
 const submission = { name: 'submission', version: '0.1.0' }
 const review = { name: 'review', version: '0.1.0' }
@@ -284,6 +298,150 @@ describe('the fields of a review step (#92)', () => {
       { field: 'steps[2].fields[1].label', message: 'Passo 3 («Verificação financeira»), campo 2: falta o rótulo.' },
       { field: 'steps[2].fields[2].options', message: 'Passo 3 («Verificação financeira»), campo 3 («Parecer»): faltam opções de resposta (pelo menos duas).' },
     ])
+  })
+})
+
+const on = (screen: string | null, id: string, more: Partial<Field> = {}) => question(id, id, { screen, ...more })
+const ids = (d: Draft) => d.steps[0].fields.map((f) => f.id)
+const dados = [on('Dados', 'nif', { type: 'nif' }), on('Dados', 'iban', { type: 'iban' })]
+const datas = [on('Datas', 'partida', { type: 'date-time' })]
+
+describe('the screens of the request form (#95)', () => {
+  it('keeps the questions of each screen together, screens in the order they first appear, as the server does', () => {
+    expect(arranged([on('Dados', 'nif'), on('Datas', 'partida'), on('Dados', 'iban')]).map((f) => f.id)).toEqual(['nif', 'iban', 'partida'])
+    expect(arranged([on(null, 'a'), on('X', 'b'), on(null, 'c'), on('X', 'd')]).map((f) => f.id)).toEqual(['a', 'b', 'd', 'c'])
+  })
+
+  it('groups the questions in blocks: one per screen, and one for each question with no screen', () => {
+    const blocks = blocksOf([...dados, ...datas, on(null, 'outros')])
+
+    expect(blocks.map((b) => [b.screen, b.fields.map((f) => f.id)])).toEqual([
+      ['Dados', ['nif', 'iban']],
+      ['Datas', ['partida']],
+      [null, ['outros']],
+    ])
+  })
+
+  it('adds a question to the last screen', () => {
+    expect(changeDraft(asking(...dados, ...datas), { t: 'addField', id: 'q' }).steps[0].fields.at(-1)).toMatchObject({ id: 'q', screen: 'Datas' })
+  })
+
+  it('moves a question to another screen, at its end', () => {
+    const d = changeDraft(asking(...dados, ...datas), { t: 'screen', field: 'partida', v: 'Dados' })
+
+    expect(ids(d)).toEqual(['nif', 'iban', 'partida'])
+    expect(d.steps[0].fields[2].screen).toBe('Dados')
+  })
+
+  it('gives a question a screen of its own, next to the one it leaves', () => {
+    const d = changeDraft(asking(...dados, ...datas), { t: 'screen', field: 'nif', v: 'Contribuinte' })
+
+    expect(blocksOf(d.steps[0].fields).map((b) => b.screen)).toEqual(['Dados', 'Contribuinte', 'Datas'])
+  })
+
+  it('keeps a title as it is typed, the same screen as without the spaces at its ends', () => {
+    const d = changeDraft(asking(...dados, ...datas), { t: 'screen', field: 'partida', v: 'Dados ' })
+
+    expect(d.steps[0].fields[2].screen).toBe('Dados ')
+    expect(blocksOf(d.steps[0].fields).map((b) => b.screen)).toEqual(['Dados'])
+    expect(changeDraft(d, { t: 'screen', field: 'partida', v: '  ' }).steps[0].fields[2].screen).toBeNull()
+  })
+
+  it('renames a screen, which joins another of the same title', () => {
+    expect(
+      blocksOf(changeDraft(asking(...dados, ...datas), { t: 'renameScreen', from: 'Datas', to: ' Datas da deslocação ' }).steps[0].fields).map((b) => b.screen),
+    ).toEqual(['Dados', 'Datas da deslocação'])
+    expect(ids(changeDraft(asking(...dados, ...datas), { t: 'renameScreen', from: 'Datas', to: 'Dados' }))).toEqual(['nif', 'iban', 'partida'])
+    expect(changeDraft(asking(...dados), { t: 'renameScreen', from: 'Dados', to: ' ' }).steps[0].fields[0].screen).toBe('Dados')
+  })
+
+  it('moves a screen up or down with its questions, and says which moves the form allows', () => {
+    const d = asking(...dados, ...datas)
+
+    expect(ids(changeDraft(d, { t: 'moveScreen', screen: 'Datas', by: -1 }))).toEqual(['partida', 'nif', 'iban'])
+    expect(ids(changeDraft(d, { t: 'moveScreen', screen: 'Datas', by: 1 }))).toEqual(ids(d))
+    expect([canMoveScreen(d.steps[0].fields, 'Dados', -1), canMoveScreen(d.steps[0].fields, 'Dados', 1)]).toEqual([false, true])
+  })
+
+  it('moves a question only inside its screen, and a question with no screen as a screen of its own', () => {
+    const d = asking(...dados, ...datas, on(null, 'outros'))
+
+    expect(canMoveField(d, 'iban', -1)).toBe(true)
+    expect(canMoveField(d, 'iban', 1)).toBe(false)
+    expect(canMoveField(d, 'partida', -1)).toBe(false)
+    expect(ids(changeDraft(d, { t: 'moveField', field: 'outros', by: -1 }))).toEqual(['nif', 'iban', 'outros', 'partida'])
+  })
+})
+
+describe('a period (#95)', () => {
+  const period = () => changeDraft(asking(...dados), { t: 'addPeriod', start: 's', end: 'e' })
+
+  it('adds two dates on the last screen, the end not before the start', () => {
+    expect(period().steps[0].fields.slice(2)).toEqual([
+      { id: 's', label: 'Início', type: 'date', required: true, options: [], screen: 'Dados', after: null },
+      { id: 'e', label: 'Fim', type: 'date', required: true, options: [], screen: 'Dados', after: 's' },
+    ])
+  })
+
+  it('goes on a screen «Período» when the last question has none', () => {
+    expect(
+      changeDraft(asking(material), { t: 'addPeriod', start: 's', end: 'e' })
+        .steps[0].fields.slice(1)
+        .map((f) => f.screen),
+    ).toEqual(['Período', 'Período'])
+  })
+
+  it('changes the type and the screen of both dates together', () => {
+    let d = changeDraft(period(), { t: 'field', field: 'e', patch: { type: 'date-time' } })
+    d = changeDraft(d, { t: 'screen', field: 's', v: 'Datas' })
+
+    expect(d.steps[0].fields.slice(2).map((f) => [f.id, f.type, f.screen])).toEqual([
+      ['s', 'date-time', 'Datas'],
+      ['e', 'date-time', 'Datas'],
+    ])
+  })
+
+  it('goes when either date is removed', () => {
+    expect(ids(changeDraft(period(), { t: 'removeField', field: 's' }))).toEqual(['nif', 'iban'])
+    expect(ids(changeDraft(period(), { t: 'removeField', field: 'e' }))).toEqual(['nif', 'iban'])
+  })
+
+  it('must start on an earlier date of the same type on the same screen, as the server does', () => {
+    const bad = asking(on('Ida', 'partida', { type: 'date' }), on('Volta', 'regresso', { type: 'date', after: 'partida' }))
+    const message = 'Formulário do pedido, campo 2 («regresso»): o período tem de começar numa data do mesmo tipo, antes deste campo e no mesmo ecrã.'
+
+    expect(problemsOf(bad)).toEqual([{ field: 'steps[0].fields[1].after', message }])
+    expect(problemsOf(period())).toEqual([])
+    expect(fieldProblem(bad.steps[0].fields[1], bad.steps[0].fields)).toBe('O período não está certo')
+    expect(fieldProblem(period().steps[0].fields[3], period().steps[0].fields)).toBe('')
+  })
+})
+
+describe('the code of the workflow (#95)', () => {
+  it('is the initials of the name, as the server makes them', () => {
+    expect(initials('Ajudas de custo')).toBe('AC')
+    expect(initials('Pedido de material de escritório')).toBe('PME')
+    expect(initials('Apoio à formação e ao desenvolvimento profissional')).toBe('AFDP')
+    expect(initials('Férias')).toBe('FE')
+    expect(initials('2026 Ajudas')).toBe('AJ')
+    expect(initials('')).toBe('')
+  })
+
+  it('follows the name until it is changed, in capitals', () => {
+    let d = changeDraft({ name: '', code: '', steps: [request] }, { t: 'name', v: 'Ajudas de custo' })
+    expect(d.code).toBe('AC')
+    d = changeDraft(d, { t: 'code', v: 'ajc' })
+    expect(d.code).toBe('AJC')
+    expect(changeDraft(d, { t: 'name', v: 'Horas extraordinárias' }).code).toBe('AJC')
+  })
+
+  it('is 2 to 4 capital letters, as the server checks', () => {
+    const coded = (code: string) => ({ ...draft(reviewStep('a', 'Validação da chefia')), code })
+
+    expect(problemsOf(coded('AC'))).toEqual([])
+    expect(problemsOf(coded('A1'))).toEqual([{ field: 'code', message: 'O código do workflow tem de ter de 2 a 4 letras maiúsculas, por exemplo AC.' }])
+    expect(problemsOf(coded(''))).toEqual([{ field: 'code', message: 'Dê um código ao workflow, de 2 a 4 letras maiúsculas.' }])
+    expect(problemsOf({ ...coded(''), name: '' }).map((p) => p.field)).toEqual(['name'])
   })
 })
 

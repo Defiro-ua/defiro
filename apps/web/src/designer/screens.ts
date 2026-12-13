@@ -61,7 +61,7 @@ export const ofForm = (screen: string) => /^campo/.test(screen)
 
 /** The screen where a problem's field is answered (the fields are the Designer's: steps[1].deadline) */
 export function screenOfField(d: Draft, field: string): string {
-  if (field === 'name') return 'ident'
+  if (field === 'name' || field === 'code') return 'ident'
   const question = /^steps\[(\d+)\]\.fields(?:\[(\d+)\])?/.exec(field)
   const asking = question && d.steps[Number(question[1])]
   if (question && asking && !isRequest(asking)) {
