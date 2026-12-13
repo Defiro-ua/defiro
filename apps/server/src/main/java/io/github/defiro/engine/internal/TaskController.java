@@ -61,7 +61,7 @@ class TaskController {
         return ResponseEntity.of(decisions.approve(id, Map.of(), people.signedIn(principal)));
     }
 
-    /** «Aprovar», with the answers to the step's questions. */
+    /** «Aprovar», with the answers to the step's questions, as the web app sends it. */
     @PostMapping(path = "/approve", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Decisions.Decided> approve(
             @PathVariable UUID id, @RequestBody Approval approval, Principal principal) {
