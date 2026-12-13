@@ -14,7 +14,7 @@ import org.springframework.security.web.authentication.logout.LogoutSuccessHandl
 /** Where the browser goes after signing in and out. The routes are the web app's. */
 final class Landing {
 
-    // The task inbox (UC27). Until UC27 exists, this route of the web app is its placeholder.
+    // The task inbox (UC27), the first screen after signing in.
     static final String INBOX = "/caixa-de-tarefas";
 
     // The home page, with a notice; the web app shows the text: «Sessão terminada», «Não foi possível
