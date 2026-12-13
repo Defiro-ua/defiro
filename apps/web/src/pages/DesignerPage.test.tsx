@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -102,7 +102,11 @@ beforeEach(() => {
   vi.mocked(api.listDrafts).mockResolvedValue([])
 })
 
-afterEach(() => vi.resetAllMocks())
+// Unmount before the mocks are reset: a page still mounted can load the other drafts after the reset, and fail
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+})
 
 describe('creating a workflow', () => {
   it('starts a draft and opens it on the name, the first of five screens', async () => {
