@@ -6,7 +6,9 @@ import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -79,6 +81,37 @@ record WorkflowDraft(String name, List<Step> steps) {
             problems.addAll(problemsOfForm(steps.getFirst().fields()));
         }
         return problems;
+    }
+
+    /** The id of a question that another question of the workflow has too, if any (#93). */
+    Optional<String> repeatedQuestionId() {
+        Set<String> seen = new HashSet<>();
+        return steps.stream()
+                .flatMap(step -> step.fields().stream())
+                .map(FieldSpecification::id)
+                .filter(id -> !isBlank(id) && !seen.add(id))
+                .findFirst();
+    }
+
+    /**
+     * Whether a question earlier in the workflow, in its own step or in an earlier one, has the id of
+     * question j of step k: each question has an id of its own in the whole workflow, so the designer
+     * and the Engine can tell them apart (#93).
+     */
+    private boolean repeatsAnEarlierId(int k, int j) {
+        String id = steps.get(k).fields().get(j).id();
+        if (isBlank(id)) {
+            return false;
+        }
+        for (int i = 0; i <= k; i++) {
+            List<FieldSpecification> fields = steps.get(i).fields();
+            for (int m = 0; m < (i == k ? j : fields.size()); m++) {
+                if (id.equals(fields.get(m).id())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -170,7 +203,7 @@ record WorkflowDraft(String name, List<Step> steps) {
             problems.addAll(problemsOfDecision(step, field, where));
         }
         if (k > 0) {
-            problems.addAll(problemsOfQuestions(step.fields(), field, stepName));
+            problems.addAll(problemsOfQuestions(k, field, stepName));
         }
         return problems;
     }
@@ -198,7 +231,7 @@ record WorkflowDraft(String name, List<Step> steps) {
      * The request form asks at least one question (UC04, criterion 7). A review step can ask its
      * reviewer questions too, or none (#92).
      */
-    private static List<Problem> problemsOfForm(List<FieldSpecification> fields) {
+    private List<Problem> problemsOfForm(List<FieldSpecification> fields) {
         String form = "Formulário do pedido";
         if (fields.isEmpty()) {
             return List.of(
@@ -207,17 +240,18 @@ record WorkflowDraft(String name, List<Step> steps) {
                             form
                                     + ": ainda não tem perguntas para quem faz o pedido… crie pelo menos uma pergunta, por exemplo «Material pedido»"));
         }
-        return problemsOfQuestions(fields, "steps[0]", form);
+        return problemsOfQuestions(0, "steps[0]", form);
     }
 
     /**
-     * Each question of a step has a label, an answer type that exists and, for a single choice, at
-     * least two options.
+     * Each question of a step has a label, an answer type that exists, for a single choice at least
+     * two options, and an id no earlier question has.
      *
      * @param step the step's field, such as steps[2]
      * @param form how the messages name the step's form, such as «Passo 3 («Verificação financeira»)»
      */
-    private static List<Problem> problemsOfQuestions(List<FieldSpecification> fields, String step, String form) {
+    private List<Problem> problemsOfQuestions(int k, String step, String form) {
+        List<FieldSpecification> fields = steps.get(k).fields();
         List<Problem> problems = new ArrayList<>();
         for (int j = 0; j < fields.size(); j++) {
             FieldSpecification question = fields.get(j);
@@ -236,6 +270,9 @@ record WorkflowDraft(String name, List<Step> steps) {
                                     .count()
                             < 2) {
                 problems.add(new Problem(at + ".options", where + "faltam opções de resposta (pelo menos duas)."));
+            }
+            if (repeatsAnEarlierId(k, j)) {
+                problems.add(new Problem(at + ".id", where + "o id «" + question.id() + "» já é de outra pergunta."));
             }
         }
         return problems;
