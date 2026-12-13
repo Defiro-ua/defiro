@@ -43,7 +43,7 @@ const send = { returned: sendBack, rejected: reject }
  * E08 · Rever pedido (UC17): the request, its files, its path and its history, and, for a
  * candidate of the current step, the decision. The expenses and their total are UC15 (Dinis);
  * the notes are UC19, and returning and rejecting UC18. The requester sees here why it was
- * returned or rejected; correcting it is UC20 (Dinis).
+ * returned or rejected, and «Corrigir pedido» opens a returned one to correct it (UC20).
  */
 export function RequestPage() {
   const { reference = '' } = useParams()
@@ -173,7 +173,7 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
         <ProcedureProgress steps={r.path.map((s) => ({ label: s.name, meta: s.handledBy }))} current={Math.max(0, current)} estado={progress[r.status] ?? ''} />
       </section>
 
-      {r.mine && r.decision && <WhyItEnded status={r.status} decision={r.decision} notes={r.notesFrom.length} />}
+      {r.mine && r.decision && <WhyItEnded reference={r.reference} status={r.status} decision={r.decision} notes={r.notesFrom.length} />}
 
       <div className="flex flex-wrap items-start gap-7">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-6">
@@ -331,8 +331,9 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
 // The progress line's name for each status of the request; none while it goes on
 const progress: Record<string, 'devolvido' | 'rejeitado' | 'fechado' | undefined> = { returned: 'devolvido', rejected: 'rejeitado', closed: 'fechado' }
 
-// For the requester: who returned or rejected the request, why, and what they wrote (UC18 #8)
-function WhyItEnded({ status, decision, notes }: { status: string; decision: Decision; notes: number }) {
+// For the requester: who returned or rejected the request, why, and what they wrote (UC18 #8), and
+// «Corrigir pedido» on a returned one (UC20)
+function WhyItEnded({ reference, status, decision, notes }: { reference: string; status: string; decision: Decision; notes: number }) {
   const rejected = status === 'rejected'
   const told = [decision.message && `«${decision.message}»`, notes > 0 && 'As notas aparecem junto dos campos.'].filter(Boolean).join(' ')
   return (
@@ -352,6 +353,11 @@ function WhyItEnded({ status, decision, notes }: { status: string; decision: Dec
         </ul>
       )}
       {told && <p className="m-0 text-[15px] leading-[23px] [overflow-wrap:anywhere]">{told}</p>}
+      {status === 'returned' && (
+        <Button to={paths.correction(reference)} variant="primary" size="s" iconRight="arrowRight" iconSize={18} className="self-start">
+          Corrigir pedido
+        </Button>
+      )}
     </section>
   )
 }

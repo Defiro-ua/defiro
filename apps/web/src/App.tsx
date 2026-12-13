@@ -17,6 +17,7 @@ export function App() {
       <Route element={<SignedIn />}>
         <Route path={paths.inbox} element={<InboxPage />} />
         <Route path="/pedidos/:reference" element={<RequestPage />} />
+        <Route path="/pedidos/:reference/corrigir" element={<RequestFormPage correcting />} />
         <Route path={paths.newRequest} element={<NewRequestPage />} />
         <Route path="/novo-pedido/:reference" element={<RequestFormPage />} />
         <Route path={paths.workflows} element={<WorkflowsPage />} />
