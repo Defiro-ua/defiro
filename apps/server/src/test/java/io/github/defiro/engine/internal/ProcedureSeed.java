@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -81,6 +82,27 @@ public class ProcedureSeed {
         UUID task = tasks.open(procedure, requester, as.unit(), nextStep);
         auditLog.append(requester, AuditLog.REQUESTER, procedure, "submitted", null, said(1, as));
         return new Submitted(procedure, task);
+    }
+
+    /**
+     * The task the request waits at now, as the Engine has it: after a resubmission (UC20) it is a
+     * new one. Empty while no task is open, as when the request was returned.
+     */
+    public Optional<UUID> openTask(Submitted request) {
+        return tasks.openOf(request.procedure()).stream().findFirst().map(Tasks.OpenTask::id);
+    }
+
+    /** The version the request's data is at now: 1 when submitted, one more with each resubmission. */
+    public int version(Submitted request) {
+        return procedures.request(request.procedure()).version();
+    }
+
+    /** The id of the request's file with this name, attached with any of its versions. */
+    public Optional<UUID> fileId(Submitted request, String filename) {
+        return files.of(request.procedure()).stream()
+                .filter(file -> file.filename().equals(filename))
+                .findFirst()
+                .map(Files.StoredFile::id);
     }
 
     /** A file attached to the request as it is now, as UC15 (Dinis) will do. */

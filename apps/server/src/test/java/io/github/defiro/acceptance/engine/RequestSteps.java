@@ -17,7 +17,8 @@ import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
-import java.nio.charset.StandardCharsets;
+import io.restassured.http.ContentType;
+import io.restassured.response.Response;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -83,8 +84,7 @@ public class RequestSteps {
     private static final DateTimeFormatter SHOWN_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     private final Map<String, Deployed> workflows = new HashMap<>();
-    private final Map<String, byte[]> attached = new LinkedHashMap<>();
-    private final Map<String, UUID> fileIds = new HashMap<>();
+    private final People people = new People();
     private Submitted request;
     private String requester;
     private String reference;
@@ -92,7 +92,6 @@ public class RequestSteps {
     // Why the Engine refused the last resubmission, or null
     private String refusal;
     private Map<String, Object> answers;
-    private StepSpecification firstReview;
 
     @Autowired
     Deployment deployment;
@@ -149,7 +148,7 @@ public class RequestSteps {
         this.answers = new LinkedHashMap<>();
         answers.asMaps()
                 .forEach(row -> this.answers.put(field(row.get("field")), stored(row.get("field"), row.get("answer"))));
-        firstReview = steps.get(1);
+        StepSpecification firstReview = steps.get(1);
         request = seed.submit(
                 reference,
                 deployed.draft(),
@@ -163,39 +162,22 @@ public class RequestSteps {
         waitingAt = firstReview.name();
     }
 
-    @Given(
-            "{person} corrected {string} to {string} and attached {string}, resubmitting the request {string} as version {int}")
-    public void correctedAndResubmitted(
-            String person, String field, String answer, String filename, String reference, int version) {
-        assertThat(request).as("a submitted request").isNotNull();
-        assertThat(answers).as("the answers of the request").containsKey(field(field));
-        answers.put(field(field), stored(field, answer));
-        byte[] content = contentOf(filename);
-        ProcedureSeed.Resubmitted resubmitted =
-                seed.resubmit(request, requesterOf(person), answers, Map.of(filename, content), firstReview);
-        assertThat(resubmitted.version()).isEqualTo(version);
-        request = resubmitted.request();
-        waitingAt = firstReview.name();
-        fileIds.put(filename, resubmitted.newFiles().getFirst());
-        attached.put(filename, content);
-    }
-
     /**
-     * As UC20 will: the stand-in resubmits the request, or the Engine refuses it with the text the
-     * requester is shown.
+     * The requester sends the corrected request again, as UC20's screen does, and the Engine takes
+     * it or refuses it with the text the requester is shown. A correction that sends it again is
+     * UC20's own step (CorrectSteps).
      */
     @When("{person} corrects {string} to {string} and resubmits the request {string}")
     public void correctsAndResubmits(String person, String field, String answer, String reference) {
         Map<String, Object> corrected = new HashMap<>(answers);
         corrected.put(field(field), stored(field, answer));
-        try {
-            request = seed.resubmit(request, requesterOf(person), corrected, Map.of(), firstReview)
-                    .request();
-            answers.putAll(corrected);
-            refusal = null;
-        } catch (RuntimeException refused) {
-            refusal = refused.getMessage();
-        }
+        Response resubmitted = people.of(person)
+                .request()
+                .contentType(ContentType.JSON)
+                .body(Map.of("expectedVersion", seed.version(request), "answers", corrected))
+                .post("/api/engine/procedures/" + reference + "/resubmission");
+        assertThat(resubmitted.statusCode()).as(person + " resubmits").isIn(200, 409);
+        refusal = resubmitted.statusCode() == 409 ? resubmitted.jsonPath().getString("detail") : null;
     }
 
     @Then("the Engine refuses it, telling her «{}»")
@@ -210,11 +192,6 @@ public class RequestSteps {
                         "delete from identity.group_member where group_id = (select id from identity.app_group where name = :group)")
                 .param("group", group)
                 .update();
-    }
-
-    @Given("{person} corrected {string} to {string} and attached {string}, resubmitting it as version {int}")
-    public void correctedAndResubmittedIt(String person, String field, String answer, String filename, int version) {
-        correctedAndResubmitted(person, field, answer, filename, reference, version);
     }
 
     @Given("with the files {string} and {string}")
@@ -238,33 +215,30 @@ public class RequestSteps {
         return waitingAt;
     }
 
+    /**
+     * The task the request waits at now: a new one once it was sent again (UC20), or the task it was
+     * submitted with while none is open, as when it was returned.
+     */
     UUID task() {
-        return request.task();
+        return seed.openTask(request).orElse(request.task());
     }
 
-    /** The id the Engine gave a file of the request when it was attached. */
+    /** The id the Engine gave a file of the request, whichever version it came with. */
     UUID fileId(String filename) {
-        attached(filename);
-        return fileIds.get(filename);
+        assertThat(request).as("a submitted request").isNotNull();
+        return seed.fileId(request, filename)
+                .orElseThrow(() -> new AssertionError("The request has no file " + filename));
     }
 
-    /** The bytes a file of the request was attached with. */
+    /** The bytes a file of the request was attached with: the sample file of that name, as UC20 attaches it. */
     byte[] attached(String filename) {
-        byte[] content = attached.get(filename);
-        assertThat(content).as("the file " + filename + " was attached").isNotNull();
-        return content;
+        fileId(filename);
+        return SampleFiles.named(filename);
     }
 
     private void attach(String filename) {
         assertThat(request).as("a submitted request").isNotNull();
-        byte[] content = contentOf(filename);
-        fileIds.put(filename, seed.attach(request, filename, content));
-        attached.put(filename, content);
-    }
-
-    // Stands for the file's bytes: the tests only check they come back the same.
-    private static byte[] contentOf(String filename) {
-        return ("Conteúdo de " + filename).getBytes(StandardCharsets.UTF_8);
+        seed.attach(request, filename, SampleFiles.named(filename));
     }
 
     // The Workflow Manager of the mockup publishes the workflows: registered if the scenario has not
