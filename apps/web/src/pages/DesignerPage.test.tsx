@@ -879,6 +879,33 @@ describe('the legal deadline of a step', () => {
     expect(field).toHaveFocus()
   })
 
+  it.each(['-5', '1,5', '1.5', '1e2', '10.5', '0900'])('does not turn a pasted %s into a different deadline', async (value) => {
+    const { user, field } = await openDeadline()
+    await user.click(field)
+    await user.paste(value)
+
+    expect(field).toHaveValue(value)
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(field).toHaveAccessibleDescription(/1 a 90 dias úteis/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/1 a 90 dias úteis/)
+    expect(document.body).not.toHaveTextContent(wholePath)
+    await goOn(user)
+    expect(field).toBeInTheDocument()
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('keeps a typed decimal visible until corrected and saves only the corrected integer', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '1,5')
+    expect(field).toHaveValue('1,5')
+    expect(field).toHaveAccessibleDescription(/número inteiro/)
+    await user.type(field, '{Backspace}{Backspace}')
+    expect(field).toHaveValue('1')
+    expect(field).not.toHaveAttribute('aria-invalid', 'true')
+    await goOn(user)
+    expect(vi.mocked(api.saveDraft).mock.calls[0][1].steps[1].deadline).toBe(1)
+  })
+
   it.each(['1', '90'])('has no error while typing %s, an end of the range', async (days) => {
     const { user, field } = await openDeadline()
 

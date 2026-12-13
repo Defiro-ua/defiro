@@ -126,10 +126,11 @@ describe('changing a draft', () => {
     expect(d.steps[1]).toMatchObject({ name: 'Validação', handledBy: 'Divisão Financeira' })
   })
 
-  it('keeps only the digits of a deadline, and no deadline when there are none', () => {
+  it('only converts a whole string of digits into a deadline', () => {
     const d = draft(reviewStep('a', 'Validação da chefia'))
 
-    expect(changeDraft(d, { t: 'deadline', step: 'a', v: '1a2' }).steps[1].deadline).toBe(12)
+    expect(changeDraft(d, { t: 'deadline', step: 'a', v: '12' }).steps[1].deadline).toBe(12)
+    expect(changeDraft(d, { t: 'deadline', step: 'a', v: '1a2' }).steps[1].deadline).toBeNull()
     expect(changeDraft(d, { t: 'deadline', step: 'a', v: '' }).steps[1].deadline).toBeNull()
   })
 

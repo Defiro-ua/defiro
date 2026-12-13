@@ -110,6 +110,8 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [draft, setDraft] = useState(first)
+  // Keep the text being edited on this screen. The draft can only store a number or null.
+  const [deadlineText, setDeadlineText] = useState<string | null>(null)
   const [view, setView] = useState(params.get('ecra') || 'ident')
   const [volta, setVolta] = useState('')
   const [fromReview, setFromReview] = useState(false)
@@ -180,6 +182,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   }
   const go = (screen: string, opts: { volta?: string; fromReview?: boolean; focus?: string } = {}) => {
     setView(screen)
+    setDeadlineText(null)
     if (opts.volta !== undefined) setVolta(opts.volta)
     if (opts.fromReview !== undefined) setFromReview(opts.fromReview)
     setFailed('')
@@ -500,7 +503,8 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     )
   } else if (step && kind === 'pp') {
     // UC06: a deadline out of range is wrong while typing; an empty one is only missing when moving on
-    const filled = step.deadline !== null
+    const value = deadlineText ?? String(step.deadline ?? '')
+    const filled = value !== ''
     const f = fieldState(fieldOf(step) + '.deadline', 'ajuda-prazo dias-uteis', filled)
     const others = total - (step.deadline ?? 0)
     body = (
@@ -518,9 +522,11 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             inputMode="numeric"
             autoComplete="off"
             required
-            maxLength={3}
-            value={step.deadline === null ? '' : String(step.deadline)}
-            onChange={(e) => change({ t: 'deadline', step: step.id, v: e.target.value })}
+            value={value}
+            onChange={(e) => {
+              setDeadlineText(e.target.value)
+              change({ t: 'deadline', step: step.id, v: e.target.value })
+            }}
             aria-invalid={f.wrong || undefined}
             aria-describedby={f.desc}
             className={cx(
@@ -534,7 +540,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         </span>
         {f.error && (
           <FieldError id={'erro-' + f.id} alert={filled}>
-            {f.error}
+            {filled && step.deadline === null ? 'Indique um número inteiro de 1 a 90 dias úteis.' : f.error}
           </FieldError>
         )}
         <p aria-live="polite" className="edge mt-2.5 mb-0 flex items-start gap-2 rounded-md bg-soft px-4 py-3.5 text-[15px] leading-[22px]">
