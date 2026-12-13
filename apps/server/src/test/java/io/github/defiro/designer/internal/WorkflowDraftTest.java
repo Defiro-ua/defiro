@@ -330,6 +330,41 @@ class WorkflowDraftTest {
     }
 
     @Test
+    void aQuestionsIdIsItsOwnInTheWholeWorkflowNotOnlyInItsStep() {
+        Step review = complete("Verificação financeira")
+                .withFields(
+                        List.of(new FieldSpecification("material", "Valor a reembolsar", "number", true, List.of())));
+
+        WorkflowDraft draft = withSteps(review);
+
+        assertThat(draft.problems(CATALOGUE, GROUPS))
+                .containsExactly(
+                        new Problem(
+                                "steps[1].fields[0].id",
+                                "Passo 2 («Verificação financeira»), campo 1 («Valor a reembolsar»): o id «material» já é de outra pergunta."));
+        assertThat(draft.repeatedQuestionId()).contains("material");
+    }
+
+    @Test
+    void twoQuestionsOfTheSameStepCannotShareAnId() {
+        WorkflowDraft draft =
+                asking(MATERIAL, new FieldSpecification("material", "Transporte", "short-text", false, List.of()));
+
+        assertThat(draft.problems(CATALOGUE, GROUPS))
+                .containsExactly(new Problem(
+                        "steps[0].fields[1].id",
+                        "Formulário do pedido, campo 2 («Transporte»): o id «material» já é de outra pergunta."));
+        assertThat(draft.repeatedQuestionId()).contains("material");
+    }
+
+    @Test
+    void aWorkflowWhoseQuestionsHaveIdsOfTheirOwnRepeatsNone() {
+        assertThat(withSteps(complete("Verificação financeira").withFields(List.of(AMOUNT)))
+                        .repeatedQuestionId())
+                .isEmpty();
+    }
+
+    @Test
     void aReviewStepsQuestionsGoIntoTheWorkflowFileAndComeBack() {
         WorkflowDraft draft = withSteps(complete("Verificação financeira").withFields(List.of(AMOUNT)));
 
