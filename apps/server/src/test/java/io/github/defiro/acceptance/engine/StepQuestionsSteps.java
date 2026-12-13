@@ -158,9 +158,14 @@ public class StepQuestionsSteps {
         assertSame(label, request.get(of + ".answers.find { it.label == '%s' }.value".formatted(label)), answer);
     }
 
+    // Neither in the request's details nor with the approvals in its history
     @Then("she does not see the answers of «{}»")
     public void doesNotSeeTheAnswersOf(String step) {
-        assertThat(opened().getList("stepAnswers.step", String.class)).doesNotContain(step);
+        JsonPath request = opened();
+        assertThat(request.getList("stepAnswers.step", String.class)).doesNotContain(step);
+        assertThat(request.getList("history.answers.flatten()"))
+                .as("answers in the history")
+                .isEmpty();
     }
 
     @Then("its history shows {string}, with {string}")

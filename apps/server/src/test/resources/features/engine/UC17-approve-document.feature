@@ -255,6 +255,12 @@ Feature: Approve a document
       When Ana Ferreira opens the request "AC-2026-0147"
       Then she does not see the answers of «Verificação financeira»
 
+    Scenario: The requester does not see them once the request is rejected
+      Given Joana Pires took it at "Validação final"
+      And Joana Pires rejected the request "AC-2026-0147" for "Fora do prazo legal" with the message "Mensagem de rejeição"
+      When Ana Ferreira opens the request "AC-2026-0147"
+      Then she does not see the answers of «Verificação financeira»
+
     Scenario: The requester sees them once the request is approved at the last step
       Given Joana Pires approved it at "Validação final"
       When Ana Ferreira opens the request "AC-2026-0147"
