@@ -106,13 +106,14 @@ class StepAnswers {
         return draft;
     }
 
-    /** The approval's answers, checked: the reviewer's draft of that step is no longer needed. */
+    /**
+     * The approval's answers, checked. The drafts of that step are no longer needed: hers, and any
+     * another reviewer left there, which the approval is newer than.
+     */
     void approve(UUID procedure, StepSpecification step, UUID task, Person person, Map<String, Object> answers) {
-        jdbc.sql(
-                        "delete from engine.step_answers where procedure = :procedure and step = :step and author = :person and task is null")
+        jdbc.sql("delete from engine.step_answers where procedure = :procedure and step = :step and task is null")
                 .param("procedure", procedure)
                 .param("step", step.id())
-                .param("person", person.id())
                 .update();
         jdbc.sql("""
                         insert into engine.step_answers

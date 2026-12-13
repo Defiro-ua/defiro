@@ -137,7 +137,10 @@ class StepFiles {
                 .list();
     }
 
-    /** The files of her draft go with her approval. */
+    /**
+     * The files of her draft go with her approval. Those another reviewer left in a draft of the step
+     * go, bytes included: the approval is newer than them, as for the answers.
+     */
     void approve(UUID procedure, String step, UUID task, UUID person) {
         jdbc.sql("""
                         update engine.step_file set task = :task
@@ -147,6 +150,15 @@ class StepFiles {
                 .param("step", step)
                 .param("person", person)
                 .update();
+        jdbc.sql("""
+                        delete from engine.step_file
+                        where procedure = :procedure and step = :step and task is null
+                        returning id""")
+                .param("procedure", procedure)
+                .param("step", step)
+                .query(UUID.class)
+                .list()
+                .forEach(file -> store.delete(Files.storageKey(file)));
     }
 
     /**

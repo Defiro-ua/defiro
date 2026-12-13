@@ -2,6 +2,7 @@ package io.github.defiro.engine.internal;
 
 import static io.github.defiro.TestPeople.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.aMapWithSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -185,6 +186,39 @@ class StepFilesControllerIT {
         Requests.StepForm hers = requests.open(reference, carla).orElseThrow().stepForm();
         assertThat(hers.answers()).containsEntry("valor", 86.4);
         assertThat(hers.files()).extracting(StepFiles.StepFile::filename).containsExactly("mapa_calculo.pdf");
+    }
+
+    // Once someone approves the step, a draft another reviewer left there is older than that approval
+    @Test
+    void anApprovalOfTheStepDropsTheDraftsOfTheOthers() throws Exception {
+        keep(carla, "{\"answers\": {\"valor\": 80}}").andExpect(status().isNoContent());
+        String file = attached(carla);
+        decisions.release(task, carla);
+        decisions.take(task, outra);
+
+        decisions.approve(task, Map.of("valor", 86.4), outra);
+
+        open(carla, file).andExpect(status().isNotFound());
+        decisions.undo(task, outra);
+        decisions.release(task, outra);
+        decisions.take(task, carla);
+        Requests.StepForm hers = requests.open(reference, carla).orElseThrow().stepForm();
+        assertThat(hers.answers()).isEmpty();
+        assertThat(hers.files()).isEmpty();
+    }
+
+    // An approval that does not go through, as when nobody can handle the next step, drops nothing
+    @Test
+    void aRefusedApprovalLeavesTheDraftsOfTheOthersWhole() throws Exception {
+        String file = attached(carla);
+        decisions.release(task, carla);
+        decisions.take(task, outra);
+        staff.deactivate(joana);
+
+        assertThatThrownBy(() -> decisions.approve(task, Map.of("valor", 86.4), outra))
+                .isInstanceOf(NobodyToHandleException.class);
+
+        open(carla, file).andExpect(status().isOk()).andExpect(content().bytes(AttachmentsTest.PDF));
     }
 
     // The reviewers see the answers; the requester, once the request is approved at its last step
