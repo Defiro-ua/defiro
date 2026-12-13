@@ -24,7 +24,10 @@ import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,6 +73,9 @@ class StepFilesControllerIT {
 
     @Autowired
     Staff staff;
+
+    @Autowired
+    StepFiles stepFiles;
 
     Person ana;
     Person carla;
@@ -205,6 +211,28 @@ class StepFilesControllerIT {
         Requests.StepForm hers = requests.open(reference, carla).orElseThrow().stepForm();
         assertThat(hers.answers()).isEmpty();
         assertThat(hers.files()).isEmpty();
+    }
+
+    // «Aprovar» while a file is still on its way: the file goes with the approval, or is refused, and
+    // is never left behind in her draft
+    @Test
+    void aFileAttachedWhileSheApprovesGoesWithTheApprovalOrIsRefused() throws Exception {
+        Queue<Callable<Boolean>> racers = new ConcurrentLinkedQueue<>(List.of(
+                () -> decisions.approve(task, Map.of("valor", 86.4), carla).isPresent(),
+                () -> attach(carla, "mapa", "mapa_calculo.pdf", AttachmentsTest.PDF)
+                                .andReturn()
+                                .getResponse()
+                                .getStatus()
+                        == 201));
+
+        List<Boolean> done = Flows.race(() -> racers.poll().call());
+
+        Procedures.Procedure procedure = procedures.find(reference).orElseThrow();
+        String step = tasks.find(task).orElseThrow().step();
+        assertThat(stepFiles.draftOf(procedure.id(), step, carla.id()))
+                .as("her draft")
+                .isEmpty();
+        assertThat(stepFiles.of(task)).hasSize(done.contains(false) ? 0 : 1);
     }
 
     // An approval that does not go through, as when nobody can handle the next step, drops nothing

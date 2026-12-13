@@ -55,7 +55,7 @@ class StepFiles {
      */
     @Transactional
     Optional<StepFile> attach(UUID id, String field, String filename, byte[] content, Person person) {
-        Optional<Task> found = tasks.find(id).filter(task -> isHers(task, person));
+        Optional<Task> found = stillHers(id, person) ? tasks.find(id) : Optional.empty();
         if (found.isEmpty()) {
             return Optional.empty();
         }
@@ -246,6 +246,20 @@ class StepFiles {
                         row.getString("filename"),
                         row.getString("sha256")))
                 .optional();
+    }
+
+    // As isHers, with the task's row locked until the file is in: an approval at the same time waits
+    // for the file and takes it with her draft, or comes first and the file is refused
+    private boolean stillHers(UUID task, Person person) {
+        return jdbc.sql("""
+                        select true from engine.task
+                        where id = :task and completed_at is null and taken_by = :person
+                        for share""")
+                .param("task", task)
+                .param("person", person.id())
+                .query(Boolean.class)
+                .optional()
+                .isPresent();
     }
 
     // Only who took the open task attaches in it

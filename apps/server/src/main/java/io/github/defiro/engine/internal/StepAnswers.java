@@ -79,6 +79,8 @@ class StepAnswers {
                                 select t.procedure, t.step, :person, :name, :jobTitle, cast(:answers as jsonb)
                                 from engine.task t
                                 where t.id = :task and t.completed_at is null and t.taken_by = :person
+                                -- an approval at the same time waits for the draft, or comes first and refuses it
+                                for share of t
                                 on conflict (procedure, step, author) where task is null do update
                                 set answers = excluded.answers, author_name = excluded.author_name,
                                     author_job_title = excluded.author_job_title, updated_at = now()""")
