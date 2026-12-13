@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.aMapWithSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,7 +38,8 @@ import org.springframework.test.web.servlet.ResultActions;
 /**
  * The reviewer's answers and files at her step (#102), through the task's endpoints: only she, while
  * she has the task, keeps a draft, attaches and removes files, and UC15's checks refuse what they
- * refuse for a request.
+ * refuse for a request. Her draft is hers, not the task's; a file of an approval is opened by who
+ * sees the answers.
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -67,7 +70,9 @@ class StepFilesControllerIT {
     @Autowired
     Staff staff;
 
+    Person ana;
     Person carla;
+    Person outra;
     Person joana;
     String reference;
     UUID task;
@@ -75,8 +80,9 @@ class StepFilesControllerIT {
     @BeforeEach
     void carlaTookTheRequestAtAStepWithQuestions() {
         staff.startWithNobody();
-        Person ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
         carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        outra = staff.join("outra", "Divisão Financeira", "Técnica da Divisão Financeira");
         joana = staff.join("Joana Pires", "Recursos Humanos", "Técnica de Recursos Humanos");
         Person sofia = staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
         UUID draft = UUID.randomUUID();
@@ -161,6 +167,65 @@ class StepFilesControllerIT {
                 .andExpect(jsonPath("$.fields", aMapWithSize(1)));
     }
 
+    // Whoever takes the task after her does not see her draft (Pedro, 2026-12-13)
+    @Test
+    void herDraftIsHersNotTheTasks() throws Exception {
+        keep(carla, "{\"answers\": {\"valor\": 86.4}}").andExpect(status().isNoContent());
+        String file = attached(carla);
+        decisions.release(task, carla);
+
+        decisions.take(task, outra);
+        Requests.StepForm theirs = requests.open(reference, outra).orElseThrow().stepForm();
+        assertThat(theirs.answers()).isEmpty();
+        assertThat(theirs.files()).isEmpty();
+        open(outra, file).andExpect(status().isNotFound());
+        decisions.release(task, outra);
+
+        decisions.take(task, carla);
+        Requests.StepForm hers = requests.open(reference, carla).orElseThrow().stepForm();
+        assertThat(hers.answers()).containsEntry("valor", 86.4);
+        assertThat(hers.files()).extracting(StepFiles.StepFile::filename).containsExactly("mapa_calculo.pdf");
+    }
+
+    // The reviewers see the answers; the requester, once the request is approved at its last step
+    @Test
+    void herFileIsOpenedByWhoSeesTheAnswers() throws Exception {
+        String file = attached(carla);
+        open(carla, file).andExpect(status().isOk()).andExpect(content().bytes(AttachmentsTest.PDF));
+
+        decisions.approve(task, Map.of("valor", 86.4), carla);
+
+        open(joana, file).andExpect(status().isOk()).andExpect(content().bytes(AttachmentsTest.PDF));
+        open(ana, file).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void undoingTheApprovalGivesHerFilesBackToHerDraft() throws Exception {
+        attached(carla);
+        decisions.approve(task, Map.of("valor", 86.4), carla);
+
+        decisions.undo(task, carla);
+
+        assertThat(requests.open(reference, carla).orElseThrow().stepForm().files())
+                .extracting(StepFiles.StepFile::filename)
+                .containsExactly("mapa_calculo.pdf");
+    }
+
+    private String attached(Person person) throws Exception {
+        return JsonPath.read(
+                attach(person, "mapa", "mapa_calculo.pdf", AttachmentsTest.PDF)
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString(),
+                "$.id");
+    }
+
+    private ResultActions open(Person person, String file) throws Exception {
+        return mvc.perform(get("/api/engine/procedures/{reference}/files/{file}", reference, file)
+                .with(signedInAs(person.id())));
+    }
+
     private ResultActions attach(Person person, String field, String filename, byte[] content) throws Exception {
         return mvc.perform(multipart("/api/engine/tasks/{id}/files", task)
                 .file(new MockMultipartFile("file", filename, "application/octet-stream", content))
@@ -184,7 +249,7 @@ class StepFilesControllerIT {
     }
 
     // A request with a destination, then «Verificação financeira», which asks «Valor a reembolsar» (#31)
-    // and, as in the scenarios of #102, «Mapa de cálculo»
+    // and, as in the scenarios of #102, «Mapa de cálculo», then «Validação final», Joana's
     private void deploy(UUID draft, Person publisher) {
         StepSpecification request = new StepSpecification(
                 UUID.randomUUID().toString(),
@@ -206,7 +271,16 @@ class StepFilesControllerIT {
                 List.of(
                         new FieldSpecification("valor", "Valor a reembolsar", "number", true, List.of()),
                         new FieldSpecification("mapa", "Mapa de cálculo", "files", false, List.of())));
-        List<StepSpecification> steps = List.of(request, review);
+        StepSpecification last = new StepSpecification(
+                UUID.randomUUID().toString(),
+                new PluginRef("final-validation", "0.1.0"),
+                "Validação final",
+                "Recursos Humanos",
+                5,
+                List.of(),
+                List.of(),
+                List.of());
+        List<StepSpecification> steps = List.of(request, review, last);
         deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
