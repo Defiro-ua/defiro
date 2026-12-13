@@ -123,7 +123,6 @@ Feature: Approve a document
   #     decides whether to recalculate. A changed answer is not marked: the old one is in the history.
   #   - A «Ficheiros» question works on a review step too: the reviewer attaches files to it.
   #   - «Validação final» works the same when it has questions.
-  @wip
   Rule: The review screen shows the step's questions before «Aprovar», with the same fields as the request form
 
     Background:
@@ -144,7 +143,6 @@ Feature: Approve a document
       When Segunda Chefia reviews the request "AC-2026-0147"
       Then «A sua decisão» asks her nothing before «Aprovar»
 
-  @wip
   Rule: Approving sends the answers, and a step with no questions is approved as before
 
     Background:
@@ -166,7 +164,6 @@ Feature: Approve a document
       Then the request is at "Validação final", in the inbox of Joana Pires
       And Joana Pires sees the file "mapa_calculo.pdf" of «Verificação financeira»
 
-  @wip
   Rule: The answers are checked as the request's, and a mandatory one missing refuses the approval and names it
 
     Background:
@@ -183,7 +180,6 @@ Feature: Approve a document
       Then she is told ««Valor a reembolsar» tem de ser um número.» next to "Valor a reembolsar"
       And the request is still at "Verificação financeira"
 
-  @wip
   Rule: Returning and rejecting ask for no answers
 
     Background:
@@ -207,7 +203,6 @@ Feature: Approve a document
       When Carla Dias opens the request "AC-2026-0147"
       Then "Valor a reembolsar" has "86,40", her draft
 
-  @wip
   Rule: Undoing the approval undoes its answers too
 
     Background:
@@ -224,7 +219,6 @@ Feature: Approve a document
       And she opens the request "AC-2026-0147"
       Then "Valor a reembolsar" has "86,40", her draft
 
-  @wip
   Rule: The steps after it see the answers in the request's details and history
 
     Background:
