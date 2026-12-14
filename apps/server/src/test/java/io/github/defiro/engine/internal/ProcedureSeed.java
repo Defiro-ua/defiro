@@ -4,6 +4,7 @@ import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,7 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
  * TEST ONLY. A request submitted for the review stories (UC17, UC18, UC19), with the reference,
  * the requester and the first review step the test chooses. It starts and submits it with UC13's
  * own code (Procedures), only without UC13's checks (NewRequests), so a test needs no form and no
- * counter. A returned request is sent again with UC20's own code (Corrections).
+ * counter. A returned request is sent again with UC20's own code (Corrections), or, where a test
+ * needs a seeded request sent again without UC20's checks, with {@link #resubmit}.
  */
 @Component
 public class ProcedureSeed {
@@ -26,6 +28,7 @@ public class ProcedureSeed {
     private final Tasks tasks;
     private final Procedures procedures;
     private final AuditLog auditLog;
+    private final Waits waits;
 
     ProcedureSeed(
             JdbcClient jdbc,
@@ -33,13 +36,15 @@ public class ProcedureSeed {
             Files files,
             Tasks tasks,
             Procedures procedures,
-            AuditLog auditLog) {
+            AuditLog auditLog,
+            Waits waits) {
         this.jdbc = jdbc;
         this.versions = versions;
         this.files = files;
         this.tasks = tasks;
         this.procedures = procedures;
         this.auditLog = auditLog;
+        this.waits = waits;
     }
 
     /** The submitted request, and the task of the step it waits at. */
@@ -107,8 +112,16 @@ public class ProcedureSeed {
         procedures.addVersion(procedure, 1, as, answers);
         procedures.submitted(procedure, nextStep.id(), OffsetDateTime.now());
         UUID task = tasks.open(procedure, requester, as.unit(), nextStep);
-        auditLog.append(requester, AuditLog.REQUESTER, procedure, "submitted", null, said(1, as));
+        auditLog.append(requester, AuditLog.REQUESTER, procedure, "submitted", null, submitted(as, nextStep));
         return new Submitted(procedure, task);
+    }
+
+    // As UC13 writes it (NewRequests): the version, who submitted it, and the step it went to
+    private static Map<String, Object> submitted(RequestData.Requester as, StepSpecification next) {
+        Map<String, Object> details = said(1, as);
+        details.put(Decisions.NEXT_STEP, next.name());
+        details.put(Decisions.HANDLED_BY, next.handledBy());
+        return details;
     }
 
     /**
@@ -134,9 +147,83 @@ public class ProcedureSeed {
 
     /** A file attached to the request as it is now, as UC15 (Dinis) will do. */
     public UUID attach(Submitted request, String filename, byte[] content) {
-        return files.store(request.procedure(), version(request), filename, content)
-                .id();
+        return attach(request.procedure(), version(request), filename, content);
     }
+
+    private UUID attach(UUID procedure, int version, String filename, byte[] content) {
+        return files.store(procedure, version, filename, content).id();
+    }
+
+    /**
+     * The requester corrects the request and resubmits it, as UC20's Corrections does, only without
+     * its checks: a seeded request has no answers for the form's files questions, which Corrections
+     * would ask for. The answers are its next version, which the files it adds come with; the request
+     * goes back to its first review step, with a new task, and the history gets the entry Corrections
+     * writes. While the reviewer who returned it is changing their undone return, it is refused, as
+     * Corrections does (see Waits).
+     *
+     * @return the request, with the task of the step it now waits at, the version it became and the
+     *     ids of the files it added
+     */
+    @Transactional
+    public Resubmitted resubmit(
+            Submitted request,
+            RequestData.Requester as,
+            Map<String, Object> answers,
+            Map<String, byte[]> newFiles,
+            StepSpecification firstReview) {
+        waits.forRequester(request.procedure()).ifPresent(who -> {
+            throw new WaitException(who);
+        });
+        UUID requester = procedures.find(request.procedure()).orElseThrow().requester();
+        int version = procedures.request(request.procedure()).version() + 1;
+        procedures.addVersion(request.procedure(), version, as, answers);
+        List<UUID> added = newFiles.entrySet().stream()
+                .map(file -> attach(request.procedure(), version, file.getKey(), file.getValue()))
+                .toList();
+        tasks.openOf(request.procedure()).forEach(open -> tasks.withdraw(open.id(), requester));
+        // A returned request goes on again (UC18)
+        procedures.goOnAt(request.procedure(), firstReview.id());
+        UUID task = tasks.open(request.procedure(), requester, as.unit(), firstReview);
+        auditLog.append(
+                requester,
+                AuditLog.REQUESTER,
+                request.procedure(),
+                History.RESUBMITTED,
+                null,
+                resubmitted(version, as, firstReview));
+        return new Resubmitted(new Submitted(request.procedure(), task), version, added);
+    }
+
+    // As UC20 writes it (Corrections): the version, who sent it, and the step it went to
+    private static Map<String, Object> resubmitted(int version, RequestData.Requester as, StepSpecification next) {
+        Map<String, Object> details = said(version, as);
+        details.put(Decisions.NEXT_STEP, next.name());
+        details.put(Decisions.HANDLED_BY, next.handledBy());
+        return details;
+    }
+
+    /**
+     * Stands in for UC22 (Bernardo): the reviewer who took the last step's task validates the request
+     * and closes the procedure. The task is completed as approved, the procedure ends as closed, and
+     * the history gets the entry UC22 will write: {@code closed}, by the reviewer, on that task.
+     */
+    @Transactional
+    public void close(String reference, UUID actor, String name, String jobTitle) {
+        Procedures.Procedure procedure = procedures.find(reference).orElseThrow();
+        Tasks.OpenTask open = tasks.openOf(procedure.id()).getFirst();
+        if (!tasks.decide(open.id(), Outcome.APPROVED.code(), actor)) {
+            throw new IllegalStateException(name + " has not taken the task of " + open.stepName());
+        }
+        procedures.end(procedure.id(), Procedures.CLOSED);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("name", name);
+        details.put("jobTitle", jobTitle);
+        details.put("step", open.stepName());
+        auditLog.append(actor, AuditLog.REVIEWER, procedure.id(), History.CLOSED, open.id(), details);
+    }
+
+    public record Resubmitted(Submitted request, int version, List<UUID> newFiles) {}
 
     // The version, and who submitted it as they were then
     private static Map<String, Object> said(int version, RequestData.Requester as) {

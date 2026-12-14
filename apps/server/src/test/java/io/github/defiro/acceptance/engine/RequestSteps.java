@@ -102,6 +102,7 @@ public class RequestSteps {
     // Why the Engine refused the last resubmission, or null
     private String refusal;
     private Map<String, Object> answers;
+    private StepSpecification firstReview;
 
     @Autowired
     Deployment deployment;
@@ -162,7 +163,7 @@ public class RequestSteps {
         this.answers = new LinkedHashMap<>();
         answers.asMaps()
                 .forEach(row -> this.answers.put(field(row.get("field")), stored(row.get("field"), row.get("answer"))));
-        StepSpecification firstReview = steps.get(1);
+        firstReview = steps.get(1);
         request = seed.submit(
                 reference,
                 deployed.draft(),
@@ -208,6 +209,34 @@ public class RequestSteps {
                 .update();
     }
 
+    /**
+     * The requester corrects some answers and adds some files, and the request goes back to its
+     * first review step as the given version, as UC20 does but without its checks: the seeded
+     * request has no answers for the form's files questions (ProcedureSeed#resubmit).
+     *
+     * @param corrections the label of each corrected question, and its answer as the screen shows it
+     */
+    public void resubmit(String person, Map<String, String> corrections, List<String> newFiles, int version) {
+        assertThat(request).as("a submitted request").isNotNull();
+        corrections.forEach((label, answer) -> {
+            assertThat(answers).as("the answers of the request").containsKey(field(label));
+            answers.put(field(label), stored(label, answer));
+        });
+        Map<String, byte[]> added = new LinkedHashMap<>();
+        newFiles.forEach(filename -> added.put(filename, SampleFiles.named(filename)));
+        ProcedureSeed.Resubmitted resubmitted =
+                seed.resubmit(request, requesterOf(person), answers, added, firstReview);
+        assertThat(resubmitted.version()).isEqualTo(version);
+        request = resubmitted.request();
+        waitingAt = firstReview.name();
+    }
+
+    /** UC22 (Bernardo) stand-in: the reviewer who took the last step's task closes the procedure. */
+    void closed(String person, String reference) {
+        Requester as = requesterOf(person);
+        seed.close(reference, organization.id(person), as.name(), as.jobTitle());
+    }
+
     @Given("with the files {string} and {string}")
     public void withTheFiles(String file, String otherFile) {
         attach(file);
@@ -222,6 +251,25 @@ public class RequestSteps {
     /** Who submitted the request. */
     String requester() {
         return requester;
+    }
+
+    /**
+     * A reviewer of the submitted request: the requester gets its state, not its path or its history
+     * (UC25), so the steps that read those read them as this candidate of its first review step.
+     */
+    String reviewer() {
+        return reviewerOf(reference);
+    }
+
+    /** A candidate of the first review step of the request with this reference, by name. */
+    String reviewerOf(String reference) {
+        return jdbc.sql("""
+                        select u.name from engine.task t
+                        join engine.procedure p on p.id = t.procedure
+                        join engine.task_candidate c on c.task = t.id
+                        join identity.app_user u on u.id = c.person
+                        where p.reference = :reference
+                        order by t.created_at, u.name limit 1""").param("reference", reference).query(String.class).single();
     }
 
     /** The step the submitted request waits at, and its task. */

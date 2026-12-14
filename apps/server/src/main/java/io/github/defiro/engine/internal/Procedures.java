@@ -265,9 +265,9 @@ class Procedures {
         return versions(procedure, 1).getFirst();
     }
 
-    /** The request as it is now and, if it was corrected, the version before: the newest first. */
-    List<RequestData> lastTwo(UUID procedure) {
-        return versions(procedure, 2);
+    /** Every version of the request's data, the newest first: the request as it is now comes first. */
+    List<RequestData> allVersions(UUID procedure) {
+        return versions(procedure, Integer.MAX_VALUE);
     }
 
     private List<RequestData> versions(UUID procedure, int last) {

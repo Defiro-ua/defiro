@@ -45,19 +45,20 @@ class RequestController {
     @GetMapping("/files/{id}")
     ResponseEntity<byte[]> file(@PathVariable String reference, @PathVariable UUID id, Principal principal) {
         return requests.file(reference, id, people.signedIn(principal))
-                .map(file -> {
+                .map(served -> {
+                    String filename = served.file().filename();
                     Optional<MediaType> shown =
-                            MediaTypeFactory.getMediaType(file.filename()).filter(SHOWN::contains);
+                            MediaTypeFactory.getMediaType(filename).filter(SHOWN::contains);
                     ContentDisposition disposition = (shown.isPresent()
                                     ? ContentDisposition.inline()
                                     : ContentDisposition.attachment())
-                            .filename(file.filename(), StandardCharsets.UTF_8)
+                            .filename(filename, StandardCharsets.UTF_8)
                             .build();
                     return ResponseEntity.ok()
                             .contentType(shown.orElse(MediaType.APPLICATION_OCTET_STREAM))
                             .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
                             .header("Content-Security-Policy", "sandbox")
-                            .body(requests.content(file));
+                            .body(served.content());
                 })
                 .orElse(ResponseEntity.notFound().build());
     }

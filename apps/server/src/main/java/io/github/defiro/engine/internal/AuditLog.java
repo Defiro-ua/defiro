@@ -24,6 +24,11 @@ class AuditLog {
     /** A final validator counts as a reviewer. */
     static final String REVIEWER = "reviewer";
 
+    /** A reviewer opened a version of the request for the first time ({@link Views}). */
+    static final String VIEWED = "viewed";
+    /** A reviewer opened a file of the request for the first time ({@link Views}). */
+    static final String VIEWED_FILE = "viewed-file";
+
     private static final TypeReference<Map<String, Object>> DETAILS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -84,6 +89,21 @@ class AuditLog {
                 .param("action", action)
                 .query(this::entry)
                 .optional();
+    }
+
+    /** Whether the person has an entry with this action about the procedure, with this value in its details. */
+    boolean has(UUID procedure, String action, UUID actor, String detail, Object value) {
+        return jdbc.sql("""
+                        select exists (select 1 from engine.audit_entry
+                                       where procedure = :procedure and action = :action and actor = :actor
+                                         and details ->> :detail = :value)""")
+                .param("procedure", procedure)
+                .param("action", action)
+                .param("actor", actor)
+                .param("detail", detail)
+                .param("value", String.valueOf(value))
+                .query(Boolean.class)
+                .single();
     }
 
     /** The procedure's entries, the oldest first. */

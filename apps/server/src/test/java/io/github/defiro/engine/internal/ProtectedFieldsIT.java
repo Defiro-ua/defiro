@@ -99,7 +99,7 @@ class ProtectedFieldsIT {
         corrections.resubmit(reference, 1, typed, ana);
 
         assertThat(procedures.request(procedure).answers()).isEqualTo(typed);
-        assertThat(procedures.lastTwo(procedure))
+        assertThat(procedures.allVersions(procedure))
                 .extracting(version -> version.answers().get("destino"))
                 .containsExactly("enc:v1:abc", "Lisboa");
     }
@@ -114,7 +114,7 @@ class ProtectedFieldsIT {
 
         assertThat(stored(2, "nif")).startsWith("enc:v1:").doesNotContain(NIF);
         assertThat(stored(2, "iban")).startsWith("enc:v1:").doesNotContain("1234567890163");
-        assertThat(procedures.lastTwo(procedure))
+        assertThat(procedures.allVersions(procedure))
                 .allSatisfy(version ->
                         assertThat(version.answers()).containsEntry("nif", NIF).containsEntry("iban", IBAN));
     }

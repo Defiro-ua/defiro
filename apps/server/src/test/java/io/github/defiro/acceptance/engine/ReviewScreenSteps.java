@@ -18,9 +18,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 
 /**
- * The {@code @browser} scenarios of UC17 and UC19, in a real browser on the web app: the reviewer signs in
- * as in UC01, lands on the inbox, and reviews from there. Everything is found by its role and
- * accessible name, as a screen reader finds it. The request is the Background's, through the API.
+ * The {@code @browser} scenarios of UC17, UC19 and UC25, in a real browser on the web app: the
+ * reviewer signs in as in UC01, lands on the inbox, and reviews from there. Everything is found by
+ * its role and accessible name, as a screen reader finds it. The request is the Background's,
+ * through the API.
  */
 public class ReviewScreenSteps {
 
@@ -39,7 +40,7 @@ public class ReviewScreenSteps {
     @Value("${local.server.port}")
     int port;
 
-    @Before("(@UC17 or @UC18 or @UC19) and @browser")
+    @Before("(@UC17 or @UC18 or @UC19 or @UC25) and @browser")
     public void openTheBrowser() {
         browser = WebBrowser.open(port);
         page = browser.page();
@@ -50,7 +51,7 @@ public class ReviewScreenSteps {
         });
     }
 
-    @After("(@UC17 or @UC18 or @UC19) and @browser")
+    @After("(@UC17 or @UC18 or @UC19 or @UC25) and @browser")
     public void closeTheBrowser() {
         browser.close();
     }
