@@ -49,7 +49,7 @@
 
 ### 3. A task goes to specific people, chosen when it is created
 
-**Decided.** When a request reaches a step that waits, the Engine turns the step's rule (a group, a unit, the managers of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
+**Decided.** When a request reaches a step that waits, the Engine turns the step's rule (a group, the managers of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
 
 **Why.** It is the architecture's decision 5: the inbox is "tasks where I'm a candidate". If someone changes group later, the task stays with the people it was given to. And the rule that nobody decides their own request is applied once, when the task is created, instead of in every query.
 
@@ -70,7 +70,7 @@
 
 **Decided.** `procedure.reference` is set when the procedure is created, and can never be empty. It is the workflow's code, the year and a counter per workflow that starts again every year: `AC-2026-0147`. UC13 gives it when the request is started, from `engine.reference_counter`. The year is Lisbon's.
 
-**Proposed (2026-12-02), until the Designer asks for the code:** the code is the initials of the workflow's name, leaving out small words such as «de» and «e». So «Ajudas de custo» is `AC`. Two workflows with the same initials share one counter, so they never get the same reference.
+**The code** is the one the Workflow Manager gives the workflow in the Designer (UC04, #95), 2 to 4 capital letters. A workflow published before it was asked for has none, and takes the initials of its name, leaving out small words such as «de» and «e»: «Ajudas de custo» is `AC`. Two workflows with the same code share one counter, so they never get the same reference.
 
 **What it means.** A request that is started and never submitted keeps its number, so the numbering can have gaps: `AC-2026-0146`, then `AC-2026-0148`.
 
@@ -93,15 +93,13 @@
 
 **Why.** It is the date retention periods will count from. A stored «overdue» flag would need a job to keep it right: an open task is overdue when its `due_on` is before today.
 
-### 9. A step handled by a unit goes to the unit
+### 9. A unit is a group
 
-**Decided** (2026-12-01). The plugin contract has a rule for a unit: `AssigneeRule.Unit(unitId)`, kept in `task.assignee_rule` as `{"type": "unit", "unitId": "Divisão Financeira"}`. Until defiro keeps units with an id (#73 keeps a person's unit as text), the unit's id is its name. «Chefias da unidade do requerente» is `AssigneeRule.ManagersOfRequesterUnit`: the people in the «Chefias» group who work in the requester's unit, as `Candidates` already chose them.
+**Decided** (Candeias, on #30, 2026-12-12). A step is handled by a group, or by «Chefias da unidade do requerente», as the Designer offers them (UC05). A unit of the organization, such as «Divisão Financeira», is a group too, and its people are the group's members. So the plugin contract has no rule for a unit: `AssigneeRule.Unit`, added on 2026-12-01 until we knew whether the Designer would offer units, is gone.
 
-**Why.** Before, a unit was given as `AssigneeRule.Group` with the unit's name where a group's id goes (Pedro's question on #74). A group's id and a unit's name are different things, so the rule says which one it holds.
+«Chefias da unidade do requerente» is `AssigneeRule.ManagersOfRequesterUnit`: the people in the «Chefias» group who work in the requester's unit.
 
-**What it changed.** `Candidates.ruleOf` gives a `Unit` rule for a name that is not a group of the organization, and `Candidates.stored` keeps it as `{"type": "unit", …}`. Who the candidates are does not change.
-
-**Since #86.** In UC01's model a unit is a group too (the dev data has the group «Divisão Financeira»), and the Designer only offers groups and «Chefias da unidade do requerente». So a step goes to a unit only when its name is not, or is no longer, a group. Whether the Designer will offer units is still open (see [Still open](#still-open)).
+**What it changed** (proposed, for the team to confirm). A step keeps its group's name. When the organization has no group by that name, for example because it was renamed, the step has nobody to handle it, and whatever would take a request there is refused (409). Before, the Engine gave the step to whoever worked in a unit with that name. Publishing the workflow with the new group solves it for new requests only: a request already under way follows its own copy of the specification, so it waits until a group has the old name again.
 
 ## What the review stories added
 
@@ -228,7 +226,7 @@ DELETE /api/engine/procedures/{reference}/files/{id}
 - 413 for a file of more than 10 MB: «Não foi possível juntar o ficheiro: tem mais de 10 MB.» Spring reads the file when the controller asks for it (`spring.servlet.multipart.resolve-lazily`), so the controller can answer it; nginx lets bodies of up to 11 MB through.
 - 404 for anyone else's request, or a file it does not have; 409 while the request is with its reviewers, or once it ended.
 - `GET …/form` lists the files attached so far, so they are still there when the page is opened again.
-- On submit, a required files field needs a file: «Junte um ficheiro em «Certificado de presença».» The certificate cannot end before it starts: «O fim do certificado tem de ser igual ou depois do início.», found by the ids `certIni` and `certFim`, as the return after the departure is.
+- On submit, a required files field needs a file: «Junte um ficheiro em «Certificado de presença».» The certificate cannot end before it starts, as no period can: its end names its start in `after` (UC04, #95), and «Fim do certificado» não pode ser antes de «Início do certificado».
 
 ## Correcting a returned request (UC20)
 
@@ -255,7 +253,7 @@ UC13 (`NewRequests`, `NewRequestController`) does this in two requests from the 
 
 **Start: `POST /api/engine/procedures`** with `{"workflow": "<the Designer's draft id>"}`:
 - `201`: `{"reference": "AC-2026-0147", "requester": {"name", "jobTitle", "unit", "manager"}}`. The requester comes from the profile, and the form shows it pre-filled.
-- `403`: the person may not make this workflow's requests. Who may make them is whoever handles the request step: «Todos os trabalhadores» means everyone, otherwise it is a group or a unit (UC05).
+- `403`: the person may not make this workflow's requests. Who may make them is whoever handles the request step: «Todos os trabalhadores» means everyone, otherwise it is a group (UC05).
 - `404`: the workflow was never published.
 
 The request starts on the workflow's **latest** version.
@@ -276,7 +274,7 @@ A started request has no data yet, so `GET /api/engine/procedures/{reference}` g
 
 **Submit: `POST /api/engine/procedures/{reference}/submission`** with `{"answers": {"destino": "Lisboa", "partida": "2026-11-08T07:30", …}}`:
 - `200`: `{"reference", "step", "handledBy"}`, the step the request went to.
-- `422`: `{"detail": "Para continuar, corrija os campos assinalados.", "fields": {"partida": "Indique a data e a hora de partida."}}`. There is one message per field: a required field left empty, an answer of the wrong type, a date that does not exist, a choice that is not one of the field's options, or a field the form does not have. A `nif` or an `iban` field is also checked for its check digits («O NIF não é válido. Confirme os algarismos.»). In «Ajudas de custo», the return must come after the departure («O regresso tem de ser depois da partida.»). The form cannot express that rule yet, so it finds `partida` and `regresso` by their ids, as UC22's final checks do. Text is kept without the spaces around it, a NIF as 9 digits, an IBAN in capitals without spaces, numbers as numbers, yes-no as `true`/`false`, dates and times as ISO 8601. `files` fields are not answers: UC15 attaches them.
+- `422`: `{"detail": "Para continuar, corrija os campos assinalados.", "fields": {"partida": "Indique a data e a hora de partida."}}`. There is one message per field: a required field left empty, an answer of the wrong type, a date that does not exist, a choice that is not one of the field's options, or a field the form does not have. A `nif` or an `iban` field is also checked for its check digits («O NIF não é válido. Confirme os algarismos.»). A date whose field names another in `after` cannot be before it («Regresso» não pode ser antes de «Partida».), and the same moment is fine. Text is kept without the spaces around it, a NIF as 9 digits, an IBAN in capitals without spaces, numbers as numbers, yes-no as `true`/`false`, dates and times as ISO 8601. `files` fields are not answers: UC15 attaches them.
 - `409`: the request was already submitted (UC20 resubmits it), or nobody can handle the first review step.
 - `404`: there is no such request, or this person did not start it.
 
@@ -311,7 +309,6 @@ If nobody can handle the first review step, nothing above is kept. A `failed` en
 
 **`assignee_rule`**, one per `AssigneeRule`:
 - `{"type": "group", "groupId": "<the group's id>"}`
-- `{"type": "unit", "unitId": "Divisão Financeira"}`
 - `{"type": "managers-of-requester-unit"}`
 - `{"type": "requester"}`
 
@@ -338,26 +335,23 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 
 ## Still open
 
-1. **Units** (Candeias). Will the Designer offer a unit as who handles a step, or only groups? Until we know, `AssigneeRule.Unit` stays as the fallback (decision 9). #73 keeps a person's unit as text, so the rule holds the unit's name.
-2. **The workflow's code** (Candeias). The specification has no code yet, so the Engine takes the initials of the workflow's name (decision 5). Once the Designer asks for the code, `References.codeOf` goes away.
-3. **The form of «Ajudas de custo»** (Candeias). Nothing groups fields into its eight screens yet, and a form cannot say that a date comes after another. NIF and IBAN have answer types now (`nif`, `iban`), which a workflow loaded from a file can use. The designer does not offer them as cards yet, since that is UC04's choice.
-4. **Requests started and never submitted, and their files** (Pedro, on #83 and #84). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, and the files attached to it stay with it, so those rows and their bytes pile up. Who removes them, and after how long? And should a request have a limit on how many files it takes? Files attached while correcting a returned request (UC20) are left behind the same way if the reviewer undoes the return and then approves or rejects the request: only a resubmission moves them to the request, so the reviewer never sees them and the requester can no longer remove them (Daniel, on #85).
+1. **Requests started and never submitted, and their files** (Pedro, on #83 and #84). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, and the files attached to it stay with it, so those rows and their bytes pile up. Who removes them, and after how long? And should a request have a limit on how many files it takes? Files attached while correcting a returned request (UC20) are left behind the same way if the reviewer undoes the return and then approves or rejects the request: only a resubmission moves them to the request, so the reviewer never sees them and the requester can no longer remove them (Daniel, on #85).
 
 **Proposed for UC13 (2026-12-02) and UC15, for the team to confirm:**
 - **NIF and IBAN are stored encrypted** (legal requirements §3.2 and §7.2). `ProtectedFields` encrypts each value on its own, with AES-256-GCM and the request and the question bound into it, when `Procedures.addVersion` stores a version, and decrypts it when the Engine reads one. Until UC04 gives each field a data category, the answer types `nif` and `iban` are what make a field protected. The key is `defiro.engine.protected-fields-key`, from the environment outside development (README). An answer stored before this is read as it is: `request_data` never changes, so it can't be encrypted afterwards.
 - **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
 - **Who may start a workflow** is checked when the request is started, not again when it is submitted. A request someone started stays theirs to submit, even if they leave the workflow's group meanwhile (Pedro, on #83).
 - **NIF and IBAN** are answer types of their own, checked for their check digits as well as their format, as the pending alterations ask (§4, task 06). UC13's feature uses 234 567 414 and PT50 0035 0000 1234 5678 9016 3, which pass it, and since #87 the examples of UC17 to UC19 use them too.
-- **The certificate's dates** are not flagged by UC13. UC22's final checks (`FinalChecks`, on `feature/UC22-validate-close`) work out the mismatch from the answers. The form's red warning, once it is built, only warns: the requester can go on.
+- **The certificate's dates** are not compared with the trip's: the reviewer does it (Candeias, on #30, 2026-12-12), so criterion 8 is gone. When the reviewer returns the request for «Datas do certificado não coincidem», the message is filled in with the dates (UC18).
+- **A period** (a question with `after`) can end as it starts, but not before: «Regresso» não pode ser antes de «Partida». Its start must be answered when its end must, even if the form says it is optional (criterion 5).
+- **The requester's profile** goes on the form's first screen: with its questions, if the Designer gave it a title, or else on a screen of its own, «Os seus dados».
 - **The short privacy notice** (pending alterations §2.4) goes on UC13's form, though #30 does not list it. It is the workflow's own notice, with a link to the full one, and says what the workflow's process type says (purpose, legal basis, retention). The Designer does not keep process types yet (UC03, the catalogue of the pending alterations), so the form has no notice to show yet.
 - **Expenses are a files field** (UC15), «Comprovativos de despesas», optional, with one receipt per expense. Candeias proposed it on #31 (2026-12-11), in place of a table of expenses. defiro does not check their dates or amounts: the reviewer at «Verificação financeira» does, and returns the request if something is wrong. The amount to reimburse is a field of that step (UC04, #92).
 - **Files attached before submitting** (UC15, #84) wait in `engine.pending_file`, and move to `engine.file` with the version they are submitted with, keeping their ids (see [Attaching files](#attaching-files-uc15)). `engine.file` itself does not change.
 
 ## Still to do
 
-- **UC13 · the screens of «Ajudas de custo».** «Novo pedido» and the form are in the web app (`NewRequestPage`, `RequestFormPage`). The form asks one question per screen, as the prototype does for a workflow without a form model. The eight screens of «Ajudas de custo» («Deslocação», «Datas», «Certificado de presença», …) and its calendar button wait for the form model (Candeias), and so do UC13's `@browser` scenarios, which are written for them.
 - **UC13 · NIF and IBAN shown masked** (legal requirements §3.2 and §4.1): «PT50 •••• 9015 4» to every step but those the workflow marks, and in full to the requester. It needs the specification to say which steps see protected fields in full, which UC05 adds to the Designer (pending alterations, §2.3), so the Engine can mask what it sends to the others.
-- **UC20 · the review stories' resubmissions** (Pedro). Their steps still resubmit through `ProcedureSeed.resubmit`, not through `Corrections`. Since #87 their examples use UC13's NIF and IBAN, which pass a real resubmission's checks, so once #85 reaches `develop` they can move onto `Corrections`. The seed's `resubmit` only goes if `DecisionsIT`, `NotesIT` and `ReturnAndRejectIT` stop using it too.
 - **UC20 · removing a file already sent**, while correcting, is not possible yet.
 - **UC15 · which question a file answers.** The request shows its files as one list, without saying which are the receipts. The reviewer tells them apart by their names only.
 - **UC15 · the File store.** The real one replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`. Attaching does not depend on which one it is. Unlike the temporary one, its `put` and `delete` will not be part of the transaction: the bytes of a file whose transaction rolls back after `put` stay behind, and a `delete` before the commit loses the bytes even if the transaction then rolls back. So it should delete only after the commit, and something has to remove what a rolled-back `put` leaves (Pedro, on #84).

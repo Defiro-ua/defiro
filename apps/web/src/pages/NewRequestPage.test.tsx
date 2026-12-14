@@ -56,6 +56,13 @@ describe('«Novo pedido»', () => {
     expect(screen.getByRole('article', { name: 'Requisição de material' })).not.toHaveTextContent('dias úteis')
   })
 
+  it('shows a total of one working day in the singular', async () => {
+    vi.mocked(api.listStartable).mockResolvedValue([{ ...material, days: 1 }])
+    open()
+
+    expect(await screen.findByRole('article', { name: material.name })).toHaveTextContent('até 1 dia útil no total')
+  })
+
   it('starts a request and opens its form', async () => {
     vi.mocked(api.listStartable).mockResolvedValue([ajudas])
     vi.mocked(api.startRequest).mockResolvedValue({ started: true, reference: 'AC-2026-0147' })

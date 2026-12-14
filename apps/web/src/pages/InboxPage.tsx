@@ -13,6 +13,8 @@ import { refusedNotice, takeFailed, undoFailed, undoneNotice, type ReviewState }
 import { useArrival } from '../review/useArrival'
 import { paths } from '../routes'
 
+const lisbonDay = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon' })
+
 /**
  * The task inbox (UC27), the first screen after signing in: the requests waiting for this person,
  * the most urgent first as the Engine gives them, each with its requester, workflow, step and due
@@ -33,13 +35,41 @@ export function InboxPage() {
   const [items, setItems] = useState<InboxItem[] | null | 'failed'>(null)
 
   useEffect(() => {
-    let current = true
-    listInbox().then(
-      (list) => current && setItems(list),
-      () => current && setItems('failed'),
-    )
+    const hour = 3_600_000
+    const margin = 2 * 60_000
+    let requested: { day: string; provisional: boolean } | undefined
+    let timer: number
+
+    function refresh() {
+      const now = Date.now()
+      const day = lisbonDay.format(now)
+      // The browser can be ahead of the engine. Recheck any midnight reading at 00:02 in Lisbon.
+      const provisional = day !== lisbonDay.format(now - margin)
+      // Lisbon midnight always falls on a UTC hour boundary, including on clock-change weekends.
+      window.clearTimeout(timer)
+      timer = window.setTimeout(refresh, (provisional ? margin : hour) - (now % hour))
+
+      if (requested?.day === day && requested.provisional === provisional) return
+      const request = { day, provisional }
+      requested = request
+      listInbox().then(
+        (list) => request === requested && setItems(list),
+        () => {
+          if (request !== requested) return
+          requested = undefined
+          setItems((previous) => previous ?? 'failed')
+        },
+      )
+    }
+
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
     return () => {
-      current = false
+      requested = undefined
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
     }
   }, [])
 

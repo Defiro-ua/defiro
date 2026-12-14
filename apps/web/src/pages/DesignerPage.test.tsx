@@ -7,6 +7,7 @@ import type { StoredDraft } from '../api/designer'
 import type { Profile } from '../api/session'
 import type { Field, Step } from '../designer/draft'
 import { DesignerPage } from './DesignerPage'
+import { WorkflowsPage } from './WorkflowsPage'
 
 vi.mock('../api/designer')
 
@@ -109,6 +110,28 @@ afterEach(() => {
 })
 
 describe('creating a workflow', () => {
+  it('explains why the request deadline was removed when opening an old file for review', async () => {
+    const draft = stored('Ajudas de custo', reviewStep('a', 'Validação da chefia'))
+    vi.mocked(api.importDraft).mockResolvedValue({ loaded: true, draft, requestDeadlineRemoved: true })
+    vi.mocked(api.loadDraft).mockResolvedValue(draft)
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/workflows']}>
+        <Routes>
+          <Route element={<Outlet context={sofia} />}>
+            <Route path="/workflows" element={<WorkflowsPage />} />
+            <Route path="/workflows/criar/:id" element={<DesignerPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await user.upload(await screen.findByLabelText('Carregar ficheiro'), new File(['{}'], 'antigo.json', { type: 'application/json' }))
+
+    expect(await screen.findByText('O prazo do passo «Pedido» foi removido.')).toBeVisible()
+    expect(screen.getByText(/Prazo total: 5 dias úteis/)).toBeVisible()
+  })
+
   it('starts a draft and opens it on the name, the first of five screens', async () => {
     vi.mocked(api.startDraft).mockResolvedValue(stored(''))
     vi.mocked(api.loadDraft).mockResolvedValue(stored(''))
@@ -879,6 +902,33 @@ describe('the legal deadline of a step', () => {
     expect(field).toHaveFocus()
   })
 
+  it.each(['-5', '1,5', '1.5', '1e2', '10.5', '0900'])('does not turn a pasted %s into a different deadline', async (value) => {
+    const { user, field } = await openDeadline()
+    await user.click(field)
+    await user.paste(value)
+
+    expect(field).toHaveValue(value)
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(field).toHaveAccessibleDescription(/1 a 90 dias úteis/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/1 a 90 dias úteis/)
+    expect(document.body).not.toHaveTextContent(wholePath)
+    await goOn(user)
+    expect(field).toBeInTheDocument()
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('keeps a typed decimal visible until corrected and saves only the corrected integer', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '1,5')
+    expect(field).toHaveValue('1,5')
+    expect(field).toHaveAccessibleDescription(/número inteiro/)
+    await user.type(field, '{Backspace}{Backspace}')
+    expect(field).toHaveValue('1')
+    expect(field).not.toHaveAttribute('aria-invalid', 'true')
+    await goOn(user)
+    expect(vi.mocked(api.saveDraft).mock.calls[0][1].steps[1].deadline).toBe(1)
+  })
+
   it.each(['1', '90'])('has no error while typing %s, an end of the range', async (days) => {
     const { user, field } = await openDeadline()
 
@@ -960,6 +1010,23 @@ describe('the legal deadline of a step', () => {
     await user.type(field, '5')
 
     expect(document.body).toHaveTextContent('Com este prazo, o percurso todo pode demorar até 5 dias úteis.')
+  })
+
+  it('uses the singular for a deadline of one working day while editing', async () => {
+    const { user, field } = await openDeadline()
+    await user.type(field, '1')
+
+    expect(field).toHaveAccessibleDescription(/dia útil$/)
+    expect(document.body).toHaveTextContent('Com este prazo, o percurso todo pode demorar até 1 dia útil.')
+  })
+
+  it('uses the singular for both the step and the total in the summary', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(stored('Ajudas de custo', { ...reviewStep('a', 'Validação da chefia'), deadline: 1 }))
+    open('/workflows/criar/d1?ecra=rever')
+
+    expect(await question()).toHaveTextContent('Confira o workflow antes de o criar')
+    expect(document.body).toHaveTextContent('Prazo total: 1 dia útil.')
+    expect(document.body).toHaveTextContent('Chefias da unidade do requerente · 1 dia útil')
   })
 
   it.each(['0', '91'])('does not say how long the whole path can take with %s, out of range', async (days) => {

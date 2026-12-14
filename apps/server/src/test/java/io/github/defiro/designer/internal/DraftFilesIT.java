@@ -3,6 +3,7 @@ package io.github.defiro.designer.internal;
 import static io.github.defiro.TestPeople.signedInAs;
 import static io.github.defiro.designer.internal.WorkflowDraftTest.complete;
 import static io.github.defiro.designer.internal.WorkflowDraftTest.withSteps;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -83,6 +84,30 @@ class DraftFilesIT {
     }
 
     @Test
+    void anOldFileLosesOnlyTheRequestDeadlineWhenLoaded() throws Exception {
+        String file = """
+                {"schemaVersion": 1, "name": "Ajudas de custo",
+                 "steps": [{"id": "p", "plugin": {"name": "submission", "version": "0.1.0"}, "name": "Pedido",
+                            "deadline": 7, "returnReasons": [], "rejectReasons": []},
+                           {"id": "r", "plugin": {"name": "review", "version": "0.1.0"}, "name": "Revisão",
+                            "deadline": 5, "returnReasons": [], "rejectReasons": []}]}""";
+
+        mvc.perform(post("/api/designer/drafts/import")
+                        .with(signedInAs(sofia))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(file))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Defiro-Request-Deadline-Removed", "true"))
+                .andExpect(jsonPath("$.steps[0].deadline").isEmpty())
+                .andExpect(jsonPath("$.steps[1].deadline").value(5));
+        assertThat(drafts.all()).singleElement().satisfies(stored -> {
+            assertThat(stored.draft().steps().getFirst().deadline()).isNull();
+            assertThat(stored.draft().steps().getLast().deadline()).isEqualTo(5);
+        });
+    }
+
+    @Test
     void aFileStartsANewDraft() throws Exception {
         String file = """
                 {"schemaVersion": 1, "name": "Horas extraordinárias", "transitions": [],
@@ -98,6 +123,7 @@ class DraftFilesIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(file))
                 .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Defiro-Request-Deadline-Removed"))
                 .andExpect(jsonPath("$.name").value("Horas extraordinárias"))
                 .andExpect(jsonPath("$.steps[0].name").value("Pedido"))
                 .andExpect(jsonPath("$.steps[0].fields[0].label").value("Transporte"))

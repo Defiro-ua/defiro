@@ -25,8 +25,8 @@ class AnswersTest {
                     List.of("Formação", "Reunião", "Serviço externo")),
             new FieldSpecification("destino", "Destino", "short-text", true, List.of()),
             new FieldSpecification("desc", "Descrição", "long-text", false, List.of()),
-            new FieldSpecification("partida", "Partida", "date-time", true, List.of()),
-            new FieldSpecification("regresso", "Regresso", "date-time", true, List.of()),
+            on("Datas", "partida", "Partida", "date-time", true, null),
+            on("Datas", "regresso", "Regresso", "date-time", true, "partida"),
             new FieldSpecification("certIni", "Início do certificado", "date", true, List.of()),
             new FieldSpecification("km", "Quilómetros", "number", false, List.of()),
             new FieldSpecification("viatura", "Viatura própria", "yes-no", false, List.of()),
@@ -111,13 +111,46 @@ class AnswersTest {
         assertThat(problems(answers)).containsExactly(entry(field, message));
     }
 
-    @ParameterizedTest
-    @CsvSource({"2026-11-08T07:30", "2026-11-08T07:29"})
-    void theReturnComesAfterTheDeparture(String regresso) {
+    // UC04, #95: the end of a period names its start, and can be at the same moment but not before it
+    @Test
+    void aPeriodDoesNotEndBeforeItStarts() {
         Map<String, Object> answers = complete();
-        answers.put("regresso", regresso);
+        answers.put("regresso", "2026-11-08T07:29");
+        assertThat(problems(answers)).containsExactly(entry("regresso", "«Regresso» não pode ser antes de «Partida»."));
 
-        assertThat(problems(answers)).containsExactly(entry("regresso", "O regresso tem de ser depois da partida."));
+        answers.put("regresso", "2026-11-08T07:30");
+        assertThat(Answers.checked(FORM, answers)).containsEntry("regresso", "2026-11-08T07:30");
+    }
+
+    @Test
+    void aPeriodOfDaysCanEndOnTheDayItStarts() {
+        List<FieldSpecification> form = List.of(
+                on("Férias", "a", "Primeiro dia", "date", true, null),
+                on("Férias", "b", "Último dia", "date", true, "a"));
+
+        assertThat(problems(form, Map.of("a", "2026-11-09", "b", "2026-11-08")))
+                .containsExactly(entry("b", "«Último dia» não pode ser antes de «Primeiro dia»."));
+        assertThat(Answers.checked(form, Map.of("a", "2026-11-09", "b", "2026-11-09")))
+                .containsEntry("b", "2026-11-09");
+    }
+
+    // The rule is the form's, whatever the ids of its questions
+    @Test
+    void twoDatesThatAreNotAPeriodCanComeInAnyOrder() {
+        List<FieldSpecification> form = List.of(
+                new FieldSpecification("partida", "Partida", "date-time", true, List.of()),
+                new FieldSpecification("regresso", "Regresso", "date-time", true, List.of()));
+        Map<String, Object> answers = Map.of("partida", "2026-11-10T19:40", "regresso", "2026-11-08T07:30");
+
+        assertThat(Answers.checked(form, answers)).containsAllEntriesOf(answers);
+    }
+
+    // UC13, criterion 5: a question another one depends on must be answered too
+    @Test
+    void theStartOfAPeriodIsNeededWhenItsEndIs() {
+        assertThat(problems(period(false, true), Map.of("b", "2026-11-08")))
+                .containsExactly(entry("a", "Indique a data de início."));
+        assertThat(Answers.checked(period(false, false), Map.of())).containsEntry("a", null);
     }
 
     @Test
@@ -221,21 +254,6 @@ class AnswersTest {
     }
 
     @Test
-    void theCertificateCannotEndBeforeItStarts() {
-        List<FieldSpecification> form = List.of(
-                new FieldSpecification("certIni", "Início do certificado", "date", true, List.of()),
-                new FieldSpecification("certFim", "Fim do certificado", "date", true, List.of()));
-
-        assertThat(catchThrowableOfType(
-                                InvalidAnswersException.class,
-                                () -> Answers.checked(form, Map.of("certIni", "2026-11-09", "certFim", "2026-11-08")))
-                        .fields())
-                .containsExactly(entry("certFim", "O fim do certificado tem de ser igual ou depois do início."));
-        assertThat(Answers.checked(form, Map.of("certIni", "2026-11-08", "certFim", "2026-11-08")))
-                .containsEntry("certFim", "2026-11-08");
-    }
-
-    @Test
     void everyMistakeIsPointedOutAtOnce() {
         Map<String, Object> answers = complete();
         answers.remove("destino");
@@ -254,8 +272,23 @@ class AnswersTest {
     }
 
     private static Map<String, String> problems(Map<String, Object> answers) {
-        return catchThrowableOfType(InvalidAnswersException.class, () -> Answers.checked(FORM, answers))
+        return problems(FORM, answers);
+    }
+
+    private static Map<String, String> problems(List<FieldSpecification> form, Map<String, Object> answers) {
+        return catchThrowableOfType(InvalidAnswersException.class, () -> Answers.checked(form, answers))
                 .fields();
+    }
+
+    private static List<FieldSpecification> period(boolean startRequired, boolean endRequired) {
+        return List.of(
+                on("Período", "a", "Início", "date", startRequired, null),
+                on("Período", "b", "Fim", "date", endRequired, "a"));
+    }
+
+    private static FieldSpecification on(
+            String screen, String id, String label, String type, boolean required, String after) {
+        return new FieldSpecification(id, label, type, required, List.of(), screen, after);
     }
 
     private static Map<String, Object> complete() {
