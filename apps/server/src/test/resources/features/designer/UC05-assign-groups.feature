@@ -65,6 +65,27 @@ Feature: Assign a group or unit to each step
       And she moves on without choosing who handles it
       Then she is told "Passo 2 («Revisão»): escolha quem trata."
 
+  # Pending alterations §2.3: the NIF and the IBAN are protected (§3.2, §4.1). The Engine shows them masked,
+  # «PT50 •••• 9015 4», to every step she does not mark (#91), and always in full to the requester.
+  Rule: Only the steps she marks see the NIF and the IBAN in full
+
+    Scenario: A step marked sees the NIF and the IBAN in full, and the others do not
+      Given "Verificação financeira" sees the NIF and the IBAN in full
+      When she creates the workflow
+      Then the workflow says only "Verificação financeira" sees the NIF and the IBAN in full
+
+    Scenario: The request is not marked, as the requester always sees their own
+      Given the request is marked to see the NIF and the IBAN in full
+      When she creates the workflow
+      Then it is refused with "Passo 1 («Pedido»): quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido."
+
+    @browser
+    Scenario: She marks a step on its screen, where it starts unmarked
+      When she adds a review step in the designer
+      Then «Vê o NIF e o IBAN por inteiro» is not ticked
+      When she names it "Verificação financeira", has it handled by "Divisão Financeira", ticks «Vê o NIF e o IBAN por inteiro» and moves on
+      Then the draft says "Verificação financeira" sees the NIF and the IBAN in full
+
   @browser
   Rule: The path shows who handles each step
 

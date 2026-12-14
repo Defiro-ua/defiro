@@ -859,6 +859,33 @@ describe('who handles each step', () => {
     expect(screen.getByText('Os grupos são os da organização, guardados na defiro.')).toBeInTheDocument()
   })
 
+  it('asks whether the step sees the NIF and the IBAN in full, unmarked to start with, and saves the answer on moving on', async () => {
+    vi.mocked(api.loadDraft).mockResolvedValue(stored('Ajudas de custo', reviewStep('a', 'Verificação financeira')))
+    const user = open('/workflows/criar/d1?ecra=pn:a')
+    await question()
+    const inFull = screen.getByRole('checkbox', { name: /^Vê o NIF e o IBAN por inteiro/ })
+    expect(inFull).not.toBeChecked()
+    expect(inFull).toHaveAccessibleDescription(/Nos outros passos aparecem escondidos, por exemplo PT50 •••• 9015 4\. Quem faz o pedido vê sempre os seus\./)
+
+    await user.click(inFull)
+    expect(inFull).toBeChecked()
+    await goOn(user)
+
+    expect(await question()).toHaveTextContent('Em quanto tempo tem de ser tratado «Verificação financeira»?')
+    expect(vi.mocked(api.saveDraft).mock.calls.at(-1)?.[1].steps[1].seesProtectedFields).toBe(true)
+  })
+
+  it('says in the review which steps see the NIF and the IBAN in full', async () => {
+    const steps = [reviewStep('a', 'Validação da chefia'), { ...reviewStep('b', 'Verificação financeira'), seesProtectedFields: true }]
+    vi.mocked(api.loadDraft).mockResolvedValue(stored('Ajudas de custo', ...steps))
+    open('/workflows/criar/d1?ecra=rever')
+    await question()
+
+    const said = screen.getAllByText(/vê o NIF e o IBAN por inteiro/)
+    expect(said).toHaveLength(1)
+    expect(said[0].previousElementSibling).toHaveTextContent('3. Verificação financeira')
+  })
+
   it('says so when the groups cannot be read', async () => {
     vi.mocked(api.loadDraft).mockResolvedValue(stored('Ajudas de custo'))
     vi.mocked(api.listGroups).mockRejectedValue(new Error('GET answered 500'))

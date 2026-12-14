@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
+import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.Transition;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.ArrayList;
@@ -655,6 +656,54 @@ class WorkflowDraftTest {
                 new WorkflowSpecification(file.schemaVersion(), file.name(), file.steps(), file.transitions());
 
         assertThat(WorkflowDraft.from(old).code()).isEqualTo("AC");
+    }
+
+    // ——— the steps that see the NIF and the IBAN in full (pending alterations §2.3)
+
+    @Test
+    void aStepSeesTheNifAndTheIbanMaskedUnlessItIsMarked() {
+        assertThat(complete("Validação da chefia").seesProtectedFields()).isFalse();
+        assertThat(WorkflowDraft.named("Ajudas de custo", SUBMISSION)
+                        .steps()
+                        .getFirst()
+                        .seesProtectedFields())
+                .isFalse();
+    }
+
+    @Test
+    void aStepMarkedToSeeTheNifAndTheIbanInFullGoesIntoTheWorkflowFileAndComesBack() {
+        WorkflowDraft draft = withSteps(
+                complete("Validação da chefia"),
+                complete("Verificação financeira").withSeesProtectedFields(true));
+
+        WorkflowSpecification file = draft.specification(OUTCOMES::get);
+
+        assertThat(draft.problems(CATALOGUE, GROUPS)).isEmpty();
+        assertThat(file.steps())
+                .extracting(StepSpecification::seesProtectedFields)
+                .containsExactly(false, false, true);
+        assertThat(WorkflowDraft.from(file)).isEqualTo(draft);
+    }
+
+    @Test
+    void aFileFromBeforeTheMarkShowsTheNifAndTheIbanMaskedToEveryStep() {
+        StepSpecification older = new StepSpecification(
+                "n2", REVIEW, "Verificação financeira", "Divisão Financeira", 5, List.of("x"), List.of(), List.of());
+
+        assertThat(older.seesProtectedFields()).isFalse();
+    }
+
+    @Test
+    void theRequestIsNotMarkedAsTheRequesterAlwaysSeesTheirOwn() {
+        WorkflowDraft draft = withSteps(complete("Validação da chefia"));
+        List<Step> path = new ArrayList<>(draft.steps());
+        path.set(0, path.getFirst().withSeesProtectedFields(true));
+
+        assertThat(new WorkflowDraft(draft.name(), path).problems(CATALOGUE, GROUPS))
+                .containsExactly(
+                        new Problem(
+                                "steps[0].seesProtectedFields",
+                                "Passo 1 («Pedido»): quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido."));
     }
 
     /** "Ajudas de custo": the request, then these steps. */

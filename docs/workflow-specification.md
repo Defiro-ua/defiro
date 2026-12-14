@@ -35,6 +35,7 @@ API, for Workflow Managers only:
 | `steps[].fields[].options` | The answers to choose from, at least two, for a `single-choice`; `[]` otherwise. |
 | `steps[].fields[].screen` | The title of the form's screen the question is on, for example «Datas» (#95); the questions with the same title are shown together, with «Passo X de N». `null` for a question on a screen of its own, titled by its label. Name, unit and manager from the profile are on the first screen. |
 | `steps[].fields[].after` | For the end of a period, the `id` of the date it cannot be before: an earlier question of the same type (`date` or `date-time`), on the same screen (#95). `null` otherwise. |
+| `steps[].seesProtectedFields` | Whether whoever handles the step sees the NIF and the IBAN in full. Every other step sees them masked, as in «PT50 •••• 9015 4», and the requester always sees their own (pending alterations §2.3). `false` when missing, so a specification from before it shows them in full to no step. Never `true` for the request. |
 | `transitions` | Where a request goes when a step ends with an outcome: `{ "from", "outcome", "to" }`, `to` being `null` when the procedure ends. |
 
 **The questions of a screen are kept together.** When the Designer keeps a draft, from the designer, a file or the API, it puts the questions of each screen together: the screens in the order their title first appears, and the questions of a screen in their order. A title is kept without the spaces at its ends, so «Datas» and « Datas » are the same screen; «Datas» and «datas» are not.
@@ -68,7 +69,8 @@ The transitions follow the path: «approved» goes to the next step, «returned�
           "screen": "Datas", "after": "partida" },
         { "id": "justificacao", "label": "Justificação", "type": "long-text", "required": false, "options": [],
           "screen": null, "after": null }
-      ]
+      ],
+      "seesProtectedFields": false
     },
     {
       "id": "chefia",
@@ -78,7 +80,8 @@ The transitions follow the path: «approved» goes to the next step, «returned�
       "deadline": 5,
       "returnReasons": ["Preenchido incorretamente"],
       "rejectReasons": ["Pedido não autorizado"],
-      "fields": []
+      "fields": [],
+      "seesProtectedFields": false
     },
     {
       "id": "final",
@@ -88,7 +91,8 @@ The transitions follow the path: «approved» goes to the next step, «returned�
       "deadline": 10,
       "returnReasons": ["Preenchido incorretamente"],
       "rejectReasons": ["Pedido não autorizado"],
-      "fields": []
+      "fields": [],
+      "seesProtectedFields": true
     }
   ],
   "transitions": [

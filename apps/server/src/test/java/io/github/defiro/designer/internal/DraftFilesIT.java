@@ -128,6 +128,7 @@ class DraftFilesIT {
                 .andExpect(jsonPath("$.steps[0].name").value("Pedido"))
                 .andExpect(jsonPath("$.steps[0].fields[0].label").value("Transporte"))
                 .andExpect(jsonPath("$.steps[0].fields[0].options[1]").value("Comboio"))
+                .andExpect(jsonPath("$.steps[0].seesProtectedFields").value(false))
                 .andExpect(jsonPath("$.revision").value(1))
                 .andExpect(jsonPath("$.publishedVersion").doesNotExist());
     }

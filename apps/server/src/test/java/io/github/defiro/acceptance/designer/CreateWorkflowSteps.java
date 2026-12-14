@@ -439,6 +439,11 @@ public class CreateWorkflowSteps {
         return screen;
     }
 
+    /** The Designer's answer to what she did last, such as creating the workflow */
+    Response lastResponse() {
+        return response;
+    }
+
     boolean acted() {
         return acted;
     }
