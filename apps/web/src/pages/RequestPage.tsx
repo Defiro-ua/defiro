@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import {
   approve,
@@ -10,6 +10,7 @@ import {
   sendBack,
   type Decided,
   type Decision,
+  type HistoryLine,
   type Note,
   type Outcome,
   type Opened,
@@ -119,6 +120,8 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
   const stepAnswers = useStepAnswers(r.task, r.stepForm)
 
   const current = r.path.findIndex((s) => s.id === r.currentStep)
+  // The history by entry: a line that continues an entry goes under it (UC25)
+  const history = entries(r.history)
 
   // «Libertar a tarefa»: back to every candidate, and to the inbox. If the step before is being changed, who is changing it.
   async function releaseIt(task: string) {
@@ -192,9 +195,34 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
         </div>
       </header>
 
-      <section aria-label="Passos do procedimento" className={cx(card, 'px-6 pt-5 pb-4')}>
-        <ProcedureProgress steps={r.path.map((s) => ({ label: s.name, meta: s.handledBy }))} current={Math.max(0, current)} estado={progress[r.status] ?? ''} />
-      </section>
+      {r.mine ? (
+        <section aria-labelledby="titulo-estado-pedido" className={cx(card, 'flex flex-col gap-3 px-6.5 py-5')}>
+          <h2 id="titulo-estado-pedido" className="m-0 flex items-center gap-2 text-title-sm font-semibold">
+            <Icon name="history" size={18} className="text-accent-ink" />
+            Estado do pedido
+          </h2>
+          <p className="m-0 text-[17px] leading-6 font-semibold">{r.state}</p>
+          <ol className="m-0 flex list-none flex-col p-0">
+            {r.stateChanges
+              .slice()
+              .reverse()
+              .map((c, i) => (
+                <li key={i} className="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-line py-2.5 text-[14px] leading-[21px]">
+                  <span className="flex-[0_0_140px] text-ink-3 tabular-nums">{dateTime(c.at)}</span>
+                  <span className="flex-[1_1_260px]">{c.text}</span>
+                </li>
+              ))}
+          </ol>
+        </section>
+      ) : (
+        <section aria-label="Passos do procedimento" className={cx(card, 'px-6 pt-5 pb-4')}>
+          <ProcedureProgress
+            steps={r.path.map((s) => ({ label: s.name, meta: s.handledBy }))}
+            current={Math.max(0, current)}
+            estado={progress[r.status] ?? ''}
+          />
+        </section>
+      )}
 
       {r.mine && r.decision && <WhyItEnded reference={r.reference} status={r.status} decision={r.decision} notes={r.notesFrom.length} />}
 
@@ -299,45 +327,51 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
             </ul>
           </section>
 
-          <section aria-labelledby="titulo-historico" className={cx(card, 'flex flex-col py-4 pr-5 pl-6.5')}>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <h2 id="titulo-historico" className="m-0 flex flex-[1_1_220px] items-center gap-2 text-[16px] leading-6 font-semibold">
-                <Icon name="history" size={18} className="text-accent-ink" />
-                Histórico do pedido · {r.history.length} registos
-              </h2>
-              <button
-                type="button"
-                className={secondarySmall}
-                aria-expanded={historyOpen}
-                aria-controls="lista-historico"
-                onClick={() => setHistoryOpen((v) => !v)}
-              >
-                <Icon name={historyOpen ? 'chevronUp' : 'eye'} size={16} />
-                {historyOpen ? 'Esconder histórico' : 'Ver histórico'}
-              </button>
-            </div>
-            {historyOpen && (
-              <ol id="lista-historico" className="m-0 mt-3.5 flex animate-surge list-none flex-col p-0">
-                {r.history
-                  .slice()
-                  .reverse()
-                  .map((h, i) => (
-                    <li key={i} className="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-line py-2.5 text-[14px] leading-[21px]">
-                      <span className="flex-[0_0_140px] text-ink-3 tabular-nums">{dateTime(h.at)}</span>
-                      <span className="flex flex-[1_1_260px] flex-col gap-0.5">
-                        <span>{h.text}</span>
-                        {h.message && <span className="text-ink-2 [overflow-wrap:anywhere]">«{h.message}»</span>}
-                        {h.answers.map((a) => (
-                          <span key={a.label} className="text-ink-2 tabular-nums [overflow-wrap:anywhere]">
-                            {a.label}: {shown(a.type, a.value)}
-                          </span>
-                        ))}
-                      </span>
-                    </li>
-                  ))}
-              </ol>
-            )}
-          </section>
+          {!r.mine && (
+            <section aria-labelledby="titulo-historico" className={cx(card, 'flex flex-col py-4 pr-5 pl-6.5')}>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <h2 id="titulo-historico" className="m-0 flex flex-[1_1_220px] items-center gap-2 text-[16px] leading-6 font-semibold">
+                  <Icon name="history" size={18} className="text-accent-ink" />
+                  Histórico do pedido · {history.length === 1 ? '1 registo' : `${history.length} registos`}
+                </h2>
+                <button
+                  type="button"
+                  className={secondarySmall}
+                  aria-expanded={historyOpen}
+                  aria-controls="lista-historico"
+                  onClick={() => setHistoryOpen((v) => !v)}
+                >
+                  <Icon name={historyOpen ? 'chevronUp' : 'eye'} size={16} />
+                  {historyOpen ? 'Esconder histórico' : 'Ver histórico'}
+                </button>
+              </div>
+              {historyOpen && (
+                <ol id="lista-historico" className="m-0 mt-3.5 flex animate-surge list-none flex-col p-0">
+                  {history
+                    .slice()
+                    .reverse()
+                    .map((entry, i) => (
+                      <li key={i} className="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-line py-2.5 text-[14px] leading-[21px]">
+                        <span className="flex-[0_0_140px] text-ink-3 tabular-nums">{dateTime(entry[0].at)}</span>
+                        <span className="flex flex-[1_1_260px] flex-col gap-0.5">
+                          {entry.map((h, j) => (
+                            <Fragment key={j}>
+                              <span className={cx(h.continues && 'text-ink-2')}>{h.text}</span>
+                              {h.message && <span className="text-ink-2 [overflow-wrap:anywhere]">«{h.message}»</span>}
+                              {h.answers.map((a) => (
+                                <span key={a.label} className="text-ink-2 tabular-nums [overflow-wrap:anywhere]">
+                                  {a.label}: {shown(a.type, a.value)}
+                                </span>
+                              ))}
+                            </Fragment>
+                          ))}
+                        </span>
+                      </li>
+                    ))}
+                </ol>
+              )}
+            </section>
+          )}
         </div>
 
         <div className="sticky top-4 flex max-w-full flex-[1_1_340px] flex-col gap-5">
@@ -429,6 +463,8 @@ function WhyItEnded({ reference, status, decision, notes }: { reference: string;
 
 // For whoever looks without deciding: who is changing the step before, who has the request in review, or where it is
 function stateText(r: ReviewRequest, current: number) {
+  // The requester sees the state, never the step or a review in progress (UC25); UC18's «Estado» still says who returned or rejected
+  if (r.mine && !r.decision) return r.state ?? '—'
   if (r.waiting) return `Aguarde um momento, ${r.waiting}, está a alterar o passo anterior.`
   if (r.status === 'closed') return 'Concluído.'
   if (r.decision && r.status === 'returned') return `Devolvido para correção por ${r.decision.by}.`
@@ -442,4 +478,16 @@ function notesSummary(n: number, r: ReviewRequest) {
   if (n === 0) return 'Ainda não deixou notas. Use «Nota» junto de um campo para assinalar um problema.'
   const left = n === 1 ? 'Deixou 1 nota.' : `Deixou ${n} notas.`
   return r.outcomes.returned?.kind === 'requester' ? `${left} Se devolver, as notas vão para ${firstName(r.requester.name)} junto dos campos.` : left
+}
+
+// The lines of the history, oldest first, grouped into entries: a line that continues an entry
+// («Passou ao passo …») belongs to the one before it
+function entries(lines: HistoryLine[]) {
+  const grouped: HistoryLine[][] = []
+  for (const line of lines) {
+    const last = grouped.at(-1)
+    if (line.continues && last) last.push(line)
+    else grouped.push([line])
+  }
+  return grouped
 }

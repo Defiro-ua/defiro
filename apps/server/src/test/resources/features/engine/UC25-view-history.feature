@@ -17,7 +17,7 @@
 #   - UC22 (Bernardo): «Joana Pires validou e fechou o pedido» é um passo de teste que escreve o fecho.
 #   - UC20 (Dinis): a correção e o reenvio da Ana Ferreira são passos de teste, como no UC17.
 #   - UC13, UC15, UC27 e UC01: como no UC17.
-@UC25 @wip
+@UC25
 Funcionalidade: Ver o histórico do pedido
   Como revisor de um pedido,
   quero ver tudo o que lhe aconteceu,

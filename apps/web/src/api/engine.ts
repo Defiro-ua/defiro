@@ -43,8 +43,21 @@ export type RequestFile = { id: string; filename: string; version: number }
 /** An answer to a review step's question, as people read it: its type says how to show the value (#102) */
 export type ShownAnswer = { label: string; type: string; value: unknown }
 
-/** An entry, with the reviewer's message when it returned or rejected the request, and the answers of an approval */
-export type HistoryLine = { at: string; text: string; message: string | null; answers: ShownAnswer[] }
+/**
+ * A line of the history: an entry, with the reviewer's message when it returned or rejected the
+ * request, and the answers of an approval (#102). A line that `continues` the entry before it
+ * («Passou ao passo …») belongs to that entry.
+ */
+export type HistoryLine = {
+  at: string
+  text: string
+  message: string | null
+  answers: ShownAnswer[]
+  continues: boolean
+}
+
+/** A change of the request's state, as the requester sees it: «Submetido», «Reenviado (versão 2)», … */
+export type StateChange = { at: string; text: string }
 
 /** A file a reviewer attached in a files question of her step (#102) */
 export type StepFile = { id: string; step: string; field: string; filename: string }
@@ -90,6 +103,10 @@ export type ReviewRequest = {
   decision: Decision | null
   /** Whether this person made the request */
   mine: boolean
+  /** For the requester: Em análise, Devolvido para correção, Rejeitado or Fechado; null for anyone else (UC25) */
+  state: string | null
+  /** For the requester: what changed the state, oldest first; empty for anyone else (UC25) */
+  stateChanges: StateChange[]
   /** Where each decision this person may take goes: approved, returned and rejected */
   outcomes: Record<string, Destination>
   /** The answers of the review steps' questions: for the reviewers, and for the requester once it is approved */
