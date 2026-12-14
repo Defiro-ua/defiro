@@ -1,6 +1,7 @@
 {
   "realm": "defiro",
   "displayName": "defiro",
+  "loginTheme": "defiro",
   "enabled": true,
   "registrationAllowed": false,
   "clients": [

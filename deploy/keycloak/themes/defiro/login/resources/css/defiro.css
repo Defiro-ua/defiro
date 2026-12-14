@@ -1,0 +1,104 @@
+/* defiro design tokens (apps/web/src/index.css) applied to the keycloak.v2 login page. */
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
+
+:root {
+  --defiro-bg: #fffdfa;
+  --defiro-panel: #ffffff;
+  --defiro-soft: #fcf3dc;
+  --defiro-line: #f0e6cc;
+  --defiro-line-strong: #e2d3ad;
+  --defiro-ink: #17130e;
+  --defiro-ink-2: #453f37;
+  --defiro-orange: #da6202;
+  --defiro-yellow: #e7a718;
+  --defiro-accent-ink: #a64b00;
+  --defiro-error: #a1251b;
+  --defiro-error-soft: #fce4e0;
+  --defiro-focus-ring: rgb(218 98 2 / 0.16);
+
+  --pf-v5-global--FontFamily--text: Poppins, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pf-v5-global--FontFamily--heading: Poppins, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pf-v5-global--primary-color--100: var(--defiro-orange);
+  --pf-v5-global--primary-color--200: var(--defiro-accent-ink);
+  --pf-v5-global--link--Color: var(--defiro-accent-ink);
+  --pf-v5-global--link--Color--hover: var(--defiro-orange);
+  --pf-v5-global--Color--100: var(--defiro-ink);
+  --pf-v5-global--Color--200: var(--defiro-ink-2);
+  --pf-v5-global--BorderColor--100: var(--defiro-line-strong);
+  --pf-v5-global--danger-color--100: var(--defiro-error);
+}
+
+html, body, .login-pf body, .pf-v5-c-login {
+  background: var(--defiro-bg) !important;
+  color: var(--defiro-ink);
+  font-family: var(--pf-v5-global--FontFamily--text);
+}
+
+/* Logo in place of the realm name */
+#kc-header-wrapper, .pf-v5-c-login__main-header-desc + *, .kc-logo-text {
+  font-size: 0 !important;
+}
+#kc-header-wrapper {
+  display: block;
+  width: 180px;
+  height: 64px;
+  margin: 0 auto 15px;
+  background: url('../img/logo-defiro.png') center / contain no-repeat;
+}
+
+/* Card */
+.pf-v5-c-login__main {
+  background: var(--defiro-panel);
+  border: 1px solid var(--defiro-line);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px -12px rgb(166 75 0 / 0.35);
+}
+.pf-v5-c-login__main-header { border-bottom: 0 !important; }
+.pf-v5-c-title, #kc-page-title { color: var(--defiro-ink); font-weight: 600; }
+
+/* Fields */
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--before--BorderColor: var(--defiro-line-strong);
+  --pf-v5-c-form-control--after--BorderColor: transparent;
+  --pf-v5-c-form-control--hover--after--BorderBottomColor: var(--defiro-orange);
+  --pf-v5-c-form-control--focus--after--BorderBottomColor: var(--defiro-orange);
+  border-radius: 10px;
+}
+.pf-v5-c-form-control:focus-within {
+  box-shadow: 0 0 0 4px var(--defiro-focus-ring);
+}
+
+/* Primary button: brand gradient, as in the app */
+.pf-v5-c-button.pf-m-primary {
+  background: linear-gradient(90deg, var(--defiro-yellow), var(--defiro-orange));
+  color: var(--defiro-ink);
+  border: 0;
+  border-radius: 999px;
+  font-weight: 600;
+}
+.pf-v5-c-button.pf-m-primary:hover,
+.pf-v5-c-button.pf-m-primary:focus {
+  filter: brightness(0.95);
+  color: var(--defiro-ink);
+}
+.pf-v5-c-button:focus-visible {
+  outline: 2px solid var(--defiro-ink);
+  outline-offset: 2px;
+}
+
+/* Errors */
+.pf-v5-c-alert.pf-m-danger, .pf-v5-c-alert.pf-m-error {
+  background: var(--defiro-error-soft);
+  border-color: var(--defiro-error);
+}
+
+/* The app has no dark theme: keep the light colours even when keycloak.v2 switches to dark */
+html { color-scheme: light; }
+.pf-v5-c-form-control,
+.pf-v5-c-form-control > input,
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
+  background: var(--defiro-panel) !important;
+  color: var(--defiro-ink) !important;
+}
+.pf-v5-c-login__main, .pf-v5-c-login__main-header { border-top: 0 !important; }
+.pf-v5-c-login__main::before, .pf-v5-c-login__main::after { display: none !important; }
