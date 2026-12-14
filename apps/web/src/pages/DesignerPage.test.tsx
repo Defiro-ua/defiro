@@ -112,7 +112,7 @@ afterEach(() => {
 describe('creating a workflow', () => {
   it('explains why the request deadline was removed when opening an old file for review', async () => {
     const draft = stored('Ajudas de custo', reviewStep('a', 'Validação da chefia'))
-    vi.mocked(api.importDraft).mockResolvedValue({ loaded: true, draft, requestDeadlineRemoved: true })
+    vi.mocked(api.importDraft).mockResolvedValue({ loaded: true, draft, requestDeadlineRemoved: true, requestMarkRemoved: false })
     vi.mocked(api.loadDraft).mockResolvedValue(draft)
     const user = userEvent.setup()
     render(
@@ -130,6 +130,39 @@ describe('creating a workflow', () => {
 
     expect(await screen.findByText('O prazo do passo «Pedido» foi removido.')).toBeVisible()
     expect(screen.getByText(/Prazo total: 5 dias úteis/)).toBeVisible()
+  })
+
+  /** Loads a file in «Workflows», as the server answered it, and opens its draft on «Rever e criar» */
+  async function loadFile(removed: { requestDeadlineRemoved: boolean; requestMarkRemoved: boolean }) {
+    const draft = stored('Ajudas de custo', reviewStep('a', 'Verificação financeira'))
+    vi.mocked(api.importDraft).mockResolvedValue({ loaded: true, draft, ...removed })
+    vi.mocked(api.loadDraft).mockResolvedValue(draft)
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/workflows']}>
+        <Routes>
+          <Route element={<Outlet context={sofia} />}>
+            <Route path="/workflows" element={<WorkflowsPage />} />
+            <Route path="/workflows/criar/:id" element={<DesignerPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+    await user.upload(await screen.findByLabelText('Carregar ficheiro'), new File(['{}'], 'editado.json', { type: 'application/json' }))
+  }
+
+  it('explains why the request lost its mark when opening a file for review', async () => {
+    await loadFile({ requestDeadlineRemoved: false, requestMarkRemoved: true })
+
+    expect(await screen.findByText('A marca «Vê o NIF e o IBAN por inteiro» foi removida do passo «Pedido».')).toBeVisible()
+    expect(screen.getByText('Quem faz o pedido vê sempre o NIF e o IBAN por inteiro. Só se marca um passo que trata o pedido.')).toBeVisible()
+  })
+
+  it('explains both when the request lost its deadline and its mark', async () => {
+    await loadFile({ requestDeadlineRemoved: true, requestMarkRemoved: true })
+
+    expect(await screen.findByText('O prazo e a marca «Vê o NIF e o IBAN por inteiro» foram removidos do passo «Pedido».')).toBeVisible()
+    expect(screen.getByText('Só os passos de revisão e validação têm prazo, e quem faz o pedido vê sempre o NIF e o IBAN por inteiro.')).toBeVisible()
   })
 
   it('starts a draft and opens it on the name, the first of five screens', async () => {

@@ -108,6 +108,31 @@ class DraftFilesIT {
     }
 
     @Test
+    void aFileWithTheRequestMarkedLosesOnlyThatMarkWhenLoaded() throws Exception {
+        String file = """
+                {"schemaVersion": 1, "name": "Ajudas de custo",
+                 "steps": [{"id": "p", "plugin": {"name": "submission", "version": "0.1.0"}, "name": "Pedido",
+                            "returnReasons": [], "rejectReasons": [], "seesProtectedFields": true},
+                           {"id": "f", "plugin": {"name": "review", "version": "0.1.0"}, "name": "Verificação financeira",
+                            "deadline": 5, "returnReasons": [], "rejectReasons": [], "seesProtectedFields": true}]}""";
+
+        mvc.perform(post("/api/designer/drafts/import")
+                        .with(signedInAs(sofia))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(file))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Defiro-Request-Mark-Removed", "true"))
+                .andExpect(header().doesNotExist("Defiro-Request-Deadline-Removed"))
+                .andExpect(jsonPath("$.steps[0].seesProtectedFields").value(false))
+                .andExpect(jsonPath("$.steps[1].seesProtectedFields").value(true));
+        assertThat(drafts.all()).singleElement().satisfies(stored -> {
+            assertThat(stored.draft().steps().getFirst().seesProtectedFields()).isFalse();
+            assertThat(stored.draft().steps().getLast().seesProtectedFields()).isTrue();
+        });
+    }
+
+    @Test
     void aFileStartsANewDraft() throws Exception {
         String file = """
                 {"schemaVersion": 1, "name": "Horas extraordinárias", "transitions": [],
@@ -124,6 +149,7 @@ class DraftFilesIT {
                         .content(file))
                 .andExpect(status().isCreated())
                 .andExpect(header().doesNotExist("Defiro-Request-Deadline-Removed"))
+                .andExpect(header().doesNotExist("Defiro-Request-Mark-Removed"))
                 .andExpect(jsonPath("$.name").value("Horas extraordinárias"))
                 .andExpect(jsonPath("$.steps[0].name").value("Pedido"))
                 .andExpect(jsonPath("$.steps[0].fields[0].label").value("Transporte"))

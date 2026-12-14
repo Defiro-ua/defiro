@@ -706,6 +706,31 @@ class WorkflowDraftTest {
                                 "Passo 1 («Pedido»): quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido."));
     }
 
+    @Test
+    void aFileWithTheRequestMarkedLosesOnlyThatMark() {
+        WorkflowDraft draft = withSteps(complete("Verificação financeira").withSeesProtectedFields(true));
+        WorkflowSpecification file = draft.specification(OUTCOMES::get);
+        List<StepSpecification> edited = new ArrayList<>(file.steps());
+        StepSpecification request = edited.getFirst();
+        edited.set(
+                0,
+                new StepSpecification(
+                        request.id(),
+                        request.plugin(),
+                        request.name(),
+                        request.handledBy(),
+                        request.deadline(),
+                        request.returnReasons(),
+                        request.rejectReasons(),
+                        request.fields(),
+                        true));
+        WorkflowSpecification marked =
+                new WorkflowSpecification(file.schemaVersion(), file.name(), file.code(), edited, file.transitions());
+
+        assertThat(WorkflowDraft.hasRequestMarked(edited.getFirst())).isTrue();
+        assertThat(WorkflowDraft.from(marked)).isEqualTo(draft);
+    }
+
     /** "Ajudas de custo": the request, then these steps. */
     static WorkflowDraft withSteps(Step... steps) {
         return named("Ajudas de custo", steps);

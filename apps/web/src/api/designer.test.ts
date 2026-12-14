@@ -96,7 +96,7 @@ describe('the Designer API', () => {
     document.cookie = 'XSRF-TOKEN=token-2'
     const fetch = answer(201, stored)
 
-    await expect(importDraft('{"schemaVersion":1}')).resolves.toEqual({ loaded: true, draft: stored, requestDeadlineRemoved: false })
+    await expect(importDraft('{"schemaVersion":1}')).resolves.toEqual({ loaded: true, draft: stored, requestDeadlineRemoved: false, requestMarkRemoved: false })
     const [url, init] = fetch.mock.calls[0]
     expect(url).toBe('/api/designer/drafts/import')
     expect(init).toMatchObject({ method: 'POST', credentials: 'same-origin', body: '{"schemaVersion":1}' })
@@ -106,7 +106,13 @@ describe('the Designer API', () => {
   it('reports a request deadline removed from an old file', async () => {
     answer(201, stored, { 'Defiro-Request-Deadline-Removed': 'true' })
 
-    await expect(importDraft('{}')).resolves.toEqual({ loaded: true, draft: stored, requestDeadlineRemoved: true })
+    await expect(importDraft('{}')).resolves.toEqual({ loaded: true, draft: stored, requestDeadlineRemoved: true, requestMarkRemoved: false })
+  })
+
+  it("reports the request's mark removed from a file", async () => {
+    answer(201, stored, { 'Defiro-Request-Mark-Removed': 'true' })
+
+    await expect(importDraft('{}')).resolves.toEqual({ loaded: true, draft: stored, requestDeadlineRemoved: false, requestMarkRemoved: true })
   })
 
   it('says why the server refused a file', async () => {

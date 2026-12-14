@@ -74,6 +74,7 @@ Feature: Assign a group or unit to each step
       When she creates the workflow
       Then the workflow says only "Verificação financeira" sees the NIF and the IBAN in full
 
+    # DraftFilesIT checks that loading a file with the request marked removes only that mark, and says so.
     Scenario: The request is not marked, as the requester always sees their own
       Given the request is marked to see the NIF and the IBAN in full
       When she creates the workflow
