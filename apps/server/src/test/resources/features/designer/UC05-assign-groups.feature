@@ -46,8 +46,7 @@ Feature: Assign a group or unit to each step
       When she creates the workflow
       Then it is refused with "Passo 1 («Pedido»): «Departamento de Marketing» não é um grupo nem uma unidade da organização."
 
-    # «Novo pedido» is UC13's (Engine): this scenario runs once it exists.
-    @wip
+    # «Novo pedido» is UC13's (Engine).
     Scenario: Only the people who can request see the workflow in «Novo pedido»
       Given "Ajudas de custo" was created for "Divisão Financeira" only
       When Ana Ferreira, who is not in "Divisão Financeira", opens «Novo pedido»
@@ -66,6 +65,27 @@ Feature: Assign a group or unit to each step
       And she moves on without choosing who handles it
       Then she is told "Passo 2 («Revisão»): escolha quem trata."
 
+  # Pending alterations §2.3: the NIF and the IBAN are protected (§3.2, §4.1). The Engine shows them masked,
+  # «PT50 •••• 9015 4», to every step she does not mark (#91), and always in full to the requester.
+  Rule: Only the steps she marks see the NIF and the IBAN in full
+
+    Scenario: A step marked sees the NIF and the IBAN in full, and the others do not
+      Given "Verificação financeira" sees the NIF and the IBAN in full
+      When she creates the workflow
+      Then the workflow says only "Verificação financeira" sees the NIF and the IBAN in full
+
+    Scenario: The request is not marked, as the requester always sees their own
+      Given the request is marked to see the NIF and the IBAN in full
+      When she creates the workflow
+      Then it is refused with "Passo 1 («Pedido»): quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido."
+
+    @browser
+    Scenario: She marks a step on its screen, where it starts unmarked
+      When she adds a review step in the designer
+      Then «Vê o NIF e o IBAN por inteiro» is not ticked
+      When she names it "Verificação financeira", has it handled by "Divisão Financeira", ticks «Vê o NIF e o IBAN por inteiro» and moves on
+      Then the draft says "Verificação financeira" sees the NIF and the IBAN in full
+
   @browser
   Rule: The path shows who handles each step
 
@@ -73,8 +93,8 @@ Feature: Assign a group or unit to each step
       Given the path is "Pedido", "Validação da chefia"
       Then the path shows "Pedido" made by "Todos os trabalhadores" and "Validação da chefia" handled by "Chefias da unidade do requerente"
 
-  # The inbox is UC27's (Engine): this rule runs once it exists.
-  @wip
+  # The inbox is UC27's (Engine). The request is submitted by Ana Ferreira through UC13, and the
+  # people of «Divisão Financeira» are the mockup's Carla Dias (InboxSteps).
   Rule: When a request reaches a step, the task appears in the inbox of the people in that step's group
 
     Scenario: The task reaches the step's group

@@ -38,6 +38,9 @@ class DecisionsIT {
     ProcedureSeed seed;
 
     @Autowired
+    Corrections corrections;
+
+    @Autowired
     NoteEditor noteEditor;
 
     @Autowired
@@ -51,6 +54,8 @@ class DecisionsIT {
 
     @Autowired
     OrganizationPeople people;
+
+    static final String MISSING = "Falta documento comprovativo";
 
     static final RequestData.Requester ANA =
             new RequestData.Requester("Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos");
@@ -123,12 +128,16 @@ class DecisionsIT {
     @Test
     void anApprovalIsNoLongerUndoneOnceTheRequestCameBackAndWasApprovedAgain() {
         StepSpecification first = step("Validação da chefia", "review");
-        StepSpecification second = step("Verificação financeira", "final-validation");
+        StepSpecification second = step("Verificação financeira", "final-validation", List.of(MISSING));
         ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), first, second);
-        takeAndApprove(submitted.task(), person("rui"));
-        // Corrected and resubmitted (UC18, UC20): back to the first review, where Segunda approves
-        ProcedureSeed.Resubmitted resubmitted = seed.resubmit(submitted, ANA, Map.of(), Map.of(), first);
-        UUID secondsNextTask = takeAndApprove(resubmitted.request().task(), person("segunda"))
+        UUID carlasTask =
+                takeAndApprove(submitted.task(), person("rui")).orElseThrow().nextTask();
+        // Returned at the next step and resubmitted (UC18, UC20): back to the first review, where
+        // Segunda approves
+        decisions.take(carlasTask, person("carla"));
+        decisions.sendBack(carlasTask, List.of(MISSING), "Mensagem de devolução", person("carla"));
+        corrections.resubmit(reference, 1, Map.of(), person("Ana Ferreira"));
+        UUID secondsNextTask = takeAndApprove(seed.openTask(submitted).orElseThrow(), person("segunda"))
                 .orElseThrow()
                 .nextTask();
 
@@ -155,7 +164,7 @@ class DecisionsIT {
         assertThat(decisions.undo(submitted.task(), rui)).isPresent();
 
         String wait = "Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.";
-        assertThatThrownBy(() -> decisions.approve(next, carla))
+        assertThatThrownBy(() -> decisions.approve(next, Map.of(), carla))
                 .isInstanceOf(WaitException.class)
                 .hasMessage(wait);
         assertThatThrownBy(() -> decisions.take(next, carla)).hasMessage(wait);
@@ -178,7 +187,7 @@ class DecisionsIT {
         UUID again = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
 
         assertThat(again).as("a new task for the next step").isNotEqualTo(next);
-        assertThatThrownBy(() -> decisions.approve(next, person("carla")))
+        assertThatThrownBy(() -> decisions.approve(next, Map.of(), person("carla")))
                 .isInstanceOf(AlreadyDecidedException.class)
                 .hasMessage("Este pedido já foi tratado por Rui Matos, Chefe de Divisão.");
     }
@@ -191,7 +200,7 @@ class DecisionsIT {
         Person carla = person("carla");
         decisions.take(submitted.task(), carla);
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), carla))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), carla))
                 .isInstanceOf(NobodyToHandleException.class)
                 .hasMessage(
                         "Não é possível passar ao passo «Validação final»: ninguém o pode tratar (Recursos Humanos)."
@@ -227,7 +236,8 @@ class DecisionsIT {
 
     @Test
     void thereIsNoDecisionOnAnUnknownTask() {
-        assertThat(decisions.approve(UUID.randomUUID(), person("carla"))).isEmpty();
+        assertThat(decisions.approve(UUID.randomUUID(), Map.of(), person("carla")))
+                .isEmpty();
     }
 
     @Test
@@ -258,7 +268,7 @@ class DecisionsIT {
         // A double click on «Aprovar»
         List<Boolean> approved = Flows.race(() -> {
             try {
-                return decisions.approve(submitted.task(), carla).isPresent();
+                return decisions.approve(submitted.task(), Map.of(), carla).isPresent();
             } catch (AlreadyDecidedException late) {
                 return false;
             }
@@ -274,7 +284,7 @@ class DecisionsIT {
                 submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
         decisions.take(submitted.task(), person("carla"));
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), person("outra")))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), person("outra")))
                 .isInstanceOf(NotAllowedException.class);
     }
 
@@ -283,7 +293,7 @@ class DecisionsIT {
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), person("carla")))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), person("carla")))
                 .isInstanceOf(NotAllowedException.class);
     }
 
@@ -336,7 +346,7 @@ class DecisionsIT {
     // As in the web app: «Rever» takes the task, then «Aprovar»
     private Optional<Decisions.Decided> takeAndApprove(UUID task, Person person) {
         decisions.take(task, person);
-        return decisions.approve(task, person);
+        return decisions.approve(task, Map.of(), person);
     }
 
     private ProcedureSeed.Submitted submit(StepSpecification request, StepSpecification... reviews) {
@@ -365,13 +375,18 @@ class DecisionsIT {
     }
 
     private static StepSpecification step(String name, String plugin) {
+        return step(name, plugin, List.of());
+    }
+
+    // A step the unit handles, which may send the request back for these reasons
+    private static StepSpecification step(String name, String plugin, List<String> returnReasons) {
         return new StepSpecification(
                 UUID.randomUUID().toString(),
                 new PluginRef(plugin, "0.1.0"),
                 name,
                 UNIT,
                 null,
-                List.of(),
+                returnReasons,
                 List.of(),
                 List.of());
     }

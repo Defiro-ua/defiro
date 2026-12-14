@@ -13,9 +13,11 @@ import org.springframework.stereotype.Component;
 class Staff {
 
     private final TestPeople people;
+    private final JdbcClient jdbc;
 
     Staff(JdbcClient jdbc) {
         this.people = new TestPeople(jdbc);
+        this.jdbc = jdbc;
     }
 
     /** Nobody works in the organization: each test starts so. */
@@ -23,13 +25,27 @@ class Staff {
         people.clear();
     }
 
-    /** Someone joins the organization, in a unit and groups (by name). */
+    /**
+     * Someone joins the organization, in a unit and groups (by name). A unit is a group too, with the
+     * people who work in it, as UC01 keeps them.
+     */
     Person join(String name, String unit, String jobTitle, String... groups) {
         UUID person = people.register(name, null, unit, jobTitle, null);
+        if (unit != null) {
+            people.join(person, people.group(unit));
+        }
         for (String group : groups) {
             people.join(person, people.group(group));
         }
         return new Person(person, name, jobTitle);
+    }
+
+    /** The person's manager, their «Chefia direta», is now this one. */
+    void reportsTo(Person person, Person manager) {
+        jdbc.sql("update identity.app_user set manager_id = :manager where id = :person")
+                .param("manager", manager.id())
+                .param("person", person.id())
+                .update();
     }
 
     /** The person leaves the group with this name. */

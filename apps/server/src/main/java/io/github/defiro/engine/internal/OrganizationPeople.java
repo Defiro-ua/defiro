@@ -33,6 +33,25 @@ class OrganizationPeople {
                 .optional();
     }
 
+    /**
+     * The person as a request names its requester (UC13): name, job title, unit and «Chefia direta»,
+     * the name of their manager, as defiro has them now.
+     */
+    RequestData.Requester requester(UUID person) {
+        return jdbc.sql("""
+                        select p.name, p.job_title, p.department, m.name as manager
+                        from identity.app_user p
+                        left join identity.app_user m on m.id = p.manager_id
+                        where p.id = :person""")
+                .param("person", person)
+                .query((row, number) -> new RequestData.Requester(
+                        row.getString("name"),
+                        row.getString("job_title"),
+                        row.getString("department"),
+                        row.getString("manager")))
+                .single();
+    }
+
     /** The id of the group with this name, or empty if the organization has no such group. */
     Optional<UUID> groupId(String name) {
         return jdbc.sql("select id from identity.app_group where name = :name")
@@ -57,14 +76,6 @@ class OrganizationPeople {
                         join identity.app_group g on g.id = gm.group_id
                         where g.name = :group and p.department = :unit and p.active""")
                 .param("group", group)
-                .param("unit", unit)
-                .query(UUID.class)
-                .list();
-    }
-
-    /** The active people who work in the unit. */
-    List<UUID> inUnit(String unit) {
-        return jdbc.sql("select id from identity.app_user where department = :unit and active")
                 .param("unit", unit)
                 .query(UUID.class)
                 .list();

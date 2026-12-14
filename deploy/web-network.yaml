@@ -1,0 +1,22 @@
+services:
+  bridge:
+    image: defiro-web
+    ports: ["${WEB_PORT:-3000}:80"]
+    environment:
+      DEFIRO_SERVER: ${DEFIRO_SERVER:-http://host.docker.internal:8080}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  # Opt in on Linux when the host firewall blocks connections from the Docker bridge.
+  host:
+    # Older defiro-web images always listen on all interfaces on port 80.
+    image: defiro-web-host
+    network_mode: host
+    cap_drop: [NET_RAW]
+    environment:
+      DEFIRO_LISTEN: 127.0.0.1:${WEB_PORT:-3000}
+      DEFIRO_SERVER: ${DEFIRO_SERVER:-http://127.0.0.1:8080}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${WEB_PORT:-3000}/"]
+      interval: 5s
+      timeout: 3s
+      retries: 3

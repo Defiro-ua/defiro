@@ -1,8 +1,8 @@
 # Procedures, tasks and history: what UC13 and the review stories share
 
-**For UC13, UC15, UC17–UC20 and UC25.** These are the Engine's tables and the plugin contract on `feature/UC13-step-contracts` (#65), as the architecture design gives them (2026-10-19, §5 and §7.1), with the decisions below. Pedro confirmed decisions 1 to 8 on #65 (2026-11-29). Decision 9 came after his questions on #74 (2026-12-01).
+**For UC13, UC15, UC17–UC20 and UC25.** These are the Engine's tables and the plugin contract, which #65 took to `develop` on 2026-12-10, as the architecture design gives them (2026-10-19, §5 and §7.1), with the decisions below. Pedro confirmed decisions 1 to 8 on #65 (2026-11-29). Decision 9 came after his questions on #74 (2026-12-01).
 
-**Where things are.** The review stories (UC17, UC18 and UC19, #74) moved onto these tables and were merged into this branch on 2026-11-30. #65 takes UC13's foundation and the review stories to `develop` together. Until UC13's start and submit exist, a test seed (`ProcedureSeed`) submits requests for the review stories' tests.
+**Where things are.** The review stories (UC17, UC18 and UC19, #74) moved onto these tables, and #65 took them to `develop` together with UC13's foundation. UC13's start, form and submit are in #83 (see [A request, from start to submission](#a-request-from-start-to-submission)), UC15's files in #84 and UC20's correction in #85. The review stories' tests still submit their requests through a test seed (`ProcedureSeed`), which now writes with UC13's own code.
 
 `ProcedureTablesIT` shows UC13's table rules working against Postgres, and the review stories' tests show the rest.
 
@@ -27,14 +27,14 @@
 
 ```json
 "answers":   { "motivo": "Formação", "destino": "Lisboa", "partida": "2026-11-08T07:30",
-               "regresso": "2026-11-10T19:40", "nif": "234567418", "iban": "PT50003500001234567890154" }
+               "regresso": "2026-11-10T19:40", "nif": "234567414", "iban": "PT50003500001234567890163" }
 "requester": { "name": "Ana Ferreira", "jobTitle": "Técnica Superior",
                "unit": "Divisão de Obras Municipais", "manager": "Rui Matos" }
 ```
 
 **Why.**
 - **Labels** come from the procedure's own copy of the specification (`specification.steps[0].fields[].label`), which never changes, so they are not copied into every answer.
-- **Typed values** let the checks work on the values themselves (the return after the departure, the certificate dates against the trip), and let expenses and files be lists. Writing a date as dd/mm/aaaa is the screen's job.
+- **Typed values** let the checks work on the values themselves (the return after the departure, the certificate dates against the trip), and let files be lists. Writing a date as dd/mm/aaaa is the screen's job.
 - **The plugin contract** already passes answers this way: `check(context, Map<String, Object> data)` and `StepContext.data`.
 - **The requester as they were**: UC25 shows the requester's job title at that moment, and someone can change unit later. A new version takes a new copy, so a correction shows the requester as they are when they correct it.
 
@@ -49,13 +49,13 @@
 
 ### 3. A task goes to specific people, chosen when it is created
 
-**Decided.** When a request reaches a step that waits, the Engine turns the step's rule (a group, a unit, the managers of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
+**Decided.** When a request reaches a step that waits, the Engine turns the step's rule (a group, the managers of the requester's unit, or the requester) into specific people. They become the task's candidates (`engine.task_candidate`) and the procedure's participants (`engine.participant`). The requester is never a candidate of a review task (CPA art. 69).
 
 **Why.** It is the architecture's decision 5: the inbox is "tasks where I'm a candidate". If someone changes group later, the task stays with the people it was given to. And the rule that nobody decides their own request is applied once, when the task is created, instead of in every query.
 
 **What it changed for UC17–UC19** (done in #74):
 - `Tasks.open` chooses the candidates (`Candidates.of`, never the requester) and stores them in `task_candidate`. The rule they were chosen by stays in `task.assignee_rule`, only to show it.
-- The inbox is the open tasks where the person is a candidate.
+- The inbox lists the person’s own returned requests first, then the open tasks where they are a candidate.
 - Who may open a request is a row in `engine.participant`. For anyone else the API answers 404, as for an unknown reference, so nobody learns that a request exists.
 
 ### 4. People are defiro's internal ids
@@ -68,7 +68,9 @@
 
 ### 5. The reference is given when the request is started
 
-**Decided.** `procedure.reference` is set when the procedure is created, and can never be empty. It is the workflow's code, the year and a counter per workflow that starts again every year: `AC-2026-0147`. UC13 gives it (the counter comes with UC13's start and submit).
+**Decided.** `procedure.reference` is set when the procedure is created, and can never be empty. It is the workflow's code, the year and a counter per workflow that starts again every year: `AC-2026-0147`. UC13 gives it when the request is started, from `engine.reference_counter`. The year is Lisbon's.
+
+**The code** is the one the Workflow Manager gives the workflow in the Designer (UC04, #95), 2 to 4 capital letters. A workflow published before it was asked for has none, and takes the initials of its name, leaving out small words such as «de» and «e»: «Ajudas de custo» is `AC`. Two workflows with the same code share one counter, so they never get the same reference.
 
 **What it means.** A request that is started and never submitted keeps its number, so the numbering can have gaps: `AC-2026-0146`, then `AC-2026-0148`.
 
@@ -91,15 +93,13 @@
 
 **Why.** It is the date retention periods will count from. A stored «overdue» flag would need a job to keep it right: an open task is overdue when its `due_on` is before today.
 
-### 9. A step handled by a unit goes to the unit
+### 9. A unit is a group
 
-**Decided** (2026-12-01). The plugin contract has a rule for a unit: `AssigneeRule.Unit(unitId)`, kept in `task.assignee_rule` as `{"type": "unit", "unitId": "Divisão Financeira"}`. Until defiro keeps units with an id (#73 keeps a person's unit as text), the unit's id is its name. «Chefias da unidade do requerente» is `AssigneeRule.ManagersOfRequesterUnit`: the people in the «Chefias» group who work in the requester's unit, as `Candidates` already chose them.
+**Decided** (Candeias, on #30, 2026-12-12). A step is handled by a group, or by «Chefias da unidade do requerente», as the Designer offers them (UC05). A unit of the organization, such as «Divisão Financeira», is a group too, and its people are the group's members. So the plugin contract has no rule for a unit: `AssigneeRule.Unit`, added on 2026-12-01 until we knew whether the Designer would offer units, is gone.
 
-**Why.** Before, a unit was given as `AssigneeRule.Group` with the unit's name where a group's id goes (Pedro's question on #74). A group's id and a unit's name are different things, so the rule says which one it holds.
+«Chefias da unidade do requerente» is `AssigneeRule.ManagersOfRequesterUnit`: the people in the «Chefias» group who work in the requester's unit.
 
-**What it changed.** `Candidates.ruleOf` gives a `Unit` rule for a name that is not a group of the organization, and `Candidates.stored` keeps it as `{"type": "unit", …}`. Who the candidates are does not change.
-
-**Since #86.** In UC01's model a unit is a group too (the dev data has the group «Divisão Financeira»), and the Designer only offers groups and «Chefias da unidade do requerente». So a step goes to a unit only when its name is not, or is no longer, a group. Whether the Designer will offer units is still open (see [Still open](#still-open)).
+**What it changed** (proposed, for the team to confirm). A step keeps its group's name. When the organization has no group by that name, for example because it was renamed, the step has nobody to handle it, and whatever would take a request there is refused (409). Before, the Engine gave the step to whoever worked in a unit with that name. Publishing the workflow with the new group solves it for new requests only: a request already under way follows its own copy of the specification, so it waits until a group has the old name again.
 
 ## What the review stories added
 
@@ -131,6 +131,10 @@
 | `started_at`, `submitted_at` | |
 | `closed_at` | Set exactly when `rejected` or `closed` (decision 8) |
 
+### `engine.reference_counter`: the last number of each workflow's year
+
+`(code, year)`, `last_number`. Starting a request takes the next number in the same statement (`insert … on conflict do update … returning`), so two requests started at the same moment never get the same number. A new year has no row yet, so it starts again at 1 (decision 5).
+
 ### `engine.participant`: who may open a procedure
 
 `(procedure, person)`: the requester and every candidate of every task the procedure had (decision 3).
@@ -145,7 +149,7 @@
 |---|---|
 | `id`, `procedure`, `step` | |
 | `assignee_rule` | The rule the candidates were chosen by, only to show it (decisions 3 and 9) |
-| `due_on` | A date, from the step's deadline in working days |
+| `due_on` | UC27 sets this when the task opens, counting the step's working days from the next day in Lisbon. It stays empty for steps without a deadline. Undoing a decision preserves the original date. |
 | `created_at` | |
 | `taken_by` | The candidate reviewing it now, or empty (UC17) |
 | `completed_at`, `outcome`, `completed_by` | **All empty while the task is open, all set once someone acts.** The database refuses anything in between. `outcome` is a decision (`approved`, `returned`, `rejected`, …) or `withdrawn`. |
@@ -168,6 +172,10 @@
 ### `engine.field_note`, `engine.file` and `engine.file_content`
 
 See [What the review stories added](#what-the-review-stories-added).
+
+### `engine.pending_file`: a file attached before the request is submitted (UC15)
+
+`engine.file` only has the files of a submitted version, so a file the requester attaches while filling in the request waits here: the procedure, the files field it is in (`field`, the field's id), its name, `storage_key`, `sha256`, `size` and `attached_at`. Its bytes go to the File store under its id, as every file's do. When the request is submitted, its pending files move to `engine.file` with the version (`PendingFiles.submitted`), keeping their ids, and the answer of each files field becomes the list of its files' ids. A file removed before then is deleted, bytes included (`FileStore.delete`).
 
 ## Common operations
 
@@ -204,39 +212,103 @@ where procedure = :procedure order by version desc limit 2;
 - **Reject:** `state = 'rejected'`, `closed_at = now()`, and a `rejected` entry with the task, the reasons and the message.
 - **Undo** (`Decisions.undo`), possible until the next step is decided: the task the decision opened is completed as `withdrawn` and its notes are deleted; the decided task opens again; the procedure goes back to that step, `in-progress`, with `closed_at` empty; and an `undone` entry names the task, with the withdrawn task in `details.withdrew`.
 
+## Attaching files (UC15)
+
+While the request is `started`, or `returned` to be corrected (UC20), only its requester can attach and remove files:
+
+```
+POST   /api/engine/procedures/{reference}/files        multipart: field (the files field's id), file
+DELETE /api/engine/procedures/{reference}/files/{id}
+```
+
+- 201 with `{id, field, filename, size}`; 204 once removed.
+- 422 with the reason in `detail`: «Não foi possível juntar «programa.docx»: não é PDF, JPG nem PNG.», «…: está vazio.», or a field that takes no files. A file is told by its first bytes, whatever its name says.
+- 413 for a file of more than 10 MB: «Não foi possível juntar o ficheiro: tem mais de 10 MB.» Spring reads the file when the controller asks for it (`spring.servlet.multipart.resolve-lazily`), so the controller can answer it; nginx lets bodies of up to 11 MB through.
+- 404 for anyone else's request, or a file it does not have; 409 while the request is with its reviewers, or once it ended.
+- `GET …/form` lists the files attached so far, so they are still there when the page is opened again.
+- On submit, a required files field needs a file: «Junte um ficheiro em «Certificado de presença».» The certificate cannot end before it starts, as no period can: its end names its start in `after` (UC04, #95), and «Fim do certificado» não pode ser antes de «Início do certificado».
+
+## Correcting a returned request (UC20)
+
+`Corrections`, for the requester of a `returned` request only:
+
+```
+GET  /api/engine/returned                                the person's returned requests
+GET  /api/engine/procedures/{reference}/correction       the request to correct
+POST /api/engine/procedures/{reference}/resubmission     {"expectedVersion": 1, "answers": {fieldId: value, …}}
+```
+
+- `returned` gives `[{reference, workflow, by, reasons, at}]`, ordered by the date of each request’s latest return, oldest first. The web app uses `GET /api/engine/inbox` (UC27) for both kinds of work. Corrections come before all reviews, including overdue ones. Each correction shows the step that returned the request, who returned it (`returnedBy`), the reasons and «Corrigir». Reviews follow in due date order, with undated reviews last.
+- `correction` gives the form's `fields`, the `answers` and `version` of the last version, its `files` (`{id, field, filename}`, kept from the versions sent, and not removable), the files `attached` since it came back, the `returned` decision (`{by, reasons, message}`) and the `notes` sent with it (`{field, label, text, author}`; a note on a file has the field `file:<id>`). 404 if the request is not returned, or not this person's.
+- `resubmission` says in `expectedVersion` which `version` of the correction was corrected. If the request was corrected and returned again since, in another tab, it answers 409 and asks to reload the page, so old answers never replace newer ones (Daniel, on #85). It checks the answers as a submission does (422, field by field). A files field keeps the files of the last version and adds those attached since. Then, in one transaction: any task still open on the request is withdrawn, the first review step gets a new task, the next version is added, the procedure is `in-progress` at that step, and a `resubmitted` entry keeps the version, who sent it as they were then, and where it went. 200 with `{reference, version, step, handledBy}`.
+- 409 when the request is not returned any more (`NotReturnedException`: «O pedido … não está à espera de correção.»), while the reviewer who returned it is undoing that (`WaitException`), or when nobody can handle the first review step. 404 for anyone else's request.
+- The request goes back to the **first review step**, as #32 says, not to the step that returned it, as the prototype does.
+- The web app corrects it in `RequestFormPage` (`/pedidos/{reference}/corrigir`): it opens on the summary, with who returned it and why, and each note next to its field, highlighted, with «Ir para o campo». «Reenviar pedido» sends it, and the inbox says «Pedido reenviado».
+
 ## A request, from start to submission
 
-What UC13 will write, and what `ProcedureSeed.submit` writes until then, in one transaction:
+UC13 (`NewRequests`, `NewRequestController`) does this in two requests from the web app. The test seed for the review stories (`ProcedureSeed.submit`) writes the same rows through the same `Procedures` methods. It just picks the reference and the first review step itself, and skips the checks.
+
+**«Novo pedido»: `GET /api/engine/workflows`** lists the workflows the person may start, by name, each at its latest version: `[{"workflow": "<draft id>", "name": "Ajudas de custo", "path": ["Pedido", "Validação da chefia", …], "days": 15}]`. `days` adds up the deadlines of the steps after the request.
+
+**Start: `POST /api/engine/procedures`** with `{"workflow": "<the Designer's draft id>"}`:
+- `201`: `{"reference": "AC-2026-0147", "requester": {"name", "jobTitle", "unit", "manager"}}`. The requester comes from the profile, and the form shows it pre-filled.
+- `403`: the person may not make this workflow's requests. Who may make them is whoever handles the request step: «Todos os trabalhadores» means everyone, otherwise it is a group (UC05).
+- `404`: the workflow was never published.
+
+The request starts on the workflow's **latest** version.
 
 ```sql
--- started: the procedure, its reference and its requester
-insert into engine.procedure (id, draft, version, specification, reference, current_step, requester)
-values (:procedure, :draft, :version, cast(:specification as jsonb), :reference, :requestStep, :requester);
+-- the next number of the workflow's year
+insert into engine.reference_counter (code, year, last_number) values (:code, :year, 1)
+on conflict (code, year) do update set last_number = engine.reference_counter.last_number + 1
+returning last_number;
+
+-- the procedure, waiting at the request step, and its requester
+insert into engine.procedure (id, draft, version, specification, reference, current_step, requester, started_at)
+values (:procedure, :draft, :version, cast(:specification as jsonb), :reference, :requestStep, :requester, :now);
 insert into engine.participant (procedure, person) values (:procedure, :requester);
+```
 
--- submitted: version 1 of the answers, and the procedure moves to the first review step
-insert into engine.request_data (procedure, version, answers, requester)
-values (:procedure, 1, cast(:answers as jsonb), cast(:requesterAsTheyAre as jsonb));
-update engine.procedure set state = 'in-progress', current_step = :nextStep, submitted_at = now()
-where id = :procedure;
+A started request has no data yet, so `GET /api/engine/procedures/{reference}` gives `404` until it is submitted.
 
--- the first review task, its candidates and participants: Tasks.open does this
-insert into engine.task (id, procedure, step, assignee_rule, due_on)
-values (:task, :procedure, :nextStep, cast(:rule as jsonb), :dueOn);
+**Submit: `POST /api/engine/procedures/{reference}/submission`** with `{"answers": {"destino": "Lisboa", "partida": "2026-11-08T07:30", …}}`:
+- `200`: `{"reference", "step", "handledBy"}`, the step the request went to.
+- `422`: `{"detail": "Para continuar, corrija os campos assinalados.", "fields": {"partida": "Indique a data e a hora de partida."}}`. There is one message per field: a required field left empty, an answer of the wrong type, a date that does not exist, a choice that is not one of the field's options, or a field the form does not have. A `nif` or an `iban` field is also checked for its check digits («O NIF não é válido. Confirme os algarismos.»). A date whose field names another in `after` cannot be before it («Regresso» não pode ser antes de «Partida».), and the same moment is fine. Text is kept without the spaces around it, a NIF as 9 digits, an IBAN in capitals without spaces, numbers as numbers, yes-no as `true`/`false`, dates and times as ISO 8601. `files` fields are not answers: UC15 attaches them.
+- `409`: the request was already submitted (UC20 resubmits it), or nobody can handle the first review step.
+- `404`: there is no such request, or this person did not start it.
+
+The requester is never taken from the body. It is the profile at that moment, so a request cannot change its «Requerente».
+
+```sql
+-- the first review task, its candidates and participants: Tasks.open, first, so a step nobody can
+-- handle stops the submission before anything is written
+insert into engine.task (id, procedure, step, assignee_rule)
+values (:task, :procedure, :nextStep, cast(:rule as jsonb));
 -- for each candidate of the next step, never the requester
 insert into engine.task_candidate (task, person) values (:task, :candidate);
 insert into engine.participant (procedure, person) values (:procedure, :candidate) on conflict do nothing;
 
+-- version 1 of the answers, and the procedure moves to the first review step
+insert into engine.request_data (procedure, version, answers, requester)
+values (:procedure, 1, cast(:answers as jsonb), cast(:requesterAsTheyAre as jsonb));
+update engine.procedure set state = 'in-progress', current_step = :nextStep, submitted_at = :now
+where id = :procedure;
+
 insert into engine.audit_entry (procedure, actor, actor_role, action, details)
 values (:procedure, :requester, 'requester', 'submitted', cast(:details as jsonb));
--- details: {"version": 1, "name": "Ana Ferreira", "jobTitle": "Técnica Superior"}
+-- details: {"version": 1, "name": "Ana Ferreira", "jobTitle": "Técnica Superior",
+--           "nextStep": "Validação da chefia", "handledBy": "Chefias da unidade do requerente"}
 ```
 
-In code, `Tasks.open(procedure, requester, requesterUnit, step)` already opens the task, chooses its candidates and adds them as participants. With nobody to handle the step, it opens nothing and throws `NobodyToHandleException` (409).
+If nobody can handle the first review step, nothing above is kept. A `failed` entry is written in a transaction of its own, the same way a decision that fails is recorded: `{"name", "jobTitle", "step": "Pedido", "decision": "submitted", "nextStep", "handledBy"}`.
+
+`Tasks.open(procedure, requester, requesterUnit, step)` opens a task, chooses its candidates and adds them as participants, for UC13's submission as for a decision. With nobody to handle the step, it opens nothing and throws `NobodyToHandleException` (409).
+
+**The requester's unit and «Chefia direta»** come from `identity.app_user`: the `department`, and the name of the person `manager_id` points at. `OrganizationPeople.requester` reads them: starting the request shows them, and submitting it keeps them in the data version, as they were then.
 
 **`assignee_rule`**, one per `AssigneeRule`:
 - `{"type": "group", "groupId": "<the group's id>"}`
-- `{"type": "unit", "unitId": "Divisão Financeira"}`
 - `{"type": "managers-of-requester-unit"}`
 - `{"type": "requester"}`
 
@@ -254,7 +326,7 @@ Pedro's answers to the open points of the first draft (2026-11-29):
 2. **A return gives the requester no task.** The request is `returned` at the request step, and UC20 and UC27 find it by its state.
 3. **The review is Engine code for the MVP** (see [The plugin contract](#the-plugin-contract-packagesplugin-sdk)).
 4. **Files:** `engine.file` and the temporary `engine.file_content`, behind `FileStore`. UC15 replaces the temporary store.
-5. **Merge order:** the review stories into this branch first (done, #74), then #65 takes both to `develop`.
+5. **Merge order:** the review stories into this branch first (done, #74), then #65 took both to `develop` (2026-12-10).
 
 Settled since `develop` came into this branch (f03823c, 2026-12-10):
 
@@ -263,11 +335,23 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 
 ## Still open
 
-1. **Units** (Candeias). Will the Designer offer a unit as who handles a step, or only groups? Until we know, `AssigneeRule.Unit` stays as the fallback (decision 9). #73 keeps a person's unit as text, so the rule holds the unit's name.
-2. **Files attached before submitting.** `engine.file` points at a data version, which exists only once the request is submitted. A file attached while the form is being filled in (UC13, UC15) has to be kept until the submission and linked then.
+1. **Requests started and never submitted, and their files** (Pedro, on #83 and #84). Each «Iniciar pedido» starts a procedure and takes a number, even if the person leaves straight away, and the files attached to it stay with it, so those rows and their bytes pile up. Who removes them, and after how long? And should a request have a limit on how many files it takes? Files attached while correcting a returned request (UC20) are left behind the same way if the reviewer undoes the return and then approves or rejects the request: only a resubmission moves them to the request, so the reviewer never sees them and the requester can no longer remove them (Daniel, on #85).
+
+**Proposed for UC13 (2026-12-02) and UC15, for the team to confirm:**
+- **NIF and IBAN are stored encrypted** (legal requirements §3.2 and §7.2). `ProtectedFields` encrypts each value on its own, with AES-256-GCM and the request and the question bound into it, when `Procedures.addVersion` stores a version, and decrypts it when the Engine reads one. Until UC04 gives each field a data category, the answer types `nif` and `iban` are what make a field protected. The key is `defiro.engine.protected-fields-key`, from the environment outside development (README). An answer stored before this is read as it is: `request_data` never changes, so it can't be encrypted afterwards.
+- **«Sair»** leaves the form without keeping what was typed. The started request keeps its number.
+- **Who may start a workflow** is checked when the request is started, not again when it is submitted. A request someone started stays theirs to submit, even if they leave the workflow's group meanwhile (Pedro, on #83).
+- **NIF and IBAN** are answer types of their own, checked for their check digits as well as their format, as the pending alterations ask (§4, task 06). UC13's feature uses 234 567 414 and PT50 0035 0000 1234 5678 9016 3, which pass it, and since #87 the examples of UC17 to UC19 use them too.
+- **The certificate's dates** are not compared with the trip's: the reviewer does it (Candeias, on #30, 2026-12-12), so criterion 8 is gone. When the reviewer returns the request for «Datas do certificado não coincidem», the message is filled in with the dates (UC18).
+- **A period** (a question with `after`) can end as it starts, but not before: «Regresso» não pode ser antes de «Partida». Its start must be answered when its end must, even if the form says it is optional (criterion 5).
+- **The requester's profile** goes on the form's first screen: with its questions, if the Designer gave it a title, or else on a screen of its own, «Os seus dados».
+- **The short privacy notice** (pending alterations §2.4) goes on UC13's form, though #30 does not list it. It is the workflow's own notice, with a link to the full one, and says what the workflow's process type says (purpose, legal basis, retention). The Designer does not keep process types yet (UC03, the catalogue of the pending alterations), so the form has no notice to show yet.
+- **Expenses are a files field** (UC15), «Comprovativos de despesas», optional, with one receipt per expense. Candeias proposed it on #31 (2026-12-11), in place of a table of expenses. defiro does not check their dates or amounts: the reviewer at «Verificação financeira» does, and returns the request if something is wrong. The amount to reimburse is a field of that step (UC04, #92).
+- **Files attached before submitting** (UC15, #84) wait in `engine.pending_file`, and move to `engine.file` with the version they are submitted with, keeping their ids (see [Attaching files](#attaching-files-uc15)). `engine.file` itself does not change.
 
 ## Still to do
 
-- **UC13 · submit.** Open the first review task through `Tasks.open`. When it throws `NobodyToHandleException`, refuse the submission and record a `failed` entry. Then the acceptance tests submit through UC13, and `ProcedureSeed.submit` goes away.
-- **UC20 · resubmit.** First call `Waits.forRequester(procedure)`, and refuse with `WaitException` (409) while a reviewer is still changing an undone return. Then add the next data version, withdraw any task still open (`Tasks.withdraw`), move the procedure back to its first review step, open that step's task through `Tasks.open`, and record a `resubmitted` entry with the version. That is what `ProcedureSeed.resubmit` does today, and it then goes away.
-- **UC15 · files.** The File store replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`.
+- **UC13 · NIF and IBAN shown masked** (legal requirements §3.2 and §4.1): «PT50 •••• 9015 4» to every step but those the workflow marks, and in full to the requester. It needs the specification to say which steps see protected fields in full, which UC05 adds to the Designer (pending alterations, §2.3), so the Engine can mask what it sends to the others.
+- **UC20 · removing a file already sent**, while correcting, is not possible yet.
+- **UC15 · which question a file answers.** The request shows its files as one list, without saying which are the receipts. The reviewer tells them apart by their names only.
+- **UC15 · the File store.** The real one replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`. Attaching does not depend on which one it is. Unlike the temporary one, its `put` and `delete` will not be part of the transaction: the bytes of a file whose transaction rolls back after `put` stay behind, and a `delete` before the commit loses the bytes even if the transaction then rolls back. So it should delete only after the commit, and something has to remove what a rolled-back `put` leaves (Pedro, on #84).

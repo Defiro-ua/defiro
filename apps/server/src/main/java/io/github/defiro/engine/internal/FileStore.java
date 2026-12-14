@@ -13,4 +13,7 @@ interface FileStore {
     void put(String key, byte[] content);
 
     Optional<byte[]> get(String key);
+
+    /** Forgets the bytes of a file removed before it was submitted (UC15). */
+    void delete(String key);
 }

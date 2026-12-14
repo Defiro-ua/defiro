@@ -65,8 +65,16 @@ class CandidatesIT {
     }
 
     @Test
-    void aStepHandledByAUnitHasTheUnitsPeopleAsCandidates() {
-        assertThat(candidatesOf("Divisão Financeira", ana.id())).containsExactly(carla.id());
+    void aStepWhoseGroupWasRenamedHasNobody() {
+        jdbc.sql("update identity.app_group set name = 'Divisão Financeira e Patrimonial' where name = :name")
+                .param("name", "Divisão Financeira")
+                .update();
+
+        // Carla still works in «Divisão Financeira», but a step is only given to a group
+        assertThat(candidatesOf("Divisão Financeira", ana.id())).isEmpty();
+        assertThat(candidates.mayRequest(step("Divisão Financeira"), carla.id()))
+                .isFalse();
+        assertThat(candidatesOf("Divisão Financeira e Patrimonial", ana.id())).containsExactly(carla.id());
     }
 
     @Test
@@ -82,29 +90,42 @@ class CandidatesIT {
     }
 
     @Test
-    void aStepHandledByAGroupIsGivenToTheGroupAndOtherwiseToTheUnit() {
+    void aStepHandledByAGroupIsGivenToTheGroup() {
         UUID training = jdbc.sql("select id from identity.app_group where name = 'RH · Formação'")
                 .query(UUID.class)
                 .single();
 
-        assertThat(candidates.ruleOf(step("RH · Formação"))).isEqualTo(new AssigneeRule.Group(training.toString()));
-        assertThat(candidates.ruleOf(step("Divisão Financeira")))
-                .isEqualTo(new AssigneeRule.Unit("Divisão Financeira"));
+        assertThat(candidates.ruleOf(step("RH · Formação"))).contains(new AssigneeRule.Group(training.toString()));
+        assertThat(candidates.ruleOf(step("Recursos Humanos"))).isEmpty();
+    }
+
+    @Test
+    void everyoneMayMakeARequestEveryoneMakes() {
+        // Ana is only in her unit's group
+        assertThat(candidates.mayRequest(step("Todos os trabalhadores"), ana.id()))
+                .isTrue();
+    }
+
+    @Test
+    void onlyItsMembersMayMakeARequestAGroupMakes() {
+        assertThat(candidates.mayRequest(step("RH · Formação"), carla.id())).isTrue();
+        assertThat(candidates.mayRequest(step("RH · Formação"), rui.id())).isFalse();
     }
 
     @Test
     void aTaskKeepsTheRuleItsCandidatesWereChosenBy() {
-        assertThat(candidates.stored(candidates.ruleOf(step("Chefias da unidade do requerente"))))
+        assertThat(candidates.stored(new AssigneeRule.ManagersOfRequesterUnit()))
                 .containsExactly(entry("type", "managers-of-requester-unit"));
         assertThat(candidates.stored(new AssigneeRule.Group("g-1")))
                 .containsExactly(entry("type", "group"), entry("groupId", "g-1"));
-        assertThat(candidates.stored(candidates.ruleOf(step("Divisão Financeira"))))
-                .containsExactly(entry("type", "unit"), entry("unitId", "Divisão Financeira"));
     }
 
     // The candidates as Tasks.open chooses them: by the step's rule
     private List<UUID> candidatesOf(String handledBy, UUID requester) {
-        return candidates.of(candidates.ruleOf(step(handledBy)), WORKS, requester);
+        return candidates
+                .ruleOf(step(handledBy))
+                .map(rule -> candidates.of(rule, WORKS, requester))
+                .orElse(List.of());
     }
 
     private static StepSpecification step(String handledBy) {

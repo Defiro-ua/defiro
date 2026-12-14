@@ -29,6 +29,9 @@ class SpecificationVersionsIT {
     Deployment deployment;
 
     @Autowired
+    SpecificationVersions versions;
+
+    @Autowired
     JdbcClient jdbc;
 
     final UUID draft = UUID.randomUUID();
@@ -123,6 +126,39 @@ class SpecificationVersionsIT {
 
         assertThat(deployment.version(draft, 2)).isEmpty();
         assertThat(deployment.version(UUID.randomUUID(), 1)).isEmpty();
+    }
+
+    @Test
+    void aNewProcedureStartsOnTheLatestVersion() {
+        deployment.deploy(specification("Ajudas de custo"), new Publication(sofia, draft, 1));
+        deployment.deploy(specification("Ajudas de custo e transporte"), new Publication(sofia, draft, 2));
+
+        assertThat(versions.latest(draft))
+                .contains(new SpecificationVersions.Version(2, specification("Ajudas de custo e transporte")));
+    }
+
+    @Test
+    void eachWorkflowIsOfferedAtItsLatestVersion() {
+        UUID other = UUID.randomUUID();
+        deployment.deploy(specification("Ajudas de custo"), new Publication(sofia, draft, 1));
+        deployment.deploy(specification("Ajudas de custo e transporte"), new Publication(sofia, draft, 2));
+        deployment.deploy(specification("Requisição de material"), new Publication(sofia, other, 1));
+
+        // Other tests deploy workflows of their own
+        assertThat(versions.latestOfEach())
+                .contains(
+                        new SpecificationVersions.Latest(
+                                draft,
+                                new SpecificationVersions.Version(2, specification("Ajudas de custo e transporte"))),
+                        new SpecificationVersions.Latest(
+                                other, new SpecificationVersions.Version(1, specification("Requisição de material"))))
+                .noneMatch(latest ->
+                        latest.draft().equals(draft) && latest.version().number() == 1);
+    }
+
+    @Test
+    void aWorkflowNeverDeployedHasNoLatestVersion() {
+        assertThat(versions.latest(draft)).isEmpty();
     }
 
     static WorkflowSpecification specification(String name) {

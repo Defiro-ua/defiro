@@ -31,6 +31,8 @@ import { FieldNotes } from '../review/FieldNotes'
 import { firstName } from '../review/people'
 import { secondarySmall } from '../review/styles'
 import { shown } from '../review/answers'
+import { StepQuestions } from '../review/StepQuestions'
+import { useStepAnswers } from '../review/useStepAnswers'
 import { suggestedMessage } from '../review/suggestions'
 import { useArrival } from '../review/useArrival'
 import { paths } from '../routes'
@@ -41,9 +43,9 @@ const send = { returned: sendBack, rejected: reject }
 
 /**
  * E08 · Rever pedido (UC17): the request, its files, its path and its history, and, for a
- * candidate of the current step, the decision. The expenses and their total are UC15 (Dinis);
+ * candidate of the current step, the decision. The receipts of the expenses are among its files (UC15);
  * the notes are UC19, and returning and rejecting UC18. The requester sees here why it was
- * returned or rejected; correcting it is UC20 (Dinis).
+ * returned or rejected, and «Corrigir pedido» opens a returned one to correct it (UC20).
  */
 export function RequestPage() {
   const { reference = '' } = useParams()
@@ -113,6 +115,8 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
     />
   )
   const [busy, setBusy] = useState(false)
+  // The answers to the step's own questions, given with «Aprovar» (#102)
+  const stepAnswers = useStepAnswers(r.task, r.stepForm)
 
   const current = r.path.findIndex((s) => s.id === r.currentStep)
 
@@ -144,7 +148,26 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
     }
   }
 
-  const approveIt = (task: string) => decide('approved', task, approve(task))
+  // With the step's questions, «Aprovar» sends their answers, once they are right
+  async function approveIt(task: string) {
+    if (!r.stepForm) return decide('approved', task, approve(task))
+    const answers = stepAnswers.checked()
+    if (!answers) return
+    setBusy(true)
+    await stepAnswers.keepNow()
+    let approval: Awaited<ReturnType<typeof approve>>
+    try {
+      approval = await approve(task, answers)
+    } catch {
+      setBusy(false)
+      return onRefused(failedNotice('approved'))
+    }
+    if (!approval.done && 'fields' in approval) {
+      setBusy(false)
+      return stepAnswers.refuse(approval.fields)
+    }
+    return decide('approved', task, Promise.resolve(approval))
+  }
 
   const endIt = (task: string, outcome: EndOutcome, why: Why) => decide(outcome, task, send[outcome](task, why), why.reasons)
 
@@ -173,7 +196,7 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
         <ProcedureProgress steps={r.path.map((s) => ({ label: s.name, meta: s.handledBy }))} current={Math.max(0, current)} estado={progress[r.status] ?? ''} />
       </section>
 
-      {r.mine && r.decision && <WhyItEnded status={r.status} decision={r.decision} notes={r.notesFrom.length} />}
+      {r.mine && r.decision && <WhyItEnded reference={r.reference} status={r.status} decision={r.decision} notes={r.notesFrom.length} />}
 
       <div className="flex flex-wrap items-start gap-7">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-6">
@@ -220,6 +243,35 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
               ))}
             </dl>
           </section>
+
+          {r.stepAnswers.map((s, k) => (
+            <section key={s.step} aria-labelledby={'titulo-passo-' + k} className={cx(card, 'flex flex-col gap-1.5 px-6.5 pt-5.5 pb-3')}>
+              <h2 id={'titulo-passo-' + k} className="m-0 text-title-sm font-semibold">
+                {s.step}
+              </h2>
+              <p className="m-0 text-[14px] leading-5 text-ink-3">Respondido por {s.by}</p>
+              <dl className="m-0 flex flex-col">
+                {s.answers.map((a) => (
+                  <div key={a.label} className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line py-3">
+                    <dt className="flex-[0_0_190px] text-[14px] leading-5 font-semibold text-ink-2">{a.label}</dt>
+                    <dd className="m-0 flex-[1_1_320px] text-[16px] leading-6 tabular-nums [overflow-wrap:anywhere]">{shown(a.type, a.value)}</dd>
+                  </div>
+                ))}
+                {s.files.map((f) => (
+                  <div key={f.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-t border-line py-3">
+                    <dt className="sr-only">Ficheiro</dt>
+                    <dd className="m-0 flex min-w-0 flex-1 flex-wrap items-center gap-3">
+                      <span className="min-w-0 flex-[1_1_200px] text-[15px] font-semibold [overflow-wrap:anywhere]">{f.filename}</span>
+                      <a href={fileUrl(r.reference, f.id)} target="_blank" rel="noreferrer" className={cx(secondarySmall, 'no-underline')}>
+                        <Icon name="eye" size={16} />
+                        Ver<span className="sr-only"> {f.filename}</span>
+                      </a>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
 
           <section aria-labelledby="titulo-ficheiros" className={cx(card, 'flex flex-col gap-3.5 px-6.5 py-5.5')}>
             <h2 id="titulo-ficheiros" className="m-0 text-title-sm font-semibold">
@@ -275,6 +327,11 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
                       <span className="flex flex-[1_1_260px] flex-col gap-0.5">
                         <span>{h.text}</span>
                         {h.message && <span className="text-ink-2 [overflow-wrap:anywhere]">«{h.message}»</span>}
+                        {h.answers.map((a) => (
+                          <span key={a.label} className="text-ink-2 tabular-nums [overflow-wrap:anywhere]">
+                            {a.label}: {shown(a.type, a.value)}
+                          </span>
+                        ))}
                       </span>
                     </li>
                   ))}
@@ -303,7 +360,15 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
                   busy={busy}
                   onDecide={(outcome, why) => endIt(r.task as string, outcome, why)}
                 />
-                <Button id="btn-aprovar" size="l" icon="check" iconSize={20} disabled={busy} onClick={() => approveIt(r.task as string)}>
+                {r.stepForm && <StepQuestions answers={stepAnswers} />}
+                <Button
+                  id="btn-aprovar"
+                  size="l"
+                  icon="check"
+                  iconSize={20}
+                  disabled={busy || stepAnswers.uploading}
+                  onClick={() => approveIt(r.task as string)}
+                >
                   Aprovar
                 </Button>
               </div>
@@ -331,8 +396,9 @@ function Review({ request: r, onRefused }: { request: ReviewRequest; onRefused: 
 // The progress line's name for each status of the request; none while it goes on
 const progress: Record<string, 'devolvido' | 'rejeitado' | 'fechado' | undefined> = { returned: 'devolvido', rejected: 'rejeitado', closed: 'fechado' }
 
-// For the requester: who returned or rejected the request, why, and what they wrote (UC18 #8)
-function WhyItEnded({ status, decision, notes }: { status: string; decision: Decision; notes: number }) {
+// For the requester: who returned or rejected the request, why, and what they wrote (UC18 #8), and
+// «Corrigir pedido» on a returned one (UC20)
+function WhyItEnded({ reference, status, decision, notes }: { reference: string; status: string; decision: Decision; notes: number }) {
   const rejected = status === 'rejected'
   const told = [decision.message && `«${decision.message}»`, notes > 0 && 'As notas aparecem junto dos campos.'].filter(Boolean).join(' ')
   return (
@@ -352,6 +418,11 @@ function WhyItEnded({ status, decision, notes }: { status: string; decision: Dec
         </ul>
       )}
       {told && <p className="m-0 text-[15px] leading-[23px] [overflow-wrap:anywhere]">{told}</p>}
+      {status === 'returned' && (
+        <Button to={paths.correction(reference)} variant="primary" size="s" iconRight="arrowRight" iconSize={18} className="self-start">
+          Corrigir pedido
+        </Button>
+      )}
     </section>
   )
 }

@@ -56,6 +56,9 @@ class NotesIT {
     ProcedureSeed seed;
 
     @Autowired
+    Corrections corrections;
+
+    @Autowired
     Deployment deployment;
 
     final String reference = "IT-" + UUID.randomUUID().toString().substring(0, 8);
@@ -151,7 +154,7 @@ class NotesIT {
     @Test
     void notesNoLongerChangeOnceTheReviewerDecided() {
         editor.put(task, "regresso", NOTE, rui);
-        decisions.approve(task, rui);
+        decisions.approve(task, Map.of(), rui);
 
         assertThatThrownBy(() -> editor.put(task, "regresso", "Outra", rui)).isInstanceOf(NotAllowedException.class);
         assertThatThrownBy(() -> editor.delete(task, "regresso", rui)).isInstanceOf(NotAllowedException.class);
@@ -170,7 +173,7 @@ class NotesIT {
     void approvingSendsThemToTheNextStepAndTheHistoryCountsThem() {
         editor.put(task, "regresso", NOTE, rui);
 
-        decisions.approve(task, rui);
+        decisions.approve(task, Map.of(), rui);
 
         assertThat(requests.open(reference, carla).orElseThrow().notesFrom())
                 .containsExactly(new NoteFrom("regresso", "Regresso", NOTE, "Rui Matos, Chefe de Divisão"));
@@ -186,7 +189,7 @@ class NotesIT {
     @Test
     void undoingGivesThemBackToTheReviewer() {
         editor.put(task, "regresso", NOTE, rui);
-        decisions.approve(task, rui);
+        decisions.approve(task, Map.of(), rui);
 
         decisions.undo(task, rui);
 
@@ -207,7 +210,7 @@ class NotesIT {
     @Test
     void aReturnGivesTheRequesterTheNotesOfWhoReturnedItOnly() {
         editor.put(task, "regresso", NOTE, rui);
-        UUID next = decisions.approve(task, rui).orElseThrow().nextTask();
+        UUID next = decisions.approve(task, Map.of(), rui).orElseThrow().nextTask();
         decisions.take(next, carla);
         editor.put(next, "regresso", "Outra", carla);
 
@@ -231,7 +234,7 @@ class NotesIT {
     void theRequesterNoLongerHasThemOnceTheRequestIsResubmitted() {
         editor.put(task, "regresso", NOTE, rui);
         decisions.sendBack(task, List.of(INCORRECT), "", rui);
-        seed.resubmit(submitted, asTheRequester().requester(), Map.of(), Map.of(), review);
+        corrections.resubmit(reference, 1, Map.of("regresso", "2026-11-10T19:40"), ana);
 
         assertThat(asTheRequester().notesFrom()).isEmpty();
     }

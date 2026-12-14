@@ -35,14 +35,11 @@ services:
 
   # The web app, built and served by nginx. Port 3000, so it doesn't clash with the server on 8080.
   web:
+    extends:
+      file: web-network.yaml
+      service: ${DEFIRO_WEB_NETWORK:-bridge}
     build: ../apps/web
-    image: defiro-web
-    ports: ["${WEB_PORT:-3000}:80"]
     restart: unless-stopped
-    environment:
-      DEFIRO_SERVER: ${DEFIRO_SERVER:-http://host.docker.internal:8080}
-    # The server runs on the host (./mvnw spring-boot:run); on Linux this name needs to be added
-    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       keycloak: { condition: service_healthy }
       postgres: { condition: service_healthy }

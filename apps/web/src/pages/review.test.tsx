@@ -8,11 +8,17 @@ import type { Profile } from '../api/session'
 import { InboxPage } from './InboxPage'
 import { RequestPage } from './RequestPage'
 
+// The inbox also lists the requests to correct (UC20): none here
+vi.mock('../api/corrections')
+
 vi.mock('../api/engine', async (original) => ({
   ...(await original<typeof import('../api/engine')>()),
   listInbox: vi.fn(),
   openRequest: vi.fn(),
   approve: vi.fn(),
+  keepAnswers: vi.fn(),
+  attachStepFile: vi.fn(),
+  removeStepFile: vi.fn(),
   take: vi.fn(),
   release: vi.fn(),
   saveNote: vi.fn(),
@@ -67,7 +73,7 @@ const request: ReviewRequest = {
     { field: 'regresso', label: 'Regresso', type: 'date-time', value: '2026-11-10T19:40', changed: false, previous: null },
   ],
   files: [{ id: 'f1', filename: 'bilhete_comboio.pdf', version: 1 }],
-  history: [{ at: '2026-11-18T16:02:00Z', text: 'Ana Ferreira, Técnica Superior, submeteu o pedido', message: null }],
+  history: [{ at: '2026-11-18T16:02:00Z', text: 'Ana Ferreira, Técnica Superior, submeteu o pedido', message: null, answers: [] }],
   task: 't1',
   reviewer: 'Rui Matos, Chefe de Divisão',
   waiting: null,
@@ -80,13 +86,33 @@ const request: ReviewRequest = {
     returned: { kind: 'requester', step: 'Pedido', handledBy: null },
     rejected: { kind: 'end', step: null, handledBy: null },
   },
+  stepAnswers: [],
+  stepForm: null,
 }
 
-const waiting: api.InboxItem = {
+// A task as UC27's inbox gives it (see InboxPage.test.tsx)
+type InboxTask = api.InboxItem & {
+  requesterJobTitle: string | null
+  workflow: string
+  dueOn: string | null
+  overdue: boolean
+  kind: 'review' | 'correct'
+  reasons: string[]
+}
+
+const waiting: InboxTask = {
   task: 't1',
   reference: 'AC-2026-0147',
   requester: 'Ana Ferreira',
+  requesterJobTitle: 'Técnica Superior',
+  workflow: 'Ajudas de custo',
   step: 'Validação da chefia',
+  dueOn: '2026-11-25',
+  deadlineState: 'UPCOMING',
+  overdue: false,
+  kind: 'review',
+  reasons: [],
+  returnedBy: null,
   reviewer: null,
   mine: false,
 }
@@ -122,7 +148,7 @@ function openAt(pathname: string, state?: unknown) {
 
 afterEach(() => vi.resetAllMocks())
 
-describe('the inbox (until UC27)', () => {
+describe('the inbox: «Rever», «Ver» and «Desfazer» (UC17)', () => {
   it('lists the requests waiting for the person; «Rever» takes the task and opens the request', async () => {
     vi.mocked(api.listInbox).mockResolvedValue([waiting])
     vi.mocked(api.take).mockResolvedValue({ done: true, result: { task: 't1', reference: 'AC-2026-0147' } })
@@ -174,13 +200,6 @@ describe('the inbox (until UC27)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Rever/ }))
 
     expect(await screen.findByText('Não foi possível abrir a tarefa')).toBeInTheDocument()
-  })
-
-  it('says when nothing is waiting', async () => {
-    vi.mocked(api.listInbox).mockResolvedValue([])
-    openAt('/caixa-de-tarefas')
-
-    expect(await screen.findByText(/Não tem tarefas à sua espera/)).toBeInTheDocument()
   })
 
   it('says so when the tasks cannot be read', async () => {
@@ -795,6 +814,21 @@ describe('returning and rejecting (UC18)', () => {
     expect(screen.getByText('Passo 1 de 4: Pedido, a corrigir pelo requerente.')).toBeInTheDocument()
   })
 
+  it('offers the requester «Corrigir pedido» on a returned request (UC20)', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...returned, mine: true } })
+    openAt('/pedidos/AC-2026-0147')
+
+    expect(await screen.findByRole('link', { name: 'Corrigir pedido' })).toHaveAttribute('href', '/pedidos/AC-2026-0147/corrigir')
+  })
+
+  it('offers nothing to correct on a rejected request (UC20)', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...rejected, mine: true } })
+    openAt('/pedidos/AC-2026-0147')
+
+    await screen.findByRole('region', { name: /Rejeitado por/ })
+    expect(screen.queryByRole('link', { name: 'Corrigir pedido' })).not.toBeInTheDocument()
+  })
+
   it('shows the requester why the request was rejected', async () => {
     vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...rejected, mine: true } })
     openAt('/pedidos/AC-2026-0147')
@@ -825,7 +859,7 @@ describe('returning and rejecting (UC18)', () => {
 
   it('shows the message in the history, under its entry', async () => {
     const text = `${by}, devolveu para correção: Preenchido incorretamente com 1 nota`
-    const history = [...request.history, { at: '2026-11-22T18:32:00Z', text, message }]
+    const history = [...request.history, { at: '2026-11-22T18:32:00Z', text, message, answers: [] }]
     vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...returned, history } })
     openAt('/pedidos/AC-2026-0147')
 
@@ -891,5 +925,228 @@ describe('where each decision takes the request, as the workflow says', () => {
 
     const why = within(await screen.findByRole('region', { name: 'Devolvido para correção por Rui Matos, Chefe de Divisão' }))
     expect(why.queryByRole('list')).not.toBeInTheDocument()
+  })
+})
+
+describe("a review step's questions (#102)", () => {
+  // «Verificação financeira» asks Carla «Valor a reembolsar» (UC17's scenarios, #102)
+  const valor = { id: 'valor', label: 'Valor a reembolsar', type: 'number', required: true, options: [] }
+  const atFinance: Partial<ReviewRequest> = { currentStep: 's3', stepForm: { questions: [valor], answers: {}, files: [], draft: false } }
+
+  function open(opened: Partial<ReviewRequest> = atFinance) {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...opened } })
+    openAt('/pedidos/AC-2026-0147')
+  }
+
+  it('asks them in «A sua decisão», above «Aprovar»', async () => {
+    open()
+    const answer = await screen.findByRole('textbox', { name: /^Valor a reembolsar/ })
+    const decision = screen.getByRole('group', { name: 'Decisão' })
+    expect(decision).toContainElement(answer)
+    expect(answer.compareDocumentPosition(screen.getByRole('button', { name: 'Aprovar' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('asks nothing on a step with no questions', async () => {
+    open({})
+    await screen.findByRole('button', { name: 'Aprovar' })
+    expect(screen.queryByRole('group', { name: 'Para aprovar' })).not.toBeInTheDocument()
+  })
+
+  it('does not approve with a mandatory answer missing, and says so next to it', async () => {
+    open()
+    await userEvent.click(await screen.findByRole('button', { name: 'Aprovar' }))
+    expect(await screen.findByText('Preencha «Valor a reembolsar».')).toBeInTheDocument()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it('approves with the answers, as numbers', async () => {
+    open()
+    vi.mocked(api.approve).mockResolvedValue({ done: true, result: approved })
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
+    expect(api.approve).toHaveBeenCalledWith('t1', { valor: 86.4 })
+    expect(await screen.findByText('Pedido aprovado')).toBeInTheDocument()
+  })
+
+  it('shows what the Engine refused next to its question', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.approve).mockResolvedValue({ done: false, reason: 'invalid', fields: { valor: '«Valor a reembolsar» tem de ser um número.' } })
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
+    expect(await screen.findByText('«Valor a reembolsar» tem de ser um número.')).toBeInTheDocument()
+    const answer = screen.getByRole('textbox', { name: /^Valor a reembolsar/ })
+    expect(answer).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => expect(answer).toHaveFocus())
+  })
+
+  it('keeps what she types as her draft', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    await waitFor(() => expect(api.keepAnswers).toHaveBeenLastCalledWith('t1', { valor: 86.4 }))
+    expect(await screen.findByText('Rascunho guardado.')).toBeInTheDocument()
+  })
+
+  // «Aprovar» right after typing: the draft is kept before the approval, never after it
+  it('keeps what she typed before approving it', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.approve).mockResolvedValue({ done: true, result: approved })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
+    expect(await screen.findByText('Pedido aprovado')).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    expect(api.keepAnswers).toHaveBeenCalledOnce()
+    expect(vi.mocked(api.keepAnswers).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.approve).mock.invocationCallOrder[0])
+  })
+
+  it('keeps what she typed when she leaves the request right after', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    await userEvent.click(screen.getByRole('link', { name: /^Anterior/ }))
+    expect(api.keepAnswers).toHaveBeenCalledWith('t1', { valor: 86.4 })
+  })
+
+  it('starts from her draft, as the server gives it', async () => {
+    open({ ...atFinance, stepForm: { questions: [valor], answers: { valor: 86.4 }, files: [], draft: true } })
+    expect(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ })).toHaveValue('86,4')
+  })
+
+  it('shows the answers of the steps before, and in the history', async () => {
+    const answers = [{ label: 'Valor a reembolsar', type: 'number', value: 86.4 }]
+    const by = 'Carla Dias, Técnica da Divisão Financeira'
+    const text = `${by}, aprovou o passo «Verificação financeira»`
+    open({
+      task: null,
+      stepAnswers: [{ step: 'Verificação financeira', by, answers, files: [{ id: 'm1', step: 's3', field: 'mapa', filename: 'mapa_calculo.pdf' }] }],
+      history: [...request.history, { at: '2026-11-20T10:00:00Z', text, message: null, answers }],
+    })
+    const section = within(await screen.findByRole('region', { name: 'Verificação financeira' }))
+    expect(section.getByText(`Respondido por ${by}`)).toBeInTheDocument()
+    expect(section.getByText('86,4')).toBeInTheDocument()
+    expect(section.getByRole('link', { name: /^Ver\s*mapa_calculo\.pdf$/ })).toHaveAttribute('href', '/api/engine/procedures/AC-2026-0147/files/m1')
+    await userEvent.click(screen.getByRole('button', { name: 'Ver histórico' }))
+    expect(screen.getByText('Valor a reembolsar: 86,4')).toBeInTheDocument()
+  })
+
+  it('says so when approving with the answers fails, and keeps them', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.approve).mockRejectedValue(new Error('POST answered 500'))
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
+    expect(await screen.findByText('Não foi possível aprovar')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: /^Valor a reembolsar/ })).toHaveValue('86,40')
+  })
+
+  it('says so when her draft could not be kept', async () => {
+    open()
+    vi.mocked(api.keepAnswers).mockRejectedValue(new Error('PUT answered 500'))
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Valor a reembolsar/ }), '86,40')
+    expect(await screen.findByText('Não foi possível guardar o rascunho. Continue: tenta outra vez.')).toBeInTheDocument()
+  })
+
+  // The other types of question, with labels of the documented form of «Ajudas de custo»
+  it('asks any type of question, as the request form does', async () => {
+    const optional = { required: false, options: [] }
+    open({
+      currentStep: 's3',
+      stepForm: {
+        questions: [
+          { id: 'desc', label: 'Descrição', type: 'long-text', ...optional },
+          { id: 'motivo', label: 'Motivo', type: 'single-choice', required: false, options: ['Formação', 'Reunião', 'Serviço externo'] },
+          { id: 'partida', label: 'Partida', type: 'date-time', ...optional },
+          { id: 'certIni', label: 'Início do certificado', type: 'date', ...optional },
+          { id: 'nif', label: 'NIF', type: 'nif', ...optional },
+          { id: 'iban', label: 'IBAN', type: 'iban', ...optional },
+        ],
+        answers: {},
+        files: [],
+        draft: false,
+      },
+    })
+    vi.mocked(api.keepAnswers).mockResolvedValue()
+    vi.mocked(api.approve).mockResolvedValue({ done: true, result: approved })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Descrição/ }), 'Formação em Lisboa')
+    await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Motivo' })).getByRole('radio', { name: 'Reunião' }))
+    const partida = within(screen.getByRole('group', { name: 'Partida' }))
+    await userEvent.type(partida.getByRole('textbox', { name: /^Data/ }), '08112026')
+    await userEvent.type(partida.getByRole('textbox', { name: /^Hora/ }), '0730')
+    await userEvent.type(within(screen.getByRole('group', { name: 'Início do certificado' })).getByRole('textbox', { name: /^Data/ }), '08112026')
+    await userEvent.type(screen.getByRole('textbox', { name: /^NIF/ }), '234567414')
+    const iban = screen.getByRole('textbox', { name: /^IBAN/ })
+    await userEvent.type(iban, 'pt50003500001234567890163')
+    expect(iban).toHaveValue('PT50 0035 0000 1234 5678 9016 3')
+    await userEvent.click(screen.getByRole('button', { name: 'Aprovar' }))
+    expect(api.approve).toHaveBeenCalledWith('t1', {
+      desc: 'Formação em Lisboa',
+      motivo: 'Reunião',
+      partida: '2026-11-08T07:30',
+      certIni: '2026-11-08',
+      nif: '234567414',
+      iban: 'PT50003500001234567890163',
+    })
+    expect(await screen.findByText('Pedido aprovado')).toBeInTheDocument()
+  })
+
+  describe('a files question', () => {
+    const mapa = { id: 'mapa', label: 'Mapa de cálculo', type: 'files', required: false, options: [] }
+    const file = { id: 'm1', step: 's3', field: 'mapa', filename: 'mapa_calculo.pdf' }
+    const withFiles = (files: (typeof file)[]) => ({ currentStep: 's3', stepForm: { questions: [mapa], answers: {}, files, draft: true } })
+    const drop = () => screen.findByLabelText(/^Mapa de cálculo/, { selector: 'input[type=file]' })
+    const pdf = (name: string) => new File(['%PDF-1.7'], name, { type: 'application/pdf' })
+
+    it('attaches a file and removes it', async () => {
+      open(withFiles([]))
+      vi.mocked(api.attachStepFile).mockResolvedValue({ done: true, file })
+      vi.mocked(api.removeStepFile).mockResolvedValue()
+      await userEvent.upload(await drop(), pdf('mapa_calculo.pdf'))
+      const list = await screen.findByRole('list', { name: 'Ficheiros de «Mapa de cálculo»' })
+      expect(api.attachStepFile).toHaveBeenCalledWith('t1', 'mapa', expect.any(File))
+      expect(within(list).getByText('mapa_calculo.pdf')).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Remover mapa_calculo.pdf' }))
+      expect(api.removeStepFile).toHaveBeenCalledWith('t1', 'm1')
+      await waitFor(() => expect(screen.queryByRole('list', { name: 'Ficheiros de «Mapa de cálculo»' })).not.toBeInTheDocument())
+    })
+
+    // A file still on its way would be left out of the approval
+    it('does not approve while a file is being attached', async () => {
+      open(withFiles([]))
+      let attached: (value: { done: true; file: typeof file }) => void = () => {}
+      vi.mocked(api.attachStepFile).mockReturnValue(new Promise((resolve) => (attached = resolve)))
+      await userEvent.upload(await drop(), pdf('mapa_calculo.pdf'))
+      expect(screen.getByRole('button', { name: 'Aprovar' })).toBeDisabled()
+
+      attached({ done: true, file })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Aprovar' })).toBeEnabled())
+    })
+
+    it('says why a file was not attached', async () => {
+      open(withFiles([]))
+      vi.mocked(api.attachStepFile)
+        .mockResolvedValueOnce({ done: false, reason: 'Não foi possível juntar «mapa_calculo.pdf»: está vazio.' })
+        .mockRejectedValueOnce(new Error('POST answered 500'))
+      await userEvent.upload(await drop(), pdf('mapa_calculo.pdf'))
+      expect(await screen.findByText('Não foi possível juntar «mapa_calculo.pdf»: está vazio.')).toBeInTheDocument()
+
+      await userEvent.upload(await drop(), pdf('mapa.pdf'))
+      expect(await screen.findByText('Não foi possível juntar «mapa.pdf». Tente outra vez daqui a pouco.')).toBeInTheDocument()
+    })
+
+    it('says so when a file could not be removed, and keeps it', async () => {
+      open(withFiles([file]))
+      vi.mocked(api.removeStepFile).mockRejectedValue(new Error('DELETE answered 500'))
+      await userEvent.click(await screen.findByRole('button', { name: 'Remover mapa_calculo.pdf' }))
+      expect(await screen.findByText('Não foi possível remover «mapa_calculo.pdf». Tente outra vez daqui a pouco.')).toBeInTheDocument()
+      expect(screen.getByRole('list', { name: 'Ficheiros de «Mapa de cálculo»' })).toBeInTheDocument()
+    })
   })
 })

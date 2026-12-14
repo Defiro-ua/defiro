@@ -31,6 +31,8 @@ java -jar apps/server/target/server-0.1.0-SNAPSHOT.jar --spring.profiles.active=
 
 That's it: open <http://localhost:3000> and sign in as `sofia.almeida`, password `defiro` (a development account only).
 
+On Linux, if “Entrar” keeps loading, see [sign-in behind a host firewall](#linux-host-firewall).
+
 **Any identity provider.** People sign in through any OpenID Connect provider. Development uses Keycloak: [connect yours](#sign-in).
 
 ---
@@ -82,6 +84,23 @@ docker compose -f deploy/compose.yaml --profile dev up web-dev   # live reload a
 ```
 
 Or, with Node installed, `npm install` and `npm run dev` in `apps/web`. See `apps/web/README.md`.
+
+#### Linux host firewall
+
+The web container serves the home page itself. For sign-in and API calls it must reach Spring Boot on the host. With the server running under the `dev` profile, compare these two requests:
+
+```bash
+curl -sS --max-time 5 -o /dev/null -w '%{http_code}\n' http://localhost:8080/oauth2/authorization/oidc
+curl -sS --max-time 5 -o /dev/null -w '%{http_code}\n' http://localhost:3000/oauth2/authorization/oidc
+```
+
+Both should return `302`. If only the second times out and your firewall blocks connections from the Docker bridge, add `DEFIRO_WEB_NETWORK=host` to `deploy/.env` (create it if needed, Git ignores it). Then run:
+
+```bash
+docker compose -f deploy/compose.yaml up -d --build --wait web
+```
+
+On native Linux this lets the `web` container share the host network, including access to other local services. Nginx listens only on `127.0.0.1:3000` and connects to Spring Boot on `127.0.0.1:8080`. Keep using <http://localhost:3000> for Keycloak. No firewall change is needed. This setting only affects `web`. To restore the default Docker bridge, remove the line and rerun the command.
 
 ### Sign-in
 
@@ -137,6 +156,16 @@ update identity.app_user set active = false where lower(email) = 'ana.dias@examp
 ```
 
 `WORKFLOW_MANAGER` opens the designer. Nothing asks for `ADMINISTRATOR` yet. A workflow's step keeps its group's name, so after renaming a group, choose it again in the drafts that use it.
+
+### NIF and IBAN
+
+The NIF and the IBAN of each request are stored encrypted, each value on its own (legal requirements §3.2 and §7.2). The server doesn't start without their key:
+
+| Variable | Example |
+|---|---|
+| `DEFIRO_ENGINE_PROTECTEDFIELDSKEY` | 32 bytes in base64, from `openssl rand -base64 32` |
+
+The `dev` profile and the tests have keys of their own, for development only. Keep the real key out of the repository and keep a copy apart from the backups: without it, no NIF or IBAN stored with it can be read again, and a new key can't read the ones already stored.
 
 ---
 

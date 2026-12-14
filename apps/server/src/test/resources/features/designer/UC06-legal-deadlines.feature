@@ -13,7 +13,7 @@ Feature: Set legal deadlines for each step
 
   Rule: Each step has a mandatory deadline in working days, from 1 to 90
     # The request is made by the requester and has no deadline.
-    # open question: what happens to a request step that comes with a deadline, for example in a file?
+    # DraftFilesIT checks that importing an old file removes only the deadline on the request.
 
     Scenario: A step with no deadline cannot be created
       Given the step "Validação da chefia" has no deadline
@@ -65,7 +65,7 @@ Feature: Set legal deadlines for each step
 
   @browser
   Rule: The workflow summary shows the total deadline in working days
-    # open question: how is a total of one day written, «1 dia útil»?
+    # A total of one working day reads «1 dia útil» (DesignerPage.test.tsx).
 
     Scenario: The total of two review steps
       Given the step "Validação da chefia" has a deadline of 5 working days
@@ -73,8 +73,8 @@ Feature: Set legal deadlines for each step
       When she opens the summary of the workflow
       Then the summary shows a total deadline of 15 working days
 
-  # The inbox is UC27's (Engine): this rule runs once it exists.
-  @wip
+  # The inbox is UC27's (Engine). The request is submitted by Ana Ferreira through UC13, and the task
+  # is in the inbox of Rui Matos, the «Chefias» of her unit (InboxSteps).
   Rule: In the inbox, each task shows its due date, calculated from the step's deadline
 
     # Good Friday, 03/04/2026, and the weekend do not count.

@@ -83,7 +83,7 @@ describe('«Workflows»', () => {
 
   it('loads a workflow file and opens it to review', async () => {
     vi.mocked(api.listDrafts).mockResolvedValue([])
-    vi.mocked(api.importDraft).mockResolvedValue({ loaded: true, draft: draft('d9', 'Horas extraordinárias') })
+    vi.mocked(api.importDraft).mockResolvedValue({ loaded: true, draft: draft('d9', 'Horas extraordinárias'), requestDeadlineRemoved: false })
     open()
     const user = userEvent.setup()
 
