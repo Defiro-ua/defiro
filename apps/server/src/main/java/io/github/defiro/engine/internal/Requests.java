@@ -165,7 +165,7 @@ class Requests {
                             .orElse(null);
                     boolean mine = procedure.requester().equals(me);
                     boolean seesAnswers = seesAnswers(procedure, person);
-                    boolean seesInFull = mine || seesInFull(procedure, specification, me, candidateOf.isPresent());
+                    boolean seesInFull = seesInFull(procedure, specification, me, candidateOf.isPresent());
                     return new Request(
                             procedure.reference(),
                             specification.name(),
@@ -181,7 +181,8 @@ class Requests {
                                     .toList(),
                             request.version(),
                             request.requester(),
-                            answers(specification, lastTwo, seesInFull),
+                            // The requester always sees their own in full, but not what a reviewer gave
+                            answers(specification, lastTwo, mine || seesInFull),
                             files.of(procedure.id()).stream()
                                     .map(file -> new File(file.id(), file.filename(), file.version()))
                                     .toList(),
@@ -335,13 +336,14 @@ class Requests {
         return !procedure.requester().equals(person.id()) || Procedures.CLOSED.equals(procedure.state());
     }
 
-    // Whether a reviewer sees the NIF and the IBAN in full (#109). The step they handle now says it, as
-    // the workflow marks it: what two steps may see does not add up. Once it is with somebody else,
-    // they see what the steps they were given saw: Finance pays after the request is closed.
+    // Whether the workflow lets the person see the NIF and the IBAN in full (#109). The step they handle
+    // now says it, as the workflow marks it: what two steps may see does not add up. Once it is with
+    // somebody else, they see what the steps they were given saw: Finance pays after the request is
+    // closed. The requester is never given one.
     private boolean seesInFull(
-            Procedure procedure, WorkflowSpecification specification, UUID reviewer, boolean handlesItNow) {
+            Procedure procedure, WorkflowSpecification specification, UUID person, boolean handlesItNow) {
         List<String> steps =
-                handlesItNow ? List.of(procedure.currentStep()) : tasks.stepsGivenTo(procedure.id(), reviewer);
+                handlesItNow ? List.of(procedure.currentStep()) : tasks.stepsGivenTo(procedure.id(), person);
         return steps.stream()
                 .anyMatch(step -> Workflows.step(specification, step).seesProtectedFields());
     }

@@ -5,13 +5,14 @@
 # The Workflow Manager marks the steps that see them in full with «Vê o NIF e o IBAN por inteiro»
 # (UC05, #106). They are stored encrypted (#91); the Engine masks them when it gives them back.
 #
-# Proposed for #109 (2026-12-14), to confirm with the team:
+# Confirmed by Candeias on #111 (2026-12-14):
 #   - A masked NIF keeps its last 3 digits, «••• ••• 414», as #109 proposes. The mockup (MS2, slide
 #     26) shows its first digit too, «2•• ••• 418».
 #   - The step a person handles now says what they see. Once the request is with somebody else, they
 #     see what their own step saw: Finance may have to pay after the request is closed.
 #   - A step not marked may ask its reviewer for a NIF or an IBAN of its own. They see it in full in
-#     their own draft, but the step does not start from the one of its last approval.
+#     their own draft, but the step does not start from the one of its last approval. The requester
+#     sees it masked, once the request is closed: it is not theirs.
 @UC13
 Feature: Mask the NIF and the IBAN on the steps not marked to see them
   As a person who makes a request,
@@ -107,6 +108,15 @@ Feature: Mask the NIF and the IBAN on the steps not marked to see them
       And Carla Dias approved it at "Verificação financeira", answering "Conta a debitar" with "PT50 0035 0000 1000 0024 9016 3"
       When Joana Pires opens the request "AC-2026-0147"
       Then she sees "Conta a debitar" "PT50 •••• 9016 3" of «Verificação financeira», answered by Carla Dias, Técnica da Divisão Financeira
+
+    Scenario: The requester sees in full only their own
+      Given "Verificação financeira" of "Ajudas de custo" asks its reviewer "Conta a debitar", an IBAN that is mandatory
+      And Rui Matos approved the request "AC-2026-0147"
+      And Carla Dias approved it at "Verificação financeira", answering "Conta a debitar" with "PT50 0035 0000 1000 0024 9016 3"
+      And Joana Pires approved it at "Validação final"
+      When Ana Ferreira opens the request "AC-2026-0147"
+      Then she sees "Conta a debitar" "PT50 •••• 9016 3" of «Verificação financeira», answered by Carla Dias, Técnica da Divisão Financeira
+      And she sees the answer "234 567 414" for "NIF" and "PT50 0035 0000 1234 5678 9016 3" for "IBAN"
 
     Scenario: A step not marked, reached again, asks for its IBAN again
       Given "Validação da chefia" of "Ajudas de custo" asks its reviewer "Conta a debitar", an IBAN that is mandatory

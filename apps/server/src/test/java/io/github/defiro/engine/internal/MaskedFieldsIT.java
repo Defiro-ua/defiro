@@ -187,9 +187,17 @@ class MaskedFieldsIT {
         approve(carla);
         approve(joana);
         assertThat(ibanOfTheManagersStep(joana)).isEqualTo(MASKED_IBAN);
-        assertThat(ibanOfTheManagersStep(ana))
-                .as("the requester, once it is closed")
-                .isEqualTo(IBAN);
+    }
+
+    // They see the reviewers' answers once the request is closed, but in full only their own
+    @Test
+    void theRequesterSeesAnIbanAReviewerGaveMaskedAsItIsNotTheirs() {
+        approve(rui, Map.of("conta", IBAN));
+        approve(carla);
+        approve(joana);
+
+        assertThat(ibanOfTheManagersStep(ana)).isEqualTo(MASKED_IBAN);
+        assertThat(answer(ana, "iban").value()).as("their own").isEqualTo(IBAN);
     }
 
     // Nobody is ever given a task for the request's own step, so its mark counts for nothing (#112)
