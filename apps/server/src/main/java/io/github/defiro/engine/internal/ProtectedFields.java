@@ -77,6 +77,25 @@ class ProtectedFields {
         return opened;
     }
 
+    /**
+     * An answer as it goes to who may not see it in full (#109): a NIF keeps its last 3 digits,
+     * «••• ••• 414», and an IBAN its first 4 characters and its last 5 digits, «PT50 •••• 9016 3». An
+     * answer of any other type, or an empty one, is as it was.
+     */
+    static Object masked(String type, Object answer) {
+        if (answer == null || !PROTECTED_TYPES.contains(type)) {
+            return answer;
+        }
+        String value = answer instanceof String text ? text : "";
+        if (Answers.NIF.equals(type) && value.matches("\\d{9}")) {
+            return "••• ••• " + value.substring(6);
+        }
+        if (Answers.IBAN.equals(type) && value.matches("PT50\\d{21}")) {
+            return value.substring(0, 4) + " •••• " + value.substring(20, 24) + " " + value.substring(24);
+        }
+        return "•••";
+    }
+
     private String encrypted(UUID procedure, String field, String value) {
         byte[] iv = new byte[IV_BYTES];
         random.nextBytes(iv);

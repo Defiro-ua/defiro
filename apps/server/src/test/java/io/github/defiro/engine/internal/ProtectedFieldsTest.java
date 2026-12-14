@@ -92,6 +92,33 @@ class ProtectedFieldsTest {
     }
 
     @Test
+    void maskedANifKeepsItsLastThreeDigitsAndAnIbanItsFirstFourCharactersAndItsLastFiveDigits() {
+        assertThat(ProtectedFields.masked("nif", "234567414")).isEqualTo("••• ••• 414");
+        assertThat(ProtectedFields.masked("iban", "PT50003500001234567890163")).isEqualTo("PT50 •••• 9016 3");
+    }
+
+    @Test
+    void onlyTheNifAndTheIbanAreMasked() {
+        assertThat(ProtectedFields.masked("short-text", "PT50003500001234567890163"))
+                .isEqualTo("PT50003500001234567890163");
+        assertThat(ProtectedFields.masked("number", 86.4)).isEqualTo(86.4);
+    }
+
+    @Test
+    void anEmptyAnswerHasNothingToMask() {
+        assertThat(ProtectedFields.masked("nif", null)).isNull();
+        assertThat(ProtectedFields.masked("iban", null)).isNull();
+    }
+
+    // Nothing the Engine checked is like this, but a value it cannot recognise must not show
+    @Test
+    void aValueThatIsNotLikeANifOrAnIbanIsHiddenWhole() {
+        assertThat(ProtectedFields.masked("nif", "2345")).isEqualTo("•••");
+        assertThat(ProtectedFields.masked("nif", 234567414)).isEqualTo("•••");
+        assertThat(ProtectedFields.masked("iban", "9016 3")).isEqualTo("•••");
+    }
+
+    @Test
     void theEngineDoesNotStartWithoutAKeyOfThirtyTwoBytes() {
         assertThatThrownBy(() -> new ProtectedFields(""))
                 .isInstanceOf(IllegalStateException.class)
