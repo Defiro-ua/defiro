@@ -84,7 +84,8 @@ class Requests {
     /**
      * An answer of the current version, by the question of the form it answers: its type says how
      * to show the value (dates and times are ISO 8601). On a resubmitted request, a changed answer
-     * is marked, with the answer of the version before.
+     * is marked, with the answer of the version before. A NIF and an IBAN are masked for who may not
+     * see them in full (#109).
      */
     record Answer(String field, String label, String type, Object value, boolean changed, Object previous) {}
 
@@ -163,6 +164,7 @@ class Requests {
                             .orElse(null);
                     boolean mine = procedure.requester().equals(me);
                     boolean seesAnswers = seesAnswers(procedure, person);
+                    boolean seesInFull = mine || seesInFull(procedure, specification, me, candidateOf.isPresent());
                     return new Request(
                             procedure.reference(),
                             specification.name(),
@@ -178,7 +180,7 @@ class Requests {
                                     .toList(),
                             request.version(),
                             request.requester(),
-                            answers(specification, lastTwo),
+                            answers(specification, lastTwo, seesInFull),
                             files.of(procedure.id()).stream()
                                     .map(file -> new File(file.id(), file.filename(), file.version()))
                                     .toList(),
@@ -323,9 +325,22 @@ class Requests {
         return !procedure.requester().equals(person.id()) || Procedures.CLOSED.equals(procedure.state());
     }
 
+    // Whether a reviewer sees the NIF and the IBAN in full (#109). The step they handle now says it, as
+    // the workflow marks it: what two steps may see does not add up. Once it is with somebody else,
+    // they see what the steps they were given saw: Finance pays after the request is closed.
+    private boolean seesInFull(
+            Procedure procedure, WorkflowSpecification specification, UUID reviewer, boolean handlesItNow) {
+        List<String> steps =
+                handlesItNow ? List.of(procedure.currentStep()) : tasks.stepsGivenTo(procedure.id(), reviewer);
+        return steps.stream()
+                .anyMatch(step -> Workflows.step(specification, step).seesProtectedFields());
+    }
+
     // The questions of the request's form, in its order, with the answers of the current version:
-    // each compared with the version before, if the request was resubmitted.
-    private static List<Answer> answers(WorkflowSpecification specification, List<RequestData> lastTwo) {
+    // each compared with the version before, if the request was resubmitted. They are masked only
+    // then, so a change in the digits that do not show is still a change.
+    private static List<Answer> answers(
+            WorkflowSpecification specification, List<RequestData> lastTwo, boolean seesInFull) {
         Map<String, Object> now = lastTwo.getFirst().answers();
         Map<String, Object> before = lastTwo.size() < 2 ? null : lastTwo.get(1).answers();
         return Workflows.request(specification).fields().stream()
@@ -333,13 +348,14 @@ class Requests {
                 .map(question -> {
                     Object value = now.get(question.id());
                     boolean changed = before != null && !Objects.equals(before.get(question.id()), value);
+                    Object previous = changed ? before.get(question.id()) : null;
                     return new Answer(
                             question.id(),
                             question.label(),
                             question.type(),
-                            value,
+                            seesInFull ? value : ProtectedFields.masked(question.type(), value),
                             changed,
-                            changed ? before.get(question.id()) : null);
+                            seesInFull ? previous : ProtectedFields.masked(question.type(), previous));
                 })
                 .toList();
     }
