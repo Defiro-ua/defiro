@@ -456,18 +456,13 @@ describe('the steps that see the NIF and the IBAN in full (pending alterations �
     expect(changeDraft(d, { t: 'seesProtectedFields', step: 'n', v: true }).steps[1].seesProtectedFields).toBe(true)
   })
 
-  it('never marks the request, as the requester always sees their own, as the server says', () => {
+  it('takes a mark on the request as no problem, as the requester always sees their own, as the server does', () => {
     const marked = {
       ...draft(reviewStep('a', 'Validação da chefia')),
       steps: [{ ...request, seesProtectedFields: true }, reviewStep('a', 'Validação da chefia')],
     }
 
-    expect(problemsOf(marked)).toEqual([
-      {
-        field: 'steps[0].seesProtectedFields',
-        message: 'Passo 1 («Pedido»): quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido.',
-      },
-    ])
+    expect(problemsOf(marked)).toEqual([])
     expect(problemsOf(draft({ ...reviewStep('a', 'Verificação financeira'), seesProtectedFields: true }))).toEqual([])
   })
 })
