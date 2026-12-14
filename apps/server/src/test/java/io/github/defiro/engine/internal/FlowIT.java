@@ -129,7 +129,7 @@ class FlowIT {
                 .orElseThrow()
                 .nextTask();
         decisions.take(next, segunda);
-        decisions.approve(next, segunda);
+        decisions.approve(next, Map.of(), segunda);
 
         assertThatThrownBy(() -> decisions.undo(task, rui))
                 .isInstanceOf(NoLongerUndoableException.class)
@@ -153,7 +153,8 @@ class FlowIT {
     void anApprovalMayGoBackToAnEarlierStep() {
         UUID task = waitingAtFinanceira(new Transition(financeira.id(), "approved", chefia.id()));
 
-        assertThat(decisions.approve(task, rui).orElseThrow().nextStep()).isEqualTo("Validação da chefia");
+        assertThat(decisions.approve(task, Map.of(), rui).orElseThrow().nextStep())
+                .isEqualTo("Validação da chefia");
         assertThat(asAna().currentStep()).isEqualTo(chefia.id());
     }
 
@@ -162,7 +163,7 @@ class FlowIT {
         UUID task = waitingAtFinanceira(new Transition(financeira.id(), "approved", request.id()));
         editor.put(task, "certIni", "Outra", rui);
 
-        Decisions.Decided approved = decisions.approve(task, rui).orElseThrow();
+        Decisions.Decided approved = decisions.approve(task, Map.of(), rui).orElseThrow();
 
         assertThat(approved.nextTask()).isNull();
         assertThat(openTasks()).isZero();
@@ -178,7 +179,7 @@ class FlowIT {
         UUID task = waitingAtFinanceira();
         editor.put(task, "certIni", "Outra", rui);
 
-        assertThatThrownBy(() -> decisions.approve(task, rui)).isInstanceOf(NoTransitionException.class);
+        assertThatThrownBy(() -> decisions.approve(task, Map.of(), rui)).isInstanceOf(NoTransitionException.class);
         assertThatThrownBy(() -> decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui))
                 .isInstanceOf(NoTransitionException.class);
         assertThatThrownBy(() -> decisions.reject(task, List.of(LATE), MESSAGE, rui))

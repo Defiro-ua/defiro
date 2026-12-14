@@ -72,8 +72,9 @@ public class RejectSteps {
         assertThat(newest).containsEntry("text", entry).containsEntry("message", message);
     }
 
+    // On the task of the step the request is at: the Background's, or a later step's (#102)
     private void decide(String person, String decision, String reasons, String message) {
-        UUID task = review.waitingTask();
+        UUID task = review.taskOf(review.currentStepName());
         List<String> chosen = RequestSteps.reasons(reasons);
         Instant from = Instant.now();
         review.decided(

@@ -278,6 +278,29 @@ public class ReviewScreenSteps {
         assertThat(button("Aprovar")).isEnabled();
     }
 
+    // The step's questions (#102): a number is typed with the keyboard for numbers
+    @Then("«A sua decisão» asks her {string}, a number, above «Aprovar»")
+    public void asksHerANumberAboveApprove(String label) {
+        Locator answer = yourDecision().getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(label));
+        assertThat(answer).isVisible();
+        assertThat(answer).hasAttribute("inputmode", "decimal");
+        Assertions.assertThat(answer.boundingBox().y)
+                .as("«%s» is above «Aprovar»", label)
+                .isLessThan(button("Aprovar").boundingBox().y);
+    }
+
+    @Then("«A sua decisão» asks her nothing before «Aprovar»")
+    public void asksHerNothing() {
+        assertThat(button("Aprovar")).isVisible();
+        assertThat(yourDecision().getByRole(AriaRole.GROUP, new Locator.GetByRoleOptions().setName("Para aprovar")))
+                .hasCount(0);
+        assertThat(yourDecision().getByRole(AriaRole.TEXTBOX)).hasCount(0);
+    }
+
+    private Locator yourDecision() {
+        return page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("A sua decisão"));
+    }
+
     // «Rever» in the inbox: it takes the task and opens the request
     private Locator rever(String reference) {
         return page.getByRole(

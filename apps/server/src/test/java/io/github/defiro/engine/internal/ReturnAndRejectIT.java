@@ -164,14 +164,14 @@ class ReturnAndRejectIT {
     void whoComesLateIsToldWhoReturnedOrRejected() {
         decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
 
-        assertThatThrownBy(() -> decisions.approve(task, segunda))
+        assertThatThrownBy(() -> decisions.approve(task, Map.of(), segunda))
                 .isInstanceOf(AlreadyDecidedException.class)
                 .hasMessage("Este pedido já foi tratado por Rui Matos, Chefe de Divisão.");
     }
 
     @Test
     void whoComesLateIsToldTheDecisionThatStandsNotAnUndoneOne() {
-        decisions.approve(task, rui);
+        decisions.approve(task, Map.of(), rui);
         decisions.undo(task, rui);
         decisions.release(task, rui);
         decisions.take(task, segunda);

@@ -38,6 +38,8 @@ class Decisions {
     static final String DECISION = "decision";
     static final String REASONS = "reasons";
     static final String MESSAGE = "message";
+    /** The answers to the step's own questions an approval gave, as the history shows them (#102). */
+    static final String ANSWERS = "answers";
 
     private final Tasks tasks;
     private final Procedures procedures;
@@ -46,6 +48,8 @@ class Decisions {
     private final Notes notes;
     private final Waits waits;
     private final Failures failures;
+    private final StepAnswers stepAnswers;
+    private final StepFiles stepFiles;
 
     Decisions(
             Tasks tasks,
@@ -54,7 +58,9 @@ class Decisions {
             AuditLog auditLog,
             Notes notes,
             Waits waits,
-            Failures failures) {
+            Failures failures,
+            StepAnswers stepAnswers,
+            StepFiles stepFiles) {
         this.tasks = tasks;
         this.procedures = procedures;
         this.workflows = workflows;
@@ -62,6 +68,8 @@ class Decisions {
         this.notes = notes;
         this.waits = waits;
         this.failures = failures;
+        this.stepAnswers = stepAnswers;
+        this.stepFiles = stepFiles;
     }
 
     /** The task a candidate took, and the request it belongs to. */
@@ -82,6 +90,13 @@ class Decisions {
             UUID me = person.id();
             if (tasks.take(task.id(), me)) {
                 auditLog.append(me, AuditLog.REVIEWER, procedure.id(), TAKEN, task.id(), at(step, person));
+                // With no draft of hers, the step's questions start from its last approval: the
+                // answers are read from it, the files are copied into her draft (#102)
+                if (!step.fields().isEmpty()
+                        && stepAnswers.draftOf(procedure.id(), step, me).isEmpty()
+                        && stepFiles.draftOf(procedure.id(), step.id(), me).isEmpty()) {
+                    stepFiles.fromLastApproval(procedure.id(), step.id(), me);
+                }
             } else if (!me.equals(tasks.find(task.id()).map(Task::takenBy).orElse(null))) {
                 throw takenByOther(task.id());
             }
@@ -108,6 +123,21 @@ class Decisions {
         });
     }
 
+    /**
+     * Keeps what the reviewer typed in her step's questions as her draft (#102), if she has the open
+     * task: false if there is no such task, or she does not have it.
+     */
+    @Transactional
+    boolean keepAnswers(UUID id, Map<String, Object> answers, Person person) {
+        return tasks.find(id)
+                .map(task -> {
+                    Procedure procedure = procedures.find(task.procedure()).orElseThrow();
+                    StepSpecification step = Workflows.step(workflows.of(procedure), task.step());
+                    return stepAnswers.keep(task.id(), procedure.id(), step, person, answers);
+                })
+                .orElse(false);
+    }
+
     /** Who has the task now, as «Rui Matos, Chefe de Divisão», if anyone. */
     Optional<String> reviewer(UUID task) {
         return auditLog.last(TAKEN, task).map(AuditLog.Entry::who);
@@ -119,28 +149,39 @@ class Decisions {
      */
     record Decided(UUID task, String reference, String nextStep, String handledBy, UUID nextTask) {}
 
-    /** Approves the task, or gives empty if there is no such task. */
+    /**
+     * Approves the task, with the answers to the step's own questions (#102), or gives empty if there
+     * is no such task. A step with no questions takes none.
+     *
+     * @throws InvalidAnswersException if the answers do not fit the step's questions
+     */
     @Transactional
-    Optional<Decided> approve(UUID id, Person person) {
-        return decide(id, Outcome.APPROVED, List.of(), null, person);
+    Optional<Decided> approve(UUID id, Map<String, Object> answers, Person person) {
+        return decide(id, Outcome.APPROVED, List.of(), null, answers == null ? Map.of() : answers, person);
     }
 
     /** Returns the request to be corrected, for reasons of the step, or gives empty if there is no such task. */
     @Transactional
     Optional<Decided> sendBack(UUID id, List<String> reasons, String message, Person person) {
-        return decide(id, Outcome.RETURNED, reasons, message, person);
+        return decide(id, Outcome.RETURNED, reasons, message, Map.of(), person);
     }
 
     /** Rejects the request, for reasons of the step, or gives empty if there is no such task. */
     @Transactional
     Optional<Decided> reject(UUID id, List<String> reasons, String message, Person person) {
-        return decide(id, Outcome.REJECTED, reasons, message, person);
+        return decide(id, Outcome.REJECTED, reasons, message, Map.of(), person);
     }
 
     // Every decision is made the same way: the outcome says what it asks of the reviewer, and the
     // workflow where it takes the request. Whatever is refused rolls the decision back, so nothing is
     // checked first and written after.
-    private Optional<Decided> decide(UUID id, Outcome outcome, List<String> reasons, String message, Person person) {
+    private Optional<Decided> decide(
+            UUID id,
+            Outcome outcome,
+            List<String> reasons,
+            String message,
+            Map<String, Object> answers,
+            Person person) {
         return tasks.find(id).map(task -> {
             Procedure procedure = procedures.find(task.procedure()).orElseThrow();
             WorkflowSpecification specification = workflows.of(procedure);
@@ -150,6 +191,15 @@ class Decisions {
             Map<String, Object> details = at(step, person);
             details.putAll(why(outcome, step, reasons, message, sent));
             details.put(SENT_NOTES, sent);
+            // Only an approval answers the step's questions: returning or rejecting asks for none, and
+            // the reviewer's draft stays hers for when the request comes back (Pedro, 2026-12-13)
+            if (outcome == Outcome.APPROVED && !step.fields().isEmpty()) {
+                Map<String, Object> kept = Answers.checked(
+                        step.fields(), answers, stepFiles.draftByField(procedure.id(), step.id(), person.id()));
+                stepAnswers.approve(procedure.id(), step, task.id(), person, kept);
+                stepFiles.approve(procedure.id(), step.id(), task.id(), person.id());
+                details.put(ANSWERS, StepAnswers.shown(step.fields(), kept));
+            }
             Destination destination = Workflows.destination(specification, step.id(), outcome.code())
                     .orElseThrow(() -> new NoTransitionException(step.name(), outcome.code()));
             UUID nextTask = goOrFail(procedure, destination, outcome, details, task.id(), person);
@@ -288,8 +338,11 @@ class Decisions {
                     .orElse(step.name()));
         }
         tasks.reopen(task.id());
-        // The notes are the reviewer's draft again, to change before deciding again (UC19)
+        // The notes are the reviewer's draft again, to change before deciding again (UC19), and so are
+        // the answers of an approval (#102)
         notes.backToDraft(task.id());
+        stepAnswers.backToDraft(task.id());
+        stepFiles.backToDraft(task.id());
         procedures.goOnAt(procedure.id(), step.id());
         Map<String, Object> details = at(step, person);
         details.put(DECISION, decision);

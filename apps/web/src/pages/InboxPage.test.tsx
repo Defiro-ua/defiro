@@ -103,7 +103,7 @@ const returned: ReviewRequest = {
   requester: { name: 'Ana Ferreira', jobTitle: 'Técnica Superior', unit: 'Divisão de Obras Municipais', manager: 'Rui Matos' },
   answers: [{ field: 'destino', label: 'Destino', type: 'short-text', value: 'Lisboa', changed: false, previous: null }],
   files: [],
-  history: [{ at: '2026-04-01T10:00:00Z', text: 'Ana Ferreira, Técnica Superior, submeteu o pedido', message: null }],
+  history: [{ at: '2026-04-01T10:00:00Z', text: 'Ana Ferreira, Técnica Superior, submeteu o pedido', message: null, answers: [] }],
   task: null,
   reviewer: null,
   waiting: null,
@@ -112,6 +112,8 @@ const returned: ReviewRequest = {
   decision: { by: 'Rui Matos, Chefe de Divisão', reasons, message },
   mine: true,
   outcomes: {},
+  stepAnswers: [],
+  stepForm: null,
 }
 
 // Where «Corrigir» leads: the correction is UC20's screen (RequestFormPage.correction.test.tsx)

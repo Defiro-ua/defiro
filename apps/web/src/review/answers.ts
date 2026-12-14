@@ -8,12 +8,14 @@ const iso = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/
 /**
  * A value as the screen shows it: dates and times as dd/mm/aaaa hh:mm (the Engine keeps them as ISO
  * 8601), the NIF and the IBAN grouped as the request form types them (the Engine keeps them without
- * spaces), several values one after the other, and «—» for an answer left empty.
+ * spaces), a number with a decimal comma and no thousands separator, as Excel writes it in
+ * Portuguese, several values one after the other, and «—» for an answer left empty.
  */
 export function shown(type: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'
   if (Array.isArray(value)) return value.length ? value.map((v) => shown(type, v)).join(', ') : '—'
   if (type === 'yes-no' && typeof value === 'boolean') return value ? 'Sim' : 'Não'
+  if (type === 'number' && typeof value === 'number') return String(value).replace('.', ',')
   const text = String(value)
   if (type === 'nif') return maskNif(text)
   if (type === 'iban') return maskIban(text)
