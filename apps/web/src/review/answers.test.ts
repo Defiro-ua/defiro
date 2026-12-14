@@ -12,6 +12,11 @@ describe('an answer as the screen shows it', () => {
     expect(shown('iban', 'PT50003500001234567890163')).toBe('PT50 0035 0000 1234 5678 9016 3')
   })
 
+  it('shows a masked NIF or IBAN as the Engine sends it, with its dots', () => {
+    expect(shown('nif', '••• ••• 414')).toBe('••• ••• 414')
+    expect(shown('iban', 'PT50 •••• 9016 3')).toBe('PT50 •••• 9016 3')
+  })
+
   it('shows any other answer as it is', () => {
     expect(shown('short-text', 'PT50 0035 0000 1234 5678 9016 3')).toBe('PT50 0035 0000 1234 5678 9016 3')
     expect(shown('short-text', '2026-11-08')).toBe('2026-11-08')
