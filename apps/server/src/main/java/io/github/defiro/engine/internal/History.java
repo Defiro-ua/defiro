@@ -15,15 +15,29 @@ final class History {
 
     private History() {}
 
-    /** An entry, with the reviewer's message when it returned or rejected the request, or null. */
-    record Line(OffsetDateTime at, String text, String message) {}
+    /**
+     * An entry, with the reviewer's message when it returned or rejected the request, or null, and
+     * the answers an approval gave to its step's questions (#102), or none.
+     */
+    record Line(OffsetDateTime at, String text, String message, List<StepAnswers.Shown> answers) {
+
+        Line(OffsetDateTime at, String text, String message) {
+            this(at, text, message, List.of());
+        }
+
+        /** The line without the answers: the requester does not see them while the request goes on. */
+        Line withoutAnswers() {
+            return answers.isEmpty() ? this : new Line(at, text, message);
+        }
+    }
 
     /**
      * The lines of an entry: one, and a second for a decision that took the request to a step to be
      * reviewed («Passou ao passo …»).
      */
     static List<Line> of(AuditLog.Entry entry) {
-        Line line = new Line(entry.at(), text(entry), (String) entry.details().get(Decisions.MESSAGE));
+        Line line = new Line(
+                entry.at(), text(entry), (String) entry.details().get(Decisions.MESSAGE), answers(entry.details()));
         Object next = entry.details().get(Decisions.NEXT_STEP);
         // A failed attempt names the step it could not reach, and did not move there
         if (next == null || Failures.FAILED.equals(entry.action())) {
@@ -31,6 +45,18 @@ final class History {
         }
         String moved = "Passou ao passo «" + next + "», com " + entry.details().get(Decisions.HANDLED_BY);
         return List.of(line, new Line(entry.at(), moved, null));
+    }
+
+    // As the approval kept them: label, type and value
+    private static List<StepAnswers.Shown> answers(Map<String, Object> details) {
+        if (!(details.get(Decisions.ANSWERS) instanceof List<?> answers)) {
+            return List.of();
+        }
+        return answers.stream()
+                .map(answer -> (Map<?, ?>) answer)
+                .map(answer -> new StepAnswers.Shown(
+                        (String) answer.get("label"), (String) answer.get("type"), answer.get("value")))
+                .toList();
     }
 
     // «One reason; another», as in the prototype

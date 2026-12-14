@@ -130,8 +130,9 @@ export function changeDraft(d: Draft, c: DraftChange): Draft {
     case 'step':
       return update(c.step, (s) => ({ ...s, [c.k]: c.v }))
     case 'deadline': {
-      const digits = c.v.replace(/\D/g, '')
-      return update(c.step, (s) => ({ ...s, deadline: digits ? Number(digits) : null }))
+      const value = c.v.trim()
+      const deadline = /^\d+$/.test(value) ? Number(value) : null
+      return update(c.step, (s) => ({ ...s, deadline: Number.isSafeInteger(deadline) ? deadline : null }))
     }
     case 'seesProtectedFields':
       return update(c.step, (s) => ({ ...s, seesProtectedFields: c.v }))
@@ -408,7 +409,8 @@ export function problemsOf(d: Draft): Problem[] {
       return
     }
     if (s.deadline === null) problems.push({ field: `${field}.deadline`, message: where + 'indique o prazo legal, de 1 a 90 dias úteis.' })
-    else if (s.deadline < 1 || s.deadline > 90) problems.push({ field: `${field}.deadline`, message: where + 'o prazo legal tem de ser de 1 a 90 dias úteis.' })
+    else if (!Number.isInteger(s.deadline) || s.deadline < 1 || s.deadline > 90)
+      problems.push({ field: `${field}.deadline`, message: where + 'o prazo legal tem de ser de 1 a 90 dias úteis.' })
     if (!s.returnReasons.length && !s.rejectReasons.length)
       problems.push({ field: `${field}.reasons`, message: where + 'acrescente pelo menos um motivo para devolver ou rejeitar.' })
     const unnamed = (list: ReasonList, kind: string) =>
@@ -424,5 +426,5 @@ export function problemsOf(d: Draft): Problem[] {
   return problems
 }
 
-/** How long the whole path can take, in working days */
-export const totalDeadline = (d: Draft) => d.steps.reduce((total, s) => total + (s.deadline ?? 0), 0)
+/** Only decisions count, even if an old draft put a deadline on the request. */
+export const totalDeadline = (d: Draft) => d.steps.reduce((total, s) => (isRequest(s) ? total : total + (s.deadline ?? 0)), 0)

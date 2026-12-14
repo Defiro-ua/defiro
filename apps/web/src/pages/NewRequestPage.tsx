@@ -7,6 +7,7 @@ import { Icon } from '../components/Icon'
 import { AppShell } from '../components/layout/AppShell'
 import { useFocusOnArrival } from '../lib/useFocusOnArrival'
 import { useProfile } from '../lib/useProfile'
+import { workingDays } from '../lib/workingDays'
 import { paths } from '../routes'
 
 const notStarted: Record<403 | 404, Notice> = {
@@ -92,7 +93,7 @@ export function NewRequestPage() {
                         <dt className="font-semibold">Percurso:</dt>
                         <dd className="m-0 text-ink-2">
                           {w.path.join(' → ')}
-                          {w.days ? ` · até ${w.days} dias úteis no total` : ''}
+                          {w.days ? ` · até ${workingDays(w.days)} no total` : ''}
                         </dd>
                       </div>
                     </dl>

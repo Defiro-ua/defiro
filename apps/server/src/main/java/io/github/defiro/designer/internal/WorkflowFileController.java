@@ -70,7 +70,8 @@ class WorkflowFileController {
     /** A workflow file becomes a new draft, to review in the designer before creating it. */
     @PostMapping("/import")
     ResponseEntity<DraftController.DraftView> load(@RequestBody String file) {
-        WorkflowDraft draft = WorkflowDraft.from(read(file));
+        WorkflowSpecification specification = read(file);
+        WorkflowDraft draft = WorkflowDraft.from(specification);
         // The designer finds a question by its id: with two questions of the same id, it would change
         // both, so the file is not loaded (#93)
         draft.repeatedQuestionId().ifPresent(id -> {
@@ -78,8 +79,11 @@ class WorkflowFileController {
                     + "». Cada pergunta precisa de um id só seu.");
         });
         StoredDraft stored = drafts.add(draft);
-        return ResponseEntity.created(URI.create("/api/designer/drafts/" + stored.id()))
-                .body(new DraftController.DraftView(stored));
+        var response = ResponseEntity.created(URI.create("/api/designer/drafts/" + stored.id()));
+        if (specification.steps().stream().anyMatch(WorkflowDraft::hasRequestDeadline)) {
+            response.header("Defiro-Request-Deadline-Removed", "true");
+        }
+        return response.body(new DraftController.DraftView(stored));
     }
 
     @ExceptionHandler

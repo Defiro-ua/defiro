@@ -58,8 +58,15 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
         return new WorkflowDraft(name, List.of(request));
     }
 
+    /** Older exports can include a deadline on the request, which has no legal deadline. */
+    static boolean hasRequestDeadline(StepSpecification step) {
+        return step.deadline() != null
+                && step.plugin() != null
+                && SUBMISSION.equals(step.plugin().name());
+    }
+
     /**
-     * The draft a workflow file describes: its name and its path, step by step, as it was. The
+     * The draft a workflow file describes, without any deadline on the request. The
      * transitions are not read: publishing makes them again from the order of the path, so a file
      * cannot send a request anywhere the path does not.
      */
@@ -70,7 +77,7 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
                         step.plugin(),
                         step.name(),
                         step.handledBy(),
-                        step.deadline(),
+                        hasRequestDeadline(step) ? null : step.deadline(),
                         step.returnReasons(),
                         step.rejectReasons(),
                         step.fields(),
@@ -150,7 +157,7 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
                         step.plugin(),
                         step.name(),
                         step.handledBy(),
-                        step.deadline(),
+                        is(step, SUBMISSION) ? null : step.deadline(),
                         step.returnReasons(),
                         step.rejectReasons(),
                         published(step.fields()),
