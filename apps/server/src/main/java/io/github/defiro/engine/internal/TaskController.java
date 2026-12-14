@@ -54,16 +54,19 @@ class TaskController {
     record Approval(Map<String, Object> answers) {}
 
     /** «Aprovar» on a step with no questions, as before #102: no body. */
-    @PostMapping("/approve")
+    @PostMapping(path = "/approve", consumes = "!" + MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Decisions.Decided> approve(@PathVariable UUID id, Principal principal) {
         return ResponseEntity.of(decisions.approve(id, Map.of(), people.signedIn(principal)));
     }
 
-    /** «Aprovar», with the answers to the step's questions, as the web app sends it. */
+    /**
+     * «Aprovar», with the answers to the step's questions, as the web app sends it. With no body, as
+     * the web app before #102 sends it with the same header, it has no answers.
+     */
     @PostMapping(path = "/approve", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Decisions.Decided> approve(
-            @PathVariable UUID id, @RequestBody Approval approval, Principal principal) {
-        Map<String, Object> answers = approval.answers() == null ? Map.of() : approval.answers();
+            @PathVariable UUID id, @RequestBody(required = false) Approval approval, Principal principal) {
+        Map<String, Object> answers = approval == null || approval.answers() == null ? Map.of() : approval.answers();
         return ResponseEntity.of(decisions.approve(id, answers, people.signedIn(principal)));
     }
 

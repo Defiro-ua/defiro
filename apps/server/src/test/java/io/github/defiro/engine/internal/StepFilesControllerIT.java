@@ -174,6 +174,17 @@ class StepFilesControllerIT {
                 .andExpect(jsonPath("$.fields", aMapWithSize(1)));
     }
 
+    // The web app before #102 sends «Aprovar» as JSON with no body: that is an approval with no answers
+    @Test
+    void anApprovalSentAsJsonWithNoBodyHasNoAnswers() throws Exception {
+        mvc.perform(post("/api/engine/tasks/{id}/approve", task)
+                        .with(signedInAs(carla.id()))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.fields.valor").value("Preencha «Valor a reembolsar»."));
+    }
+
     // Whoever takes the task after her does not see her draft (Pedro, 2026-12-13)
     @Test
     void herDraftIsHersNotTheTasks() throws Exception {
