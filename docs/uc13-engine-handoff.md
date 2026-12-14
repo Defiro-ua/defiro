@@ -249,7 +249,7 @@ POST /api/engine/procedures/{reference}/resubmission     {"expectedVersion": 1, 
 
 The Engine masks them in what `GET /api/engine/procedures/{reference}` answers, so the full values never reach the browser of who may not see them: «••• ••• 414» and «PT50 •••• 9016 3» (`ProtectedFields.masked`). In full, they go to:
 - **the requester**, always, and to correct the request too (UC20);
-- **whoever handles a step marked** with `seesProtectedFields` in the specification («Vê o NIF e o IBAN por inteiro», UC05).
+- **whoever handles a step marked** with `seesProtectedFields` in the specification («Vê o NIF e o IBAN por inteiro», UC05). A mark on the request changes nothing, as nobody is ever given a task for it (#112).
 
 This goes for every answer of the type `nif` or `iban`: the request's, the answer before a correction (`previous`), and those of a review step's own questions (#102). `changed` compares the full values, so a change in the digits that do not show is still marked.
 
