@@ -79,6 +79,7 @@ class MaskedFieldsIT {
     Person outraChefia;
     Person carla;
     Person joana;
+    Person sofia;
     String reference;
 
     @BeforeEach
@@ -89,11 +90,8 @@ class MaskedFieldsIT {
         outraChefia = staff.join("outra", "Divisão de Obras Municipais", "Chefe de Divisão", "Chefias");
         carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
         joana = staff.join("Joana Pires", "Recursos Humanos", "Técnica de Recursos Humanos");
-        Person sofia = staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
-        UUID draft = UUID.randomUUID();
-        deploy(draft, sofia);
-        reference = newRequests.start(draft, ana).orElseThrow().reference();
-        newRequests.submit(reference, ANSWERS, ana);
+        sofia = staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
+        submitOnAWorkflow(false);
     }
 
     @Test
@@ -189,9 +187,30 @@ class MaskedFieldsIT {
         approve(carla);
         approve(joana);
         assertThat(ibanOfTheManagersStep(joana)).isEqualTo(MASKED_IBAN);
-        assertThat(ibanOfTheManagersStep(ana))
-                .as("the requester, once it is closed")
-                .isEqualTo(IBAN);
+    }
+
+    // They see the reviewers' answers once the request is closed, but in full only their own
+    @Test
+    void theRequesterSeesAnIbanAReviewerGaveMaskedAsItIsNotTheirs() {
+        approve(rui, Map.of("conta", IBAN));
+        approve(carla);
+        approve(joana);
+
+        assertThat(ibanOfTheManagersStep(ana)).isEqualTo(MASKED_IBAN);
+        assertThat(answer(ana, "iban").value()).as("their own").isEqualTo(IBAN);
+    }
+
+    // Nobody is ever given a task for the request's own step, so its mark counts for nothing (#112)
+    @Test
+    void aMarkOnTheRequestShowsNothingMoreToAnyone() {
+        submitOnAWorkflow(true);
+
+        assertThat(answer(rui, "nif").value()).isEqualTo(MASKED_NIF);
+        assertThat(answer(rui, "iban").value()).isEqualTo(MASKED_IBAN);
+
+        approve(rui);
+        assertThat(answer(rui, "iban").value()).as("once it goes on").isEqualTo(MASKED_IBAN);
+        assertThat(answer(ana, "iban").value()).as("their own").isEqualTo(IBAN);
     }
 
     @Test
@@ -294,13 +313,20 @@ class MaskedFieldsIT {
         corrections.resubmit(reference, version, answers, ana);
     }
 
-    private void deploy(UUID draft, Person publisher) {
+    private void submitOnAWorkflow(boolean requestMarked) {
+        UUID draft = UUID.randomUUID();
+        deploy(draft, sofia, requestMarked);
+        reference = newRequests.start(draft, ana).orElseThrow().reference();
+        newRequests.submit(reference, ANSWERS, ana);
+    }
+
+    private void deploy(UUID draft, Person publisher, boolean requestMarked) {
         List<StepSpecification> steps = List.of(
                 step(
                         "Pedido",
                         "submission",
                         "Todos os trabalhadores",
-                        false,
+                        requestMarked,
                         NewRequestsIT.DESTINO,
                         new FieldSpecification("nif", "NIF", "nif", true, List.of()),
                         new FieldSpecification("iban", "IBAN", "iban", true, List.of())),

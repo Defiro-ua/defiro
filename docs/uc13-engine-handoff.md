@@ -248,14 +248,14 @@ POST /api/engine/procedures/{reference}/resubmission     {"expectedVersion": 1, 
 ## Who sees the NIF and the IBAN in full (#109)
 
 The Engine masks them in what `GET /api/engine/procedures/{reference}` answers, so the full values never reach the browser of who may not see them: «••• ••• 414» and «PT50 •••• 9016 3» (`ProtectedFields.masked`). In full, they go to:
-- **the requester**, always, and to correct the request too (UC20);
-- **whoever handles a step marked** with `seesProtectedFields` in the specification («Vê o NIF e o IBAN por inteiro», UC05).
+- **the requester**, always, for the NIF and the IBAN they gave in the request, and to correct it too (UC20). One a reviewer gave, which they see once the request is closed, is masked: it is not theirs (Candeias, on #111);
+- **whoever handles a step marked** with `seesProtectedFields` in the specification («Vê o NIF e o IBAN por inteiro», UC05). A mark on the request changes nothing, as nobody is ever given a task for it (#112).
 
 This goes for every answer of the type `nif` or `iban`: the request's, the answer before a correction (`previous`), and those of a review step's own questions (#102). `changed` compares the full values, so a change in the digits that do not show is still marked.
 
 `Procedures.request` and `Procedures.lastTwo` give the full values, for the Engine's own use. Anything else that shows answers to people, such as UC22's document, has to decide who may see them.
 
-**Proposed (2026-12-14), for the team to confirm:**
+**Confirmed** (Candeias, on #111, 2026-12-14):
 - A masked NIF keeps its last 3 digits, as #109 proposes. The mockup (MS2, slide 26) shows its first digit too, «2•• ••• 418».
 - The step a person handles now says what they see, even if they saw more at another step. Once the request is with somebody else, they see what the steps they were given saw: Finance may have to pay after the request is closed.
 - A reviewer's own draft is never masked. But a step not marked, reached again, does not start from the NIF or the IBAN of its last approval: it would be masked, and «Aprovar» would send it back and be refused.
