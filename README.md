@@ -31,6 +31,8 @@ java -jar apps/server/target/server-0.1.0-SNAPSHOT.jar --spring.profiles.active=
 
 That's it: open <http://localhost:3000> and sign in as `sofia.almeida`, password `defiro` (a development account only).
 
+On Linux, if “Entrar” keeps loading, see [sign-in behind a host firewall](#linux-host-firewall).
+
 **Any identity provider.** People sign in through any OpenID Connect provider. Development uses Keycloak: [connect yours](#sign-in).
 
 ---
@@ -82,6 +84,23 @@ docker compose -f deploy/compose.yaml --profile dev up web-dev   # live reload a
 ```
 
 Or, with Node installed, `npm install` and `npm run dev` in `apps/web`. See `apps/web/README.md`.
+
+#### Linux host firewall
+
+The web container serves the home page itself. For sign-in and API calls it must reach Spring Boot on the host. With the server running under the `dev` profile, compare these two requests:
+
+```bash
+curl -sS --max-time 5 -o /dev/null -w '%{http_code}\n' http://localhost:8080/oauth2/authorization/oidc
+curl -sS --max-time 5 -o /dev/null -w '%{http_code}\n' http://localhost:3000/oauth2/authorization/oidc
+```
+
+Both should return `302`. If only the second times out and your firewall blocks connections from the Docker bridge, add `DEFIRO_WEB_NETWORK=host` to `deploy/.env` (create it if needed, Git ignores it). Then run:
+
+```bash
+docker compose -f deploy/compose.yaml up -d --build --wait web
+```
+
+On native Linux this lets the `web` container share the host network, including access to other local services. Nginx listens only on `127.0.0.1:3000` and connects to Spring Boot on `127.0.0.1:8080`. Keep using <http://localhost:3000> for Keycloak. No firewall change is needed. This setting only affects `web`. To restore the default Docker bridge, remove the line and rerun the command.
 
 ### Sign-in
 
