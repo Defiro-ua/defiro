@@ -74,10 +74,13 @@ Feature: Assign a group or unit to each step
       When she creates the workflow
       Then the workflow says only "Verificação financeira" sees the NIF and the IBAN in full
 
-    Scenario: The request is not marked, as the requester always sees their own
+    # The Designer has no box for it on the request, but a file edited by hand can have it. Refused, it
+    # left her a draft she could not fix (#108). The Engine never gives the request's step to anybody,
+    # so the mark shows nothing more to anyone (UC13, #109).
+    Scenario: A mark on the request changes nothing, as the requester always sees their own
       Given the request is marked to see the NIF and the IBAN in full
       When she creates the workflow
-      Then it is refused with "Passo 1 («Pedido»): quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido."
+      Then "Ajudas de custo" is active as version 1
 
     @browser
     Scenario: She marks a step on its screen, where it starts unmarked
