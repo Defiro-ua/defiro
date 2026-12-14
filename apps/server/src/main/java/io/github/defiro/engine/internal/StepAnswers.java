@@ -45,7 +45,13 @@ class StepAnswers {
     record Given(UUID task, String step, Map<String, Object> answers, String author, OffsetDateTime at) {}
 
     /** An answer as people read it: its question's label and type say how to show the value. */
-    record Shown(String label, String type, Object value) {}
+    record Shown(String label, String type, Object value) {
+
+        /** The answer for who may not see a NIF or an IBAN in full (#109). */
+        Shown masked() {
+            return new Shown(label, type, ProtectedFields.masked(type, value));
+        }
+    }
 
     /**
      * The answers as the history keeps them, in the order of the step's questions: never a NIF nor an

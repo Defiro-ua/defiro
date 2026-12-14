@@ -27,10 +27,10 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * Who sees a request's NIF and IBAN in full (#109): its requester, and whoever handles a step the
  * workflow marks («seesProtectedFields»). Everybody else gets them masked from the Engine, wherever
- * it gives answers back: the request's, and the ones before a correction.
+ * it gives answers back: the request's, the ones before a correction, and the reviewers' own.
  *
  * <p>The path is «Validação da chefia», not marked, then «Verificação financeira», marked, then
- * «Validação final», not marked.
+ * «Validação final», not marked. The first two ask their reviewer for an IBAN too.
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -179,10 +179,57 @@ class MaskedFieldsIT {
                 .isEqualTo(new Requests.Answer("iban", "IBAN", "iban", SAME_ENDING, true, IBAN));
     }
 
+    @Test
+    void anIbanAReviewerGaveIsMaskedTooExceptForAMarkedStep() {
+        approve(rui, Map.of("conta", IBAN));
+
+        assertThat(ibanOfTheManagersStep(rui)).isEqualTo(MASKED_IBAN);
+        assertThat(ibanOfTheManagersStep(carla)).isEqualTo(IBAN);
+
+        approve(carla);
+        approve(joana);
+        assertThat(ibanOfTheManagersStep(joana)).isEqualTo(MASKED_IBAN);
+        assertThat(ibanOfTheManagersStep(ana))
+                .as("the requester, once it is closed")
+                .isEqualTo(IBAN);
+    }
+
+    @Test
+    void aReviewersOwnDraftIsNotMaskedSoTheyCanGoOnWithIt() {
+        UUID task = take(rui);
+        decisions.keepAnswers(task, Map.of("conta", IBAN, "nota", "Conta do projeto"), rui);
+
+        assertThat(stepForm(rui)).isEqualTo(Map.of("conta", IBAN, "nota", "Conta do projeto"));
+    }
+
+    // A masked value would come back with «Aprovar» and be refused, so they type it again
+    @Test
+    void aStepNotMarkedReachedAgainDoesNotStartFromTheIbanOfItsLastApproval() {
+        approve(rui, Map.of("conta", IBAN, "nota", "Conta do projeto"));
+        sendBack(carla);
+        resubmit(ANSWERS);
+
+        assertThat(stepForm(outraChefia)).isEqualTo(Map.of("nota", "Conta do projeto"));
+        assertThat(ibanOfTheManagersStep(outraChefia))
+                .as("what the last approval answered, next to it")
+                .isEqualTo(MASKED_IBAN);
+    }
+
+    @Test
+    void aMarkedStepReachedAgainStartsFromAllOfItsLastApproval() {
+        approve(rui);
+        approve(carla, Map.of("debitar", IBAN));
+        sendBack(joana);
+        resubmit(ANSWERS);
+        approve(rui);
+
+        assertThat(stepForm(carla)).isEqualTo(Map.of("debitar", IBAN));
+    }
+
     // The whole answer, as the browser gets it: the full values are nowhere in it
     @Test
     void theFullValuesNeverLeaveTheServerForAStepNotMarked() throws Exception {
-        approve(rui);
+        approve(rui, Map.of("conta", IBAN));
         sendBack(carla);
         resubmit(Map.of("destino", "Porto", "nif", NIF, "iban", SAME_ENDING));
 
@@ -209,6 +256,20 @@ class MaskedFieldsIT {
                 .orElseThrow();
     }
 
+    private Map<String, Object> stepForm(Person person) {
+        return requests.open(reference, person).orElseThrow().stepForm().answers();
+    }
+
+    private Object ibanOfTheManagersStep(Person person) {
+        return requests.open(reference, person).orElseThrow().stepAnswers().stream()
+                .filter(step -> step.step().equals("Validação da chefia"))
+                .flatMap(step -> step.answers().stream())
+                .filter(answer -> answer.type().equals("iban"))
+                .findFirst()
+                .orElseThrow()
+                .value();
+    }
+
     private UUID take(Person person) {
         UUID procedure = procedures.find(reference).orElseThrow().id();
         UUID task = tasks.openOf(procedure).getFirst().id();
@@ -217,7 +278,11 @@ class MaskedFieldsIT {
     }
 
     private void approve(Person person) {
-        decisions.approve(take(person), Map.of(), person);
+        approve(person, Map.of());
+    }
+
+    private void approve(Person person, Map<String, Object> answers) {
+        decisions.approve(take(person), answers, person);
     }
 
     private void sendBack(Person person) {
@@ -239,8 +304,19 @@ class MaskedFieldsIT {
                         NewRequestsIT.DESTINO,
                         new FieldSpecification("nif", "NIF", "nif", true, List.of()),
                         new FieldSpecification("iban", "IBAN", "iban", true, List.of())),
-                step("Validação da chefia", "review", "Chefias da unidade do requerente", false),
-                step("Verificação financeira", "review", "Divisão Financeira", true),
+                step(
+                        "Validação da chefia",
+                        "review",
+                        "Chefias da unidade do requerente",
+                        false,
+                        new FieldSpecification("conta", "Conta do projeto", "iban", false, List.of()),
+                        new FieldSpecification("nota", "Nota", "short-text", false, List.of())),
+                step(
+                        "Verificação financeira",
+                        "review",
+                        "Divisão Financeira",
+                        true,
+                        new FieldSpecification("debitar", "Conta a debitar", "iban", false, List.of())),
                 step("Validação final", "final-validation", "Recursos Humanos", false));
         deployment.deploy(
                 new WorkflowSpecification(

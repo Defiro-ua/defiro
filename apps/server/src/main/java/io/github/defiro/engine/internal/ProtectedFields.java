@@ -96,6 +96,15 @@ class ProtectedFields {
         return "•••";
     }
 
+    /** The answers without the protected ones. */
+    static Map<String, Object> leftOut(List<FieldSpecification> form, Map<String, Object> answers) {
+        Map<String, Object> others = new LinkedHashMap<>(answers);
+        form.stream()
+                .filter(field -> PROTECTED_TYPES.contains(field.type()))
+                .forEach(field -> others.remove(field.id()));
+        return others;
+    }
+
     private String encrypted(UUID procedure, String field, String value) {
         byte[] iv = new byte[IV_BYTES];
         random.nextBytes(iv);

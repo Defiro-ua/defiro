@@ -10,6 +10,8 @@
 #     26) shows its first digit too, «2•• ••• 418».
 #   - The step a person handles now says what they see. Once the request is with somebody else, they
 #     see what their own step saw: Finance may have to pay after the request is closed.
+#   - A step not marked may ask its reviewer for a NIF or an IBAN of its own. They see it in full in
+#     their own draft, but the step does not start from the one of its last approval.
 @UC13
 Feature: Mask the NIF and the IBAN on the steps not marked to see them
   As a person who makes a request,
@@ -96,3 +98,22 @@ Feature: Mask the NIF and the IBAN on the steps not marked to see them
       Then "IBAN" is marked as changed, with the answer of version 1, "PT50 •••• 9016 3", before it
       And "NIF" is not marked as changed
       And nothing the server sent him has "PT50003500001234567890163" or "PT50003500001000002490163"
+
+    # Not in the documents: there, no review step asks its reviewer for an IBAN. «Conta a debitar», the
+    # organization's account the payment leaves from, is an example made for these scenarios.
+    Scenario: An IBAN a reviewer gave at a step
+      Given "Verificação financeira" of "Ajudas de custo" asks its reviewer "Conta a debitar", an IBAN that is mandatory
+      And Rui Matos approved the request "AC-2026-0147"
+      And Carla Dias approved it at "Verificação financeira", answering "Conta a debitar" with "PT50 0035 0000 1000 0024 9016 3"
+      When Joana Pires opens the request "AC-2026-0147"
+      Then she sees "Conta a debitar" "PT50 •••• 9016 3" of «Verificação financeira», answered by Carla Dias, Técnica da Divisão Financeira
+
+    Scenario: A step not marked, reached again, asks for its IBAN again
+      Given "Validação da chefia" of "Ajudas de custo" asks its reviewer "Conta a debitar", an IBAN that is mandatory
+      And Rui Matos approved it at "Validação da chefia", answering "Conta a debitar" with "PT50 0035 0000 1000 0024 9016 3"
+      And Carla Dias took it at "Verificação financeira"
+      And Carla Dias returned the request "AC-2026-0147" for "Preenchido incorretamente" with the message "Corrija a data de regresso, por favor."
+      And Ana Ferreira corrected "Regresso" to "09/11/2026 19:10", attached "certificado_presenca.pdf" in «Certificado de presença» and sent the request "AC-2026-0147" again
+      When Rui Matos opens the request "AC-2026-0147"
+      Then "Conta a debitar" is empty, for him to type again
+      And he sees "Conta a debitar" "PT50 •••• 9016 3" of «Validação da chefia», answered by Rui Matos, Chefe de Divisão

@@ -27,6 +27,9 @@ public class StepQuestionsSteps {
 
     private static final String TASKS = "/api/engine/tasks/";
 
+    // The answer types, as the scenarios say them
+    private static final Map<String, String> TYPES = Map.of("a number", "number", "files", "files", "an IBAN", "iban");
+
     private final People people = new People();
     // The questions the scenario gave the steps, by their label
     private final Map<String, Question> questions = new HashMap<>();
@@ -44,10 +47,10 @@ public class StepQuestionsSteps {
 
     // The workflow is the request's: the question goes into the request's own copy of it
     @Given(
-            "^\"([^\"]+)\" of \"([^\"]+)\" (?:also )?asks its reviewer \"([^\"]+)\", (a number|files) that (?:is|are) mandatory$")
+            "^\"([^\"]+)\" of \"([^\"]+)\" (?:also )?asks its reviewer \"([^\"]+)\", (a number|files|an IBAN) that (?:is|are) mandatory$")
     public void asksItsReviewer(String step, String workflow, String label, String kind) {
         requests.deployed(workflow);
-        Question question = new Question(idOf(label), kind.equals("files") ? "files" : "number");
+        Question question = new Question(idOf(label), TYPES.get(kind));
         seed.ask(requests.submitted(), step, question.id(), label, question.type());
         questions.put(label, question);
     }
@@ -187,6 +190,14 @@ public class StepQuestionsSteps {
                 .contains(filename);
     }
 
+    @Then("^\"([^\"]+)\" is empty, for (?:him|her) to type again$")
+    public void isEmpty(String label) {
+        JsonPath request = opened();
+        assertThat(request.getMap("stepForm")).as("the step's questions").isNotNull();
+        assertThat(request.getMap("stepForm.answers"))
+                .doesNotContainKey(question(label).id());
+    }
+
     private JsonPath opened() {
         Response opened = review.lastResponse();
         assertThat(opened.statusCode()).as("the request opens").isEqualTo(200);
@@ -217,7 +228,9 @@ public class StepQuestionsSteps {
         if (question(label).type().equals("number")) {
             assertThat(new BigDecimal(value.toString())).as(label).isEqualByComparingTo(number(answer));
         } else {
-            assertThat(value.toString()).as(label).isEqualTo(answer);
+            assertThat(RequestSteps.shownAs(question(label).type(), value.toString()))
+                    .as(label)
+                    .isEqualTo(answer);
         }
     }
 
