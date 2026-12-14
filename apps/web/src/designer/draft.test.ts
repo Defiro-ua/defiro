@@ -126,10 +126,13 @@ describe('changing a draft', () => {
     expect(d.steps[1]).toMatchObject({ name: 'Validação', handledBy: 'Divisão Financeira' })
   })
 
-  it('keeps only the digits of a deadline, and no deadline when there are none', () => {
+  it('only converts a whole string of digits into a deadline', () => {
     const d = draft(reviewStep('a', 'Validação da chefia'))
 
-    expect(changeDraft(d, { t: 'deadline', step: 'a', v: '1a2' }).steps[1].deadline).toBe(12)
+    expect(changeDraft(d, { t: 'deadline', step: 'a', v: '12' }).steps[1].deadline).toBe(12)
+    expect(changeDraft(d, { t: 'deadline', step: 'a', v: ' 5 ' }).steps[1].deadline).toBe(5)
+    expect(changeDraft(d, { t: 'deadline', step: 'a', v: '1 2' }).steps[1].deadline).toBeNull()
+    expect(changeDraft(d, { t: 'deadline', step: 'a', v: '1a2' }).steps[1].deadline).toBeNull()
     expect(changeDraft(d, { t: 'deadline', step: 'a', v: '' }).steps[1].deadline).toBeNull()
   })
 
@@ -446,6 +449,13 @@ describe('the code of the workflow (#95)', () => {
 })
 
 describe('the total deadline', () => {
+  it('ignores a deadline on the request in an old draft, like «Novo pedido»', () => {
+    const old = draft(reviewStep('a', 'Validação da chefia'))
+    old.steps[0] = { ...old.steps[0], deadline: 7 }
+
+    expect(totalDeadline(old)).toBe(5)
+  })
+
   it('adds the deadlines of every step', () => {
     expect(totalDeadline(draft(reviewStep('a', 'A'), { ...reviewStep('b', 'B'), deadline: 10 }, { ...reviewStep('c', 'C'), deadline: null }))).toBe(15)
   })
