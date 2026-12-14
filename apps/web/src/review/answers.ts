@@ -17,6 +17,8 @@ export function shown(type: string, value: unknown): string {
   if (type === 'yes-no' && typeof value === 'boolean') return value ? 'Sim' : 'Não'
   if (type === 'number' && typeof value === 'number') return String(value).replace('.', ',')
   const text = String(value)
+  // Masked by the Engine for who may not see it in full (#109): grouping it would take its dots out
+  if ((type === 'nif' || type === 'iban') && text.includes('•')) return text
   if (type === 'nif') return maskNif(text)
   if (type === 'iban') return maskIban(text)
   const parts = (type === 'date' || type === 'date-time') && iso.exec(text)
