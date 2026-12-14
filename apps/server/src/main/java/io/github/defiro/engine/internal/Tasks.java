@@ -93,6 +93,18 @@ class Tasks {
                 .single();
     }
 
+    /** The steps of this request, by id, whose task the person was ever given, open or not. */
+    List<String> stepsGivenTo(UUID procedure, UUID person) {
+        return jdbc.sql("""
+                        select distinct t.step from engine.task t
+                        join engine.task_candidate c on c.task = t.id
+                        where t.procedure = :procedure and c.person = :person""")
+                .param("procedure", procedure)
+                .param("person", person)
+                .query(String.class)
+                .list();
+    }
+
     /**
      * The person takes the open task, if nobody has: the task is theirs until they decide it or
      * release it. Of two people taking it at once, only one gets true.

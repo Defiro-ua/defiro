@@ -45,7 +45,7 @@
 
 **Still to know.**
 - Until the form fields of «Ajudas de custo» are in the specification (UC04, Candeias), the field ids are the prototype's keys: `motivo`, `destino`, `desc`, `partida`, `regresso`, `nif`, `iban`, and so on.
-- NIF and IBAN are protected fields (legal requirements §7.2): later in UC13 their values are kept encrypted, so read them through the Engine, never straight from the JSON.
+- NIF and IBAN are protected fields (legal requirements §7.2): their values are kept encrypted (#91), so read them through the Engine, never straight from the JSON.
 
 ### 3. A task goes to specific people, chosen when it is created
 
@@ -99,7 +99,7 @@
 
 «Chefias da unidade do requerente» is `AssigneeRule.ManagersOfRequesterUnit`: the people in the «Chefias» group who work in the requester's unit.
 
-**What it changed** (proposed, for the team to confirm). A step keeps its group's name. When the organization has no group by that name, for example because it was renamed, the step has nobody to handle it, and whatever would take a request there is refused (409). Before, the Engine gave the step to whoever worked in a unit with that name. Publishing the workflow with the new group solves it for new requests only: a request already under way follows its own copy of the specification, so it waits until a group has the old name again.
+**What it changed** (confirmed for the MVP by Candeias, on #101, 2026-12-13). A step keeps its group's name. When the organization has no group by that name, for example because it was renamed, the step has nobody to handle it, and whatever would take a request there is refused (409). Before, the Engine gave the step to whoever worked in a unit with that name. Publishing the workflow with the new group solves it for new requests only: a request already under way follows its own copy of the specification, so it waits until a group has the old name again.
 
 ## What the review stories added
 
@@ -245,6 +245,21 @@ POST /api/engine/procedures/{reference}/resubmission     {"expectedVersion": 1, 
 - The request goes back to the **first review step**, as #32 says, not to the step that returned it, as the prototype does.
 - The web app corrects it in `RequestFormPage` (`/pedidos/{reference}/corrigir`): it opens on the summary, with who returned it and why, and each note next to its field, highlighted, with «Ir para o campo». «Reenviar pedido» sends it, and the inbox says «Pedido reenviado».
 
+## Who sees the NIF and the IBAN in full (#109)
+
+The Engine masks them in what `GET /api/engine/procedures/{reference}` answers, so the full values never reach the browser of who may not see them: «••• ••• 414» and «PT50 •••• 9016 3» (`ProtectedFields.masked`). In full, they go to:
+- **the requester**, always, and to correct the request too (UC20);
+- **whoever handles a step marked** with `seesProtectedFields` in the specification («Vê o NIF e o IBAN por inteiro», UC05).
+
+This goes for every answer of the type `nif` or `iban`: the request's, the answer before a correction (`previous`), and those of a review step's own questions (#102). `changed` compares the full values, so a change in the digits that do not show is still marked.
+
+`Procedures.request` and `Procedures.lastTwo` give the full values, for the Engine's own use. Anything else that shows answers to people, such as UC22's document, has to decide who may see them.
+
+**Proposed (2026-12-14), for the team to confirm:**
+- A masked NIF keeps its last 3 digits, as #109 proposes. The mockup (MS2, slide 26) shows its first digit too, «2•• ••• 418».
+- The step a person handles now says what they see, even if they saw more at another step. Once the request is with somebody else, they see what the steps they were given saw: Finance may have to pay after the request is closed.
+- A reviewer's own draft is never masked. But a step not marked, reached again, does not start from the NIF or the IBAN of its last approval: it would be masked, and «Aprovar» would send it back and be refused.
+
 ## A request, from start to submission
 
 UC13 (`NewRequests`, `NewRequestController`) does this in two requests from the web app. The test seed for the review stories (`ProcedureSeed.submit`) writes the same rows through the same `Procedures` methods. It just picks the reference and the first review step itself, and skips the checks.
@@ -351,7 +366,6 @@ Settled since `develop` came into this branch (f03823c, 2026-12-10):
 
 ## Still to do
 
-- **UC13 · NIF and IBAN shown masked** (legal requirements §3.2 and §4.1): «PT50 •••• 9015 4» to every step but those the workflow marks, and in full to the requester. It needs the specification to say which steps see protected fields in full, which UC05 adds to the Designer (pending alterations, §2.3), so the Engine can mask what it sends to the others.
 - **UC20 · removing a file already sent**, while correcting, is not possible yet.
 - **UC15 · which question a file answers.** The request shows its files as one list, without saying which are the receipts. The reviewer tells them apart by their names only.
 - **UC15 · the File store.** The real one replaces `TemporaryFileStore`, and a later migration drops `engine.file_content`. Attaching does not depend on which one it is. Unlike the temporary one, its `put` and `delete` will not be part of the transaction: the bytes of a file whose transaction rolls back after `put` stay behind, and a `delete` before the commit loses the bytes even if the transaction then rolls back. So it should delete only after the commit, and something has to remove what a rolled-back `put` leaves (Pedro, on #84).
