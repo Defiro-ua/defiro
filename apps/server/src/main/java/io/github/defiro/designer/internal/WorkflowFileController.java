@@ -83,6 +83,9 @@ class WorkflowFileController {
         if (specification.steps().stream().anyMatch(WorkflowDraft::hasRequestDeadline)) {
             response.header("Defiro-Request-Deadline-Removed", "true");
         }
+        if (specification.steps().stream().anyMatch(WorkflowDraft::hasRequestMarked)) {
+            response.header("Defiro-Request-Mark-Removed", "true");
+        }
         return response.body(new DraftController.DraftView(stored));
     }
 

@@ -22,7 +22,8 @@ export type GroupChoices = { requesters: GroupOption[]; handlers: GroupOption[] 
 
 export type Publication = { published: true; version: number } | { published: false; problems: Problem[] }
 
-export type Loading = { loaded: true; draft: StoredDraft; requestDeadlineRemoved: boolean } | { loaded: false; why: string }
+/** A loaded file, and what the server took out of its request: a deadline, or the mark to see the NIF and the IBAN in full */
+export type Loading = { loaded: true; draft: StoredDraft; requestDeadlineRemoved: boolean; requestMarkRemoved: boolean } | { loaded: false; why: string }
 
 const DRAFTS = '/api/designer/drafts'
 
@@ -74,5 +75,6 @@ export async function importDraft(file: string): Promise<Loading> {
   if (response.status === 400) return { loaded: false, why: ((await response.json()) as { detail: string }).detail }
   if (!response.ok) throw unexpected('POST', url, response)
   const requestDeadlineRemoved = response.headers.get('Defiro-Request-Deadline-Removed') === 'true'
-  return { loaded: true, draft: (await response.json()) as StoredDraft, requestDeadlineRemoved }
+  const requestMarkRemoved = response.headers.get('Defiro-Request-Mark-Removed') === 'true'
+  return { loaded: true, draft: (await response.json()) as StoredDraft, requestDeadlineRemoved, requestMarkRemoved }
 }

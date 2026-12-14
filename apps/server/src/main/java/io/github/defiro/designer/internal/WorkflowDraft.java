@@ -60,13 +60,24 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
 
     /** Older exports can include a deadline on the request, which has no legal deadline. */
     static boolean hasRequestDeadline(StepSpecification step) {
-        return step.deadline() != null
-                && step.plugin() != null
-                && SUBMISSION.equals(step.plugin().name());
+        return step.deadline() != null && isTheRequest(step);
     }
 
     /**
-     * The draft a workflow file describes, without any deadline on the request. The
+     * A file edited by hand can mark the request to see the NIF and the IBAN in full, which the
+     * Designer never does: the requester always sees their own (pending alterations §2.3).
+     */
+    static boolean hasRequestMarked(StepSpecification step) {
+        return Boolean.TRUE.equals(step.seesProtectedFields()) && isTheRequest(step);
+    }
+
+    private static boolean isTheRequest(StepSpecification step) {
+        return step.plugin() != null && SUBMISSION.equals(step.plugin().name());
+    }
+
+    /**
+     * The draft a workflow file describes, without a deadline or the mark on the request: the
+     * request's screen asks neither, so the Workflow Manager could not take them out. The
      * transitions are not read: publishing makes them again from the order of the path, so a file
      * cannot send a request anywhere the path does not.
      */
@@ -81,7 +92,7 @@ record WorkflowDraft(String name, String code, List<Step> steps) {
                         step.returnReasons(),
                         step.rejectReasons(),
                         step.fields(),
-                        step.seesProtectedFields()))
+                        hasRequestMarked(step) ? Boolean.FALSE : step.seesProtectedFields()))
                 .toList();
         return new WorkflowDraft(file.name(), file.code(), path);
     }

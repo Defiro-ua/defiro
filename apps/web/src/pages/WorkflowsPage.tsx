@@ -11,6 +11,32 @@ import { paths } from '../routes'
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('pt-PT', { timeZone: 'Europe/Lisbon' })
 
+const MARK = '«Vê o NIF e o IBAN por inteiro»'
+
+/** What the server took out of the file's request, which its screen cannot change, said to her (UC05, UC06) */
+function removedFromRequest({
+  requestDeadlineRemoved: deadline,
+  requestMarkRemoved: mark,
+}: {
+  requestDeadlineRemoved: boolean
+  requestMarkRemoved: boolean
+}): Notice | undefined {
+  if (deadline && mark)
+    return {
+      tom: 'info',
+      titulo: `O prazo e a marca ${MARK} foram removidos do passo «Pedido».`,
+      detalhe: 'Só os passos de revisão e validação têm prazo, e quem faz o pedido vê sempre o NIF e o IBAN por inteiro.',
+    }
+  if (deadline) return { tom: 'info', titulo: 'O prazo do passo «Pedido» foi removido.', detalhe: 'Só os passos de revisão e validação têm prazo.' }
+  if (mark)
+    return {
+      tom: 'info',
+      titulo: `A marca ${MARK} foi removida do passo «Pedido».`,
+      detalhe: 'Quem faz o pedido vê sempre o NIF e o IBAN por inteiro. Só se marca um passo que trata o pedido.',
+    }
+  return undefined
+}
+
 /**
  * «Workflows» (UC03, criterion 10): what the Workflow Manager designed. A published workflow shows
  * its last version, who created it and when; a draft not yet created can be continued.
@@ -46,9 +72,7 @@ export function WorkflowsPage() {
     setRefused('')
     const loading = await importDraft(await file.text())
     if (!loading.loaded) return setRefused(loading.why)
-    const notice: Notice | undefined = loading.requestDeadlineRemoved
-      ? { tom: 'info', titulo: 'O prazo do passo «Pedido» foi removido.', detalhe: 'Só os passos de revisão e validação têm prazo.' }
-      : undefined
+    const notice = removedFromRequest(loading)
     navigate(`${paths.designer}/${loading.draft.id}?ecra=rever`, { state: notice && { notice } })
   }
 
