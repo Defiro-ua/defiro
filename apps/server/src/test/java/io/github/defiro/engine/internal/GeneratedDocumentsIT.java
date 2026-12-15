@@ -91,8 +91,8 @@ class GeneratedDocumentsIT {
     void recordingTakesPartInTheCallersTransaction() {
         String key = documents.reserve();
 
-        assertThatThrownBy(() ->
-                        documents.record(procedure, FILENAME, PDF, key, Files.sha256(pdf), OffsetDateTime.now()))
+        assertThatThrownBy(
+                        () -> documents.record(procedure, FILENAME, PDF, key, Files.sha256(pdf), OffsetDateTime.now()))
                 .isInstanceOf(IllegalTransactionStateException.class);
         assertThat(documents.of(procedure)).isEmpty();
         assertThat(pending(key)).isTrue();

@@ -56,8 +56,8 @@ final class ReimbursementOrder {
                                 List.of(
                                         new Row("Requerente", named(requester.name(), requester.jobTitle())),
                                         new Row("Unidade orgânica", requester.unit()),
-                                        new Row("NIF", text(answers.get("nif"))),
-                                        new Row("IBAN", text(answers.get("iban"))))),
+                                        new Row("NIF", nif(answers.get("nif"))),
+                                        new Row("IBAN", iban(answers.get("iban"))))),
                         new Section(
                                 "Deslocação",
                                 List.of(
@@ -124,6 +124,18 @@ final class ReimbursementOrder {
 
     private static String named(String name, String jobTitle) {
         return jobTitle == null || jobTitle.isBlank() ? name : name + " (" + jobTitle + ")";
+    }
+
+    // The Engine keeps a NIF as 9 digits; the order shows it as people write it, 211 908 374
+    private static String nif(Object value) {
+        String digits = text(value);
+        return digits.matches("\\d{9}") ? digits.replaceAll("(\\d{3})(?=\\d)", "$1 ") : digits;
+    }
+
+    // Kept without spaces too; shown in groups of four, PT50 0018 0003 ...
+    private static String iban(Object value) {
+        String compact = text(value);
+        return compact.matches("[A-Z0-9]+") ? compact.replaceAll("(.{4})(?=.)", "$1 ") : compact;
     }
 
     private static String text(Object value) {

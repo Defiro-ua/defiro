@@ -11,7 +11,6 @@ import io.github.defiro.acceptance.AccessSteps;
 import io.github.defiro.acceptance.Browser;
 import io.github.defiro.acceptance.identity.IdentitySteps;
 import io.github.defiro.engine.internal.ProcedureSeed;
-import io.github.defiro.engine.internal.TestClosings;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import java.security.MessageDigest;

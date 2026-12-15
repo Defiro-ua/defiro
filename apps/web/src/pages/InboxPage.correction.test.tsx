@@ -84,7 +84,7 @@ describe('the inbox of a requester whose request came back (UC20)', () => {
     vi.mocked(api.listInbox).mockRejectedValue(new Error('GET /api/engine/inbox answered 500'))
     open()
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível ler as tarefas.')
+    expect(await screen.findByText(/Não foi possível ler as tarefas\./)).toHaveAttribute('role', 'alert')
     expect(screen.queryByText(/Não tem tarefas à sua espera/)).not.toBeInTheDocument()
   })
 })

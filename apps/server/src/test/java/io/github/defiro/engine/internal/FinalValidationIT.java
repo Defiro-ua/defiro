@@ -3,6 +3,7 @@ package io.github.defiro.engine.internal;
 import static io.github.defiro.TestPeople.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -41,7 +42,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -340,8 +340,10 @@ class FinalValidationIT {
     void theDecisionBeforeCannotBeUndoneOnceClosed() {
         ProcedureSeed.Submitted submitted = threeSteps(answers("2026-10-24"));
         decisions.take(submitted.task(), carla);
-        UUID finalTask =
-                decisions.approve(submitted.task(), Map.of(), carla).orElseThrow().nextTask();
+        UUID finalTask = decisions
+                .approve(submitted.task(), Map.of(), carla)
+                .orElseThrow()
+                .nextTask();
         decisions.take(finalTask, joana);
         closings.close(finalTask, false, joana).orElseThrow();
 
@@ -423,7 +425,10 @@ class FinalValidationIT {
             reference = newReference();
             ProcedureSeed.Submitted submitted = threeSteps(answers("2026-10-24"));
             decisions.take(submitted.task(), carla);
-            UUID last = decisions.approve(submitted.task(), Map.of(), carla).orElseThrow().nextTask();
+            UUID last = decisions
+                    .approve(submitted.task(), Map.of(), carla)
+                    .orElseThrow()
+                    .nextTask();
             decisions.take(last, joana);
             Set<String> pendingBefore = pending();
             // In some rounds the undo comes a little later, so that either of them may win
@@ -478,13 +483,14 @@ class FinalValidationIT {
         String path = "/api/engine/tasks/" + submitted.task() + "/close";
 
         // No body: the dates are not accepted
-        mvc.perform(post(path).with(signedInAs(joana.id())))
+        mvc.perform(post(path).with(signedInAs(joana.id())).with(csrf()))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.detail").value("Para fechar, confirme as datas ou devolva o pedido."));
 
         renderer.failure = new IllegalStateException("The renderer is broken");
         mvc.perform(post(path)
                         .with(signedInAs(joana.id()))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"datesAccepted\": true}"))
                 .andExpect(status().isServiceUnavailable())
@@ -494,6 +500,7 @@ class FinalValidationIT {
         renderer.reset();
         mvc.perform(post(path)
                         .with(signedInAs(joana.id()))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"datesAccepted\": true}"))
                 .andExpect(status().isOk())
@@ -511,6 +518,7 @@ class FinalValidationIT {
 
         mvc.perform(post("/api/engine/tasks/" + submitted.task() + "/close")
                         .with(signedInAs(carla.id()))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"datesAccepted\": false}"))
                 .andExpect(status().isUnprocessableContent());
@@ -578,7 +586,7 @@ class FinalValidationIT {
         int version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", path, Flows.asTheDesigner(path)),
-                new Publication(UUID.randomUUID(), draft, 1));
+                new Publication(pedro.id(), draft, 1));
         return seed.submit(reference, draft, version, steps[1], pedro.id(), PEDRO, answers);
     }
 
@@ -665,7 +673,6 @@ class FinalValidationIT {
                         update engine.pending_document set created_at = now() - interval '2 hours'
                         where storage_key = :key""").param("key", key).update();
     }
-
 
     // Both at once, and what each gave
     private static <T> List<T> atOnce(Callable<T> one, Callable<T> other) throws Exception {

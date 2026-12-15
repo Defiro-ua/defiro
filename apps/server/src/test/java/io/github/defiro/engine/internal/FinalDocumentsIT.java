@@ -79,7 +79,7 @@ class FinalDocumentsIT {
     StepSpecification last;
     UUID closing;
 
-    @BeforeEach
+    // Called first by the @BeforeEach below: JUnit does not keep the order of two @BeforeEach
     void theyWorkInTheOrganization() {
         staff.startWithNobody();
         ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
@@ -91,6 +91,7 @@ class FinalDocumentsIT {
 
     @BeforeEach
     void joanaClosedAnasRequest() throws IOException {
+        theyWorkInTheOrganization();
         request = step("Pedido", "submission");
         first = step("Validação da chefia", "review", HEADS_UNIT);
         second = step("Verificação financeira", "review", FINANCE_UNIT);
@@ -100,7 +101,7 @@ class FinalDocumentsIT {
         version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication(UUID.randomUUID(), draft, 1));
+                new Publication(ana.id(), draft, 1));
         ProcedureSeed.Submitted submitted = submit(REFERENCE);
         Decisions.Decided byRui = approve(submitted.task(), rui);
         Decisions.Decided byCarla = approve(byRui.nextTask(), carla);
@@ -120,8 +121,8 @@ class FinalDocumentsIT {
     // Shown in the browser, as the PDF it is, and kept by no cache: only its participants get it.
     @Test
     void theApiSendsItAsAPdfToShow() throws Exception {
-        MvcResult result = mvc.perform(get("/api/engine/procedures/" + REFERENCE + "/document")
-                        .with(signedInAs(ana.id())))
+        MvcResult result = mvc.perform(
+                        get("/api/engine/procedures/" + REFERENCE + "/document").with(signedInAs(ana.id())))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/pdf"))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
@@ -143,8 +144,7 @@ class FinalDocumentsIT {
         close(byCarla.nextTask(), joana, other);
         seed.generated(other, "pagina.html", "text/html", "<script>alert(1)</script>".getBytes());
 
-        mvc.perform(get("/api/engine/procedures/" + other + "/document")
-                        .with(signedInAs(ana.id())))
+        mvc.perform(get("/api/engine/procedures/" + other + "/document").with(signedInAs(ana.id())))
                 .andExpect(status().isNotFound());
     }
 

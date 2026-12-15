@@ -24,7 +24,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 
 // «Os meus pedidos» as the UC23 feature has it: Ana asked AC-2026-0098, which Joana closed, and
@@ -71,7 +70,7 @@ class MyRequestsIT {
     StepSpecification request;
     StepSpecification first;
 
-    @BeforeEach
+    // Called first by the @BeforeEach below: JUnit does not keep the order of two @BeforeEach
     void theyWorkInTheOrganization() {
         staff.startWithNobody();
         ana = staff.join("Ana Ferreira " + UUID.randomUUID(), HEADS_UNIT, "Técnica Superior");
@@ -82,6 +81,7 @@ class MyRequestsIT {
 
     @BeforeEach
     void anaHasAClosedRequestAndAnOpenOne() {
+        theyWorkInTheOrganization();
         request = step("Pedido", "submission", UNIT);
         first = step("Validação da chefia", "review", HEADS_UNIT);
         StepSpecification second = step("Verificação financeira", "review", FINANCE_UNIT);
@@ -91,7 +91,7 @@ class MyRequestsIT {
         version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication(UUID.randomUUID(), draft, 1));
+                new Publication(ana.id(), draft, 1));
         Decisions.Decided byRui = approve(submit(CLOSED).task(), rui);
         Decisions.Decided byCarla = approve(byRui.nextTask(), carla);
         approve(byCarla.nextTask(), joana);
@@ -141,14 +141,12 @@ class MyRequestsIT {
 
     @Test
     void theApiListsThePersonsOwn() throws Exception {
-        mvc.perform(get("/api/engine/my-requests")
-                        .with(signedInAs(ana.id())))
+        mvc.perform(get("/api/engine/my-requests").with(signedInAs(ana.id())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[?(@.reference == '" + CLOSED + "')].hasDocument")
                         .value(true));
-        mvc.perform(get("/api/engine/my-requests")
-                        .with(signedInAs(UUID.randomUUID())))
+        mvc.perform(get("/api/engine/my-requests").with(signedInAs(rui.id())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
     }

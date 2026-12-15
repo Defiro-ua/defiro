@@ -100,6 +100,8 @@ const returned: ReviewRequest = {
     { id: 's2', name: 'Validação da chefia', handledBy: 'Chefias da unidade do requerente', returnReasons: reasons, rejectReasons: [] },
   ],
   version: 1,
+  finalValidation: false,
+  checks: [],
   requester: { name: 'Ana Ferreira', jobTitle: 'Técnica Superior', unit: 'Divisão de Obras Municipais', manager: 'Rui Matos' },
   answers: [{ field: 'destino', label: 'Destino', type: 'short-text', value: 'Lisboa', changed: false, previous: null }],
   files: [],
@@ -263,7 +265,7 @@ describe('the task inbox (UC27)', () => {
       vi.setSystemTime(new Date('2026-04-09T08:59:30Z'))
       vi.mocked(api.listInbox).mockRejectedValueOnce(new Error('offline')).mockResolvedValue([toReview])
       await act(async () => openInboxOf(rui))
-      expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível ler as tarefas')
+      expect(screen.getByText(/Não foi possível ler as tarefas/)).toHaveAttribute('role', 'alert')
       await act(async () => vi.advanceTimersByTimeAsync(30_000))
       expect(taskItem(toReview.reference)).toHaveTextContent('Prazo: 09/04/2026')
     })

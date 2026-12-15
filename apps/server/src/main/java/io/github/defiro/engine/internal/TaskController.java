@@ -100,9 +100,7 @@ class TaskController {
     /** «Validar e fechar» (UC22): closes the procedure, and its reimbursement order is generated. */
     @PostMapping("/close")
     ResponseEntity<Closings.Closed> close(
-            @PathVariable UUID id,
-            @RequestBody(required = false) Closing closing,
-            Principal principal) {
+            @PathVariable UUID id, @RequestBody(required = false) Closing closing, Principal principal) {
         boolean datesAccepted = closing != null && closing.datesAccepted();
         return ResponseEntity.of(closings.close(id, datesAccepted, people.signedIn(principal)));
     }

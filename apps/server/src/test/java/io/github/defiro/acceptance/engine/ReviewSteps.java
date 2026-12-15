@@ -26,6 +26,7 @@ public class ReviewSteps {
     private static final String INBOX = "/api/engine/inbox";
     private static final String PROCEDURES = "/api/engine/procedures/";
     private static final String TASKS = "/api/engine/tasks/";
+    private static final String FINAL_VALIDATION = "Validação final";
 
     private final People people = new People();
     // The task of each step, by the step's name, as the request reaches it.
@@ -341,6 +342,17 @@ public class ReviewSteps {
         UUID task = taskOf(step);
         people.of(person).request().post(TASKS + task + "/take");
         var approval = people.of(person).request();
+        // The last step of these workflows is a final validation, which is closed, not approved (UC22)
+        if (FINAL_VALIDATION.equals(step) && answers == null) {
+            decided(
+                    person,
+                    task,
+                    actedFrom,
+                    approval.contentType(io.restassured.http.ContentType.JSON)
+                            .body(Map.of("datesAccepted", true))
+                            .post(TASKS + task + "/close"));
+            return;
+        }
         if (answers != null) {
             approval =
                     approval.contentType(io.restassured.http.ContentType.JSON).body(Map.of("answers", answers));

@@ -225,8 +225,7 @@ public class ProcedureSeed {
         transaction.executeWithoutResult(status -> {
             String key = generatedDocuments.reserve();
             generatedDocuments.put(key, content);
-            generatedDocuments.record(
-                    procedure, filename, mediaType, key, Files.sha256(content), OffsetDateTime.now());
+            generatedDocuments.record(procedure, filename, mediaType, key, Files.sha256(content), OffsetDateTime.now());
         });
     }
 

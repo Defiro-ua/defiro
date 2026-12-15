@@ -205,7 +205,7 @@ class RequestsIT {
                         "Ajudas de custo",
                         List.of(step("Pedido", "submission", "Todos os trabalhadores"), last),
                         List.of()),
-                new Publication(UUID.randomUUID(), finalDraft, 1));
+                new Publication(ana.id(), finalDraft, 1));
         seed.submit(
                 ref,
                 finalDraft,
