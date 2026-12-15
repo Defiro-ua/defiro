@@ -22,7 +22,26 @@ class FinalDocuments {
     }
 
     /** The document, and its bytes as they were generated. */
-    record Opened(GeneratedDocuments.Document document, byte[] content) {}
+    record Opened(GeneratedDocuments.Document document, byte[] content) {
+
+        // By the bytes, not the array
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Opened that
+                    && document.equals(that.document)
+                    && java.util.Arrays.equals(content, that.content);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * document.hashCode() + java.util.Arrays.hashCode(content);
+        }
+
+        @Override
+        public String toString() {
+            return "Opened[document=" + document + ", content=" + content.length + " bytes]";
+        }
+    }
 
     /**
      * The final document of the procedure, once it is closed and has one. Only its requester and

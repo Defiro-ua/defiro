@@ -148,16 +148,13 @@ class FinalValidationIT {
     String reference;
 
     @BeforeEach
-    void theyWorkInTheOrganization() {
+    void theyWorkInTheOrganizationAndARequestIsFresh() {
         staff.startWithNobody();
         pedro = staff.join(PEDRO.name(), PEDRO.unit(), PEDRO.jobTitle());
         joana = staff.join("Joana Pires", FINAL_UNIT, "Técnica de Recursos Humanos");
         marta = staff.join("Marta Lopes", FINAL_UNIT, "Técnica de Recursos Humanos");
         carla = staff.join("Carla Dias", FINANCE_UNIT, "Técnica da Divisão Financeira");
-    }
-
-    @BeforeEach
-    void aFreshRequest() {
+        // And a fresh request
         renderer.reset();
         reference = newReference();
     }
