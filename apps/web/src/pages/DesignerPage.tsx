@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
+  listDrafts,
   listGroups,
   listStepTypes,
   loadDraft,
@@ -11,22 +12,29 @@ import {
   type GroupOption,
   type Publication,
   type StepType,
+  type StoredDraft,
 } from '../api/designer'
 import { IconButton } from '../components/Button'
+import { Flash, type Notice } from '../components/Flash'
 import { Chip } from '../components/Chip'
 import { ArrowHint, FieldError, Req, StepError, WizardFooter } from '../components/form'
 import { Icon } from '../components/Icon'
 import { WizardLayout } from '../components/layout/WizardLayout'
 import {
   answerTypeName,
+  blocksOf,
   canMove,
   changeDraft,
   fieldTitle,
   FINAL_VALIDATION,
+  initials,
   isFinalValidation,
   isRequest,
+  ownerOf,
+  partnerIn,
   problemsOf,
   REVIEW,
+  screenOf as screenTitle,
   totalDeadline,
   type Draft,
   type DraftChange,
@@ -35,11 +43,13 @@ import {
   type ReasonList,
   type Step,
 } from '../designer/draft'
-import { domId, isScreen, kindOf, numberOf, ofForm, ofPath, screenOfField, screenOrder, SCREENS } from '../designer/screens'
+import { domId, homeOf, isScreen, kindOf, numberOf, ofForm, ofPath, screenOfField, screenOrder, SCREENS } from '../designer/screens'
 import { cx } from '../lib/cx'
 import { focusSoon } from '../lib/focus'
 import { cardClass, describedBy, enterMovesOn, inputClass, primarySmall, radioClass, secondaryMedium, secondarySmall } from '../lib/formStyles'
 import { useProfile } from '../lib/useProfile'
+import { workingDays, workingDayUnit } from '../lib/workingDays'
+import { useArrival } from '../review/useArrival'
 import { paths } from '../routes'
 import { FieldEditor, FieldList } from './RequestFormScreens'
 
@@ -73,7 +83,8 @@ export function DesignerPage() {
     if (!allowed || !id) return
     let current = true
     Promise.all([loadDraft(id), listStepTypes(), listGroups()]).then(
-      ([draft, types, groups]) => current && setLoaded(draft ? { id, draft: { name: draft.name, steps: draft.steps }, types, groups } : 'missing'),
+      ([draft, types, groups]) =>
+        current && setLoaded(draft ? { id, draft: { name: draft.name, code: draft.code, steps: draft.steps }, types, groups } : 'missing'),
       () => current && setLoaded('failed'),
     )
     return () => {
@@ -101,7 +112,10 @@ export function DesignerPage() {
 function Designer({ id, draft: first, types, groups }: Loaded) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  const [notice, setNotice] = useState<Notice | null>(useArrival().notice ?? null)
   const [draft, setDraft] = useState(first)
+  // Keep the text being edited on this screen. The draft can only store a number or null.
+  const [deadlineText, setDeadlineText] = useState<string | null>(null)
   const [view, setView] = useState(params.get('ecra') || 'ident')
   const [volta, setVolta] = useState('')
   const [fromReview, setFromReview] = useState(false)
@@ -110,6 +124,19 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   const [refused, setRefused] = useState<Problem[]>([])
   /** What could not reach the Designer: saving an answer or creating the workflow */
   const [failed, setFailed] = useState('')
+  /** The other workflows, to say when one has the same code (#95); none if they cannot be listed */
+  const [others, setOthers] = useState<StoredDraft[]>([])
+
+  useEffect(() => {
+    let current = true
+    listDrafts().then(
+      (all) => current && setOthers(all),
+      () => undefined,
+    )
+    return () => {
+      current = false
+    }
+  }, [])
 
   const steps = draft.steps
   const request = steps[0]
@@ -117,27 +144,36 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   const order = screenOrder(draft)
   const known = isScreen(draft, view) ? view : 'percurso'
   const { kind, step: stepId } = kindOf(known)
-  const step = kind === 'campo' ? null : steps.find((s) => s.id === stepId) || null
+  /** The step a screen is about; a review step's field (pq) is about its step */
+  const step = kind === 'campo' ? null : (kind === 'pq' ? ownerOf(draft, stepId) : steps.find((s) => s.id === stepId)) || null
   const k = step ? steps.indexOf(step) : -1
   const fields = request?.fields ?? []
-  const editing = kind === 'campo' ? fields.find((q) => q.id === stepId) || null : null
+  const editing = kind === 'campo' || kind === 'pq' ? (ownerOf(draft, stepId)?.fields ?? []).find((q) => q.id === stepId) || null : null
+  /** The list a field's screen goes back to: «Formulário», or its step's fields */
+  const home = homeOf(draft, known)
 
   const local = problemsOf(draft)
   const problems = [...local, ...refused.filter((r) => !local.some((p) => p.field === r.field))]
   const screenOf = (field: string) => screenOfField(draft, field)
   const visible = problems.filter(
     (p) =>
-      triedAll || tried.has(screenOf(p.field)) || (tried.has('percurso') && ofPath(screenOf(p.field))) || (tried.has('campos') && ofForm(screenOf(p.field))),
+      triedAll ||
+      tried.has(screenOf(p.field)) ||
+      tried.has(homeOf(draft, screenOf(p.field))) ||
+      (tried.has('percurso') && ofPath(screenOf(p.field))) ||
+      (tried.has('campos') && ofForm(screenOf(p.field))),
   )
-  /** What a screen answers: «Percurso» and «Formulário» answer their own screens too */
-  const answers = (screen: string) => (kind === 'percurso' ? ofPath(screen) : kind === 'campos' ? ofForm(screen) : screen === known)
+  /** What a screen answers: «Percurso» and «Formulário» answer their own screens too, and a step's fields the screens of each */
+  const answers = (screen: string) =>
+    kind === 'percurso' ? ofPath(screen) : kind === 'campos' ? ofForm(screen) : kind === 'pf' ? homeOf(draft, screen) === known : screen === known
   const listScreen = kind === 'percurso' || kind === 'campos'
-  const errorOf = (field: string) => visible.find((p) => p.field === field)?.message || ''
-  const fieldState = (field: string, help?: string) => {
-    const error = errorOf(field)
+  /** A field shows its problem after trying to move on, or straight away if what it holds can already be wrong */
+  const fieldState = (field: string, help?: string, straightAway = false) => {
+    const error = (straightAway ? problems : visible).find((p) => p.field === field)?.message || ''
     return { id: domId(field), wrong: !!error, error, desc: describedBy(help, error && 'erro-' + domId(field)) }
   }
-  const complete = (s: Step) => !problems.some((p) => screenOf(p.field).split(':')[1] === s.id)
+  const fieldOf = (s: Step) => `steps[${steps.indexOf(s)}]`
+  const complete = (s: Step) => !problems.some((p) => p.field.startsWith(fieldOf(s) + '.'))
   const plugin = (name: string): PluginRef | undefined => {
     const found = types.filter((t) => t.name === name).at(-1)
     return found && { name: found.name, version: found.version }
@@ -150,12 +186,12 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   }
   const go = (screen: string, opts: { volta?: string; fromReview?: boolean; focus?: string } = {}) => {
     setView(screen)
+    setDeadlineText(null)
     if (opts.volta !== undefined) setVolta(opts.volta)
     if (opts.fromReview !== undefined) setFromReview(opts.fromReview)
     setFailed('')
     focusSoon(opts.focus || 'passo-titulo')
   }
-  const fieldOf = (s: Step) => `steps[${steps.indexOf(s)}]`
 
   async function save() {
     try {
@@ -175,23 +211,24 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     const mine = problems.filter((p) => answers(screenOf(p.field)))
     if (mine.length) {
       setTried((t) => new Set(t).add(listScreen ? kind : known))
-      focusSoon(listScreen ? 'passo-erro' : domId(mine[0].field))
+      focusSoon(listScreen || kind === 'pf' ? 'passo-erro' : domId(mine[0].field))
       return
     }
     if (!(await save())) return
-    if (kind === 'campo') return go('campos', { focus: 'ed-' + stepId })
-    if (volta === 'percurso' && (kind === 'pm' || kind === 'quem')) return go('percurso', { volta: '', focus: 'pc-' + (kind === 'quem' ? request.id : stepId) })
+    if (kind === 'campo' || kind === 'pq') return go(home, { focus: 'ed-' + stepId })
+    if (volta === 'percurso' && (kind === 'pf' || kind === 'quem')) return go('percurso', { volta: '', focus: 'pc-' + (kind === 'quem' ? request.id : stepId) })
     if (fromReview && startSection) return go('rever', { fromReview: false })
     go(order[order.indexOf(known) + 1])
   }
 
   function previous() {
-    if (kind === 'campo') return go('campos', { focus: 'ed-' + stepId })
+    if (kind === 'campo' || kind === 'pq') return go(home, { focus: 'ed-' + stepId })
     if (fromReview && startSection) return go('rever', { fromReview: false })
     if (volta === 'percurso') {
       if (kind === 'pn' || kind === 'quem') return go('percurso', { volta: '', focus: 'pc-' + (kind === 'quem' ? request.id : stepId) })
       if (kind === 'pp') return go('pn:' + stepId)
       if (kind === 'pm') return go('pp:' + stepId)
+      if (kind === 'pf') return go('pm:' + stepId)
     }
     const i = order.indexOf(known)
     if (i > 0) go(order[i - 1])
@@ -237,10 +274,20 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     go('pn:' + newId, { volta: 'percurso' })
   }
 
+  /** A new question: of the request form, or of the review step whose fields are open */
   function addField() {
     const newId = crypto.randomUUID()
+    if (kind === 'pf' && step) {
+      change({ t: 'addField', id: newId, step: step.id })
+      return go('pq:' + newId)
+    }
     change({ t: 'addField', id: newId })
     go('campo:' + newId)
+  }
+
+  /** A period at the end of the request form: two dates, on its last screen (#95) */
+  function addPeriod() {
+    change({ t: 'addPeriod', start: crypto.randomUUID(), end: crypto.randomUUID() }, 'add-periodo')
   }
 
   // ——— the texts of each screen
@@ -262,6 +309,15 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
       q: step ? `Porque pode «${stepName(step)}» devolver ou rejeitar o pedido?` : '',
       ajuda: 'Quem trata este passo escolhe um ou mais destes motivos quando devolve ou rejeita. Precisa de pelo menos um.',
     },
+    pf: {
+      q: step ? `O que pede «${stepName(step)}» a quem revê?` : '',
+      ajuda:
+        'São os campos que quem trata este passo preenche, por exemplo «Valor a reembolsar». A maioria dos passos não precisa de nenhum: pode continuar sem acrescentar.',
+    },
+    pq: {
+      q: editing?.label.trim() ? `Como é o campo «${editing.label.trim()}»?` : 'Como é o novo campo?',
+      ajuda: 'O rótulo é o que quem trata o passo preenche. Escolha o tipo de resposta que espera.',
+    },
     percurso: {
       q: 'O percurso está completo?',
       ajuda: 'O pedido passa por estes passos, por esta ordem. Pode alterar um passo, mudar a ordem ou acrescentar outro no fim.',
@@ -279,13 +335,15 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     pn: 'quem trata',
     pp: 'prazo',
     pm: 'motivos',
+    pf: 'campos',
+    pq: 'campos',
     percurso: 'Percurso',
     campos: 'Formulário',
     campo: 'Formulário',
     rever: 'Rever e criar',
   }
   const kicker = [`Passo ${numberOf(kind)} de ${SCREENS}`, step ? `«${stepName(step)}»: ${names[kind]}` : names[kind]]
-  const pct = Math.round(((order.indexOf(kind === 'campo' ? 'campos' : known) + 1) / order.length) * 100)
+  const pct = Math.round(((order.indexOf(home) + 1) / order.length) * 100)
   const total = totalDeadline(draft)
 
   // ——— what stops the person at the top of the screen
@@ -300,7 +358,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         : `Ainda não pode criar o workflow: faltam corrigir ${problems.length} coisas, assinaladas abaixo.`
   else if (kind === 'percurso' && screenProblems.length)
     stepError = incomplete.length ? 'Para continuar, complete ' + (incomplete.length === 1 ? 'este passo:' : 'estes passos:') : screenProblems[0].message
-  else if (kind === 'campos' && screenProblems.length)
+  else if ((kind === 'campos' || kind === 'pf') && screenProblems.length)
     stepError = screenProblems.length === 1 ? screenProblems[0].message : `Para continuar, corrija as ${screenProblems.length} coisas assinaladas na lista.`
   else if (kind !== 'rever' && screenProblems.length)
     stepError =
@@ -308,8 +366,8 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
 
   let nextText = 'Continuar'
   if (kind === 'rever') nextText = 'Criar workflow'
-  else if (kind === 'campo') nextText = 'Guardar o campo'
-  else if (kind === 'pm' && volta === 'percurso') nextText = 'Guardar o passo'
+  else if (kind === 'campo' || kind === 'pq') nextText = 'Guardar o campo'
+  else if (kind === 'pf' && volta === 'percurso') nextText = 'Guardar o passo'
   else if (kind === 'quem' && volta === 'percurso') nextText = 'Guardar e voltar ao percurso'
   else if (fromReview && startSection) nextText = 'Guardar e voltar à revisão'
   else if (order[order.indexOf(known) + 1] === 'rever') nextText = 'Rever o workflow'
@@ -332,26 +390,64 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   let body: ReactNode = null
   if (kind === 'ident') {
     const f = fieldState('name', 'ajuda-nome')
+    const code = draft.code ?? initials(draft.name)
+    // A code another workflow has is allowed: their requests share the numbering, and no two references are the same
+    const sharing = code ? others.filter((o) => o.id !== id && o.publishedVersion !== null && o.code === code).map((o) => `«${o.name}»`) : []
+    const fc = fieldState('code', describedBy('ajuda-codigo', sharing.length > 0 && 'aviso-codigo'))
     body = (
-      <div className="flex max-w-form flex-col gap-1.5">
-        <label htmlFor={f.id} className="text-[16px] font-semibold">
-          Nome do workflow <Req />
-        </label>
-        <span id="ajuda-nome" className="text-[14px] text-ink-3">
-          Ex.: Pedido de material de escritório
-        </span>
-        <input
-          id={f.id}
-          type="text"
-          autoComplete="off"
-          required
-          value={draft.name}
-          onChange={(e) => change({ t: 'name', v: e.target.value })}
-          aria-invalid={f.wrong || undefined}
-          aria-describedby={f.desc}
-          className={inputClass(f.wrong, 'px-3.5')}
-        />
-        {f.error && <FieldError id={'erro-' + f.id}>{f.error}</FieldError>}
+      <div className="flex flex-col gap-6">
+        <div className="flex max-w-form flex-col gap-1.5">
+          <label htmlFor={f.id} className="text-[16px] font-semibold">
+            Nome do workflow <Req />
+          </label>
+          <span id="ajuda-nome" className="text-[14px] text-ink-3">
+            Ex.: Pedido de material de escritório
+          </span>
+          <input
+            id={f.id}
+            type="text"
+            autoComplete="off"
+            required
+            value={draft.name}
+            onChange={(e) => change({ t: 'name', v: e.target.value })}
+            aria-invalid={f.wrong || undefined}
+            aria-describedby={f.desc}
+            className={inputClass(f.wrong, 'px-3.5')}
+          />
+          {f.error && <FieldError id={'erro-' + f.id}>{f.error}</FieldError>}
+        </div>
+        <div className="flex max-w-form flex-col gap-1.5">
+          <label htmlFor={fc.id} className="text-[16px] font-semibold">
+            Código <Req />
+          </label>
+          <span id="ajuda-codigo" className="text-[14px] text-ink-3">
+            De 2 a 4 letras maiúsculas, no início da referência de cada pedido. Ex.: AC, em AC-2026-0147
+          </span>
+          <input
+            id={fc.id}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            required
+            maxLength={4}
+            value={draft.code ?? initials(draft.name)}
+            onChange={(e) => change({ t: 'code', v: e.target.value })}
+            aria-invalid={fc.wrong || undefined}
+            aria-describedby={fc.desc}
+            className={inputClass(fc.wrong, 'w-40 px-3.5 tracking-wide')}
+          />
+          {fc.error && <FieldError id={'erro-' + fc.id}>{fc.error}</FieldError>}
+          {sharing.length > 0 && (
+            <p id="aviso-codigo" className="m-0 flex items-start gap-2 text-[14px] leading-[21px] text-ink-2">
+              <Icon name="info" size={16} className="mt-0.5 shrink-0 text-accent-ink" />
+              <span>
+                O código {code} já é de {sharing.length === 1 ? sharing[0] : sharing.slice(0, -1).join(', ') + ' e ' + sharing.at(-1)}. Os pedidos destes
+                workflows partilham a numeração, por isso nenhuma referência se repete. Pode continuar, ou escolher outro código.
+              </span>
+            </p>
+          )}
+        </div>
       </div>
     )
   } else if (kind === 'quem') {
@@ -402,15 +498,35 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
           </legend>
           <ArrowHint />
           <span id="ajuda-passo-quem" className="text-[14px] leading-5 text-ink-3">
-            Os grupos e as unidades vêm do fornecedor de identidade (IdP) da organização.
+            Os grupos são os da organização, guardados na defiro.
           </span>
           {fq.error && <FieldError id={'erro-' + fq.id}>{fq.error}</FieldError>}
           {groupCards('quem-' + step.id, step.handledBy, (g) => change({ t: 'step', step: step.id, k: 'handledBy', v: g }), groups.handlers)}
         </fieldset>
+        {/* Pending alterations §2.3: the Engine masks the NIF and the IBAN for every step not marked */}
+        <label className={cardClass(!!step.seesProtectedFields, 'max-w-[560px] items-center self-start')}>
+          <input
+            type="checkbox"
+            checked={!!step.seesProtectedFields}
+            onChange={(e) => change({ t: 'seesProtectedFields', step: step.id, v: e.target.checked })}
+            aria-labelledby="ve-protegidos"
+            aria-describedby="ajuda-protegidos"
+            className={radioClass}
+          />
+          <span className="text-[15px] leading-[21px] font-semibold">
+            <span id="ve-protegidos">Vê o NIF e o IBAN por inteiro</span>
+            <span id="ajuda-protegidos" className="mt-0.5 block text-label-sm leading-[18px] font-normal text-ink-3">
+              Nos outros passos aparecem escondidos, por exemplo PT50 •••• 9015 4. Quem faz o pedido vê sempre os seus.
+            </span>
+          </span>
+        </label>
       </div>
     )
   } else if (step && kind === 'pp') {
-    const f = fieldState(fieldOf(step) + '.deadline', 'ajuda-prazo dias-uteis')
+    // UC06: a deadline out of range is wrong while typing; an empty one is only missing when moving on
+    const value = deadlineText ?? String(step.deadline ?? '')
+    const filled = value !== ''
+    const f = fieldState(fieldOf(step) + '.deadline', 'ajuda-prazo dias-uteis', filled)
     const others = total - (step.deadline ?? 0)
     body = (
       <div className="flex flex-col gap-2.5">
@@ -427,9 +543,11 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             inputMode="numeric"
             autoComplete="off"
             required
-            maxLength={3}
-            value={step.deadline === null ? '' : String(step.deadline)}
-            onChange={(e) => change({ t: 'deadline', step: step.id, v: e.target.value })}
+            value={value}
+            onChange={(e) => {
+              setDeadlineText(e.target.value)
+              change({ t: 'deadline', step: step.id, v: e.target.value })
+            }}
             aria-invalid={f.wrong || undefined}
             aria-describedby={f.desc}
             className={cx(
@@ -438,14 +556,18 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             )}
           />
           <span id="dias-uteis" className="text-[20px] leading-7 font-semibold text-ink-2">
-            dias úteis
+            {workingDayUnit(step.deadline)}
           </span>
         </span>
-        {f.error && <FieldError id={'erro-' + f.id}>{f.error}</FieldError>}
+        {f.error && (
+          <FieldError id={'erro-' + f.id} alert={filled}>
+            {filled && step.deadline === null ? 'Indique um número inteiro de 1 a 90 dias úteis.' : f.error}
+          </FieldError>
+        )}
         <p aria-live="polite" className="edge mt-2.5 mb-0 flex items-start gap-2 rounded-md bg-soft px-4 py-3.5 text-[15px] leading-[22px]">
           <Icon name="clock" size={18} className="mt-px text-accent-ink" />
           <span>
-            {step.deadline ? `Com este prazo, o percurso todo pode demorar até ${total} dias úteis.` : `Os outros passos somam ${others} dias úteis.`}
+            {filled && !f.wrong ? `Com este prazo, o percurso todo pode demorar até ${workingDays(total)}.` : `Os outros passos somam ${workingDays(others)}.`}
           </span>
         </p>
       </div>
@@ -590,11 +712,13 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
                     {!first && (
                       <>
                         <dt className="text-ink-2">Prazo legal</dt>
-                        <dd className={cx('m-0', !s.deadline && 'font-semibold text-error')}>{s.deadline ? s.deadline + ' dias úteis' : 'Falta indicar'}</dd>
+                        <dd className={cx('m-0', !s.deadline && 'font-semibold text-error')}>{s.deadline ? workingDays(s.deadline) : 'Falta indicar'}</dd>
                         <dt className="text-ink-2">Motivos</dt>
                         <dd className="m-0">
                           {s.returnReasons.length} para devolver · {s.rejectReasons.length} para rejeitar
                         </dd>
+                        <dt className="text-ink-2">Campos</dt>
+                        <dd className="m-0">{s.fields.length ? s.fields.map(fieldTitle).join(', ') : 'Nenhum'}</dd>
                       </>
                     )}
                   </dl>
@@ -662,14 +786,27 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
         </div>
         <p className="m-0 flex items-center gap-2 text-[15px] leading-[22px] text-ink-2">
           <Icon name="clock" size={18} className="text-accent-ink" />
-          Prazo total: {total} dias úteis. Disponível para: {request.handledBy || '—'}.
+          Prazo total: {workingDays(total)}. Disponível para: {request.handledBy || '—'}.
         </p>
       </div>
     )
+  } else if (step && kind === 'pf') {
+    body = <FieldList draft={draft} fields={step.fields} reviewer={stepName(step)} change={change} open={(q) => go('pq:' + q)} add={addField} />
   } else if (kind === 'campos') {
-    body = <FieldList draft={draft} fields={fields} change={change} open={(q) => go('campo:' + q)} add={addField} />
+    body = <FieldList draft={draft} fields={fields} change={change} open={(q) => go('campo:' + q)} add={addField} addPeriod={addPeriod} />
   } else if (editing) {
-    body = <FieldEditor question={editing} at={`steps[0].fields[${fields.indexOf(editing)}]`} fieldState={fieldState} change={change} />
+    const owner = ownerOf(draft, editing.id)
+    body = (
+      <FieldEditor
+        question={editing}
+        at={`${owner ? fieldOf(owner) : 'steps[0]'}.fields[${owner?.fields.indexOf(editing) ?? -1}]`}
+        reviewer={kind === 'pq'}
+        screens={kind === 'campo' ? blocksOf(fields).flatMap((b) => (b.screen ? [b.screen] : [])) : []}
+        partner={owner && partnerIn(owner.fields, editing.id)}
+        fieldState={fieldState}
+        change={change}
+      />
+    )
   } else if (kind === 'rever') {
     const section = (key: string, title: string, rows: Array<{ rot: string; v: string }>, owns: (screen: string) => boolean) => {
       const errors = triedAll ? problems.filter((p) => owns(screenOf(p.field))) : []
@@ -707,27 +844,41 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
     }
     body = (
       <div className="flex max-w-reading flex-col gap-4">
-        {section('ident', 'Nome', [{ rot: 'Nome', v: draft.name || '—' }], (s) => s === 'ident')}
+        {section(
+          'ident',
+          'Nome',
+          [
+            { rot: 'Nome', v: draft.name || '—' },
+            { rot: 'Código', v: (draft.code ?? initials(draft.name)) || '—' },
+          ],
+          (s) => s === 'ident',
+        )}
         {section('quem', 'Quem pode pedir', [{ rot: 'Grupo ou unidade', v: request.handledBy || 'Falta escolher' }], (s) => s === 'quem')}
         {section(
           'percurso',
           'Percurso',
           decisions.map((s, i) => ({
             rot: `${i + 2}. ${stepName(s)}`,
-            v: `${s.handledBy || 'Falta escolher quem trata'} · ${s.deadline ? s.deadline + ' dias úteis' : 'sem prazo'} · ${s.returnReasons.length} para devolver, ${s.rejectReasons.length} para rejeitar`,
+            v:
+              `${s.handledBy || 'Falta escolher quem trata'} · ${s.deadline ? workingDays(s.deadline) : 'sem prazo'} · ${s.returnReasons.length} para devolver, ${s.rejectReasons.length} para rejeitar` +
+              (s.fields.length ? ` · campos: ${s.fields.map(fieldTitle).join(', ')}` : '') +
+              (s.seesProtectedFields ? ' · vê o NIF e o IBAN por inteiro' : ''),
           })),
           ofPath,
         )}
         {section(
           'campos',
           'Formulário do pedido',
-          fields.map((q) => ({ rot: fieldTitle(q), v: `${answerTypeName(q.type)} · ${q.required ? 'obrigatório' : 'opcional'}` })),
+          fields.map((q) => ({
+            rot: fieldTitle(q),
+            v: `${answerTypeName(q.type)} · ${q.required ? 'obrigatório' : 'opcional'}` + (screenTitle(q) ? ` · ecrã «${screenTitle(q)}»` : ''),
+          })),
           ofForm,
         )}
         <p className="m-0 flex items-start gap-2 text-[15px] leading-[23px] text-ink-2">
           <Icon name="send" size={16} className="mt-0.5 text-accent-ink" />
           <span>
-            Prazo total: {total} dias úteis. Disponível para: {request.handledBy || '—'}. Fica logo disponível em «Novo pedido».
+            Prazo total: {workingDays(total)}. Disponível para: {request.handledBy || '—'}. Fica logo disponível em «Novo pedido».
           </span>
         </p>
       </div>
@@ -737,6 +888,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
   const question = questions[kind]
   return (
     <WizardLayout title={draft.name ? 'Novo workflow · ' + draft.name : 'Novo workflow'} pct={pct} exitTo={paths.workflows} exitSr="sem criar o workflow">
+      <Flash notice={notice} onClose={() => setNotice(null)} />
       <div className={cx('flex w-full flex-wrap items-start gap-x-10 gap-y-8', step ? 'max-w-[1180px]' : 'max-w-[900px]')}>
         <form
           noValidate
@@ -745,7 +897,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             e.preventDefault()
             void next()
           }}
-          onKeyDown={(e) => enterMovesOn(e, () => void next(), kind === 'pm' || listScreen)}
+          onKeyDown={(e) => enterMovesOn(e, () => void next(), kind === 'pm' || kind === 'pf' || listScreen)}
           className="flex min-w-0 flex-[999_1_560px] flex-col gap-7"
         >
           <div className="flex max-w-reading flex-col gap-3">
@@ -789,7 +941,7 @@ function Designer({ id, draft: first, types, groups }: Loaded) {
             next={() => void next()}
             nextText={nextText}
             last={kind === 'rever'}
-            enterHint={kind !== 'pm' && !listScreen}
+            enterHint={kind !== 'pm' && kind !== 'pf' && !listScreen}
           />
         </form>
 

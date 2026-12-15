@@ -1,0 +1,165 @@
+# Draft for team review: the examples come from the acceptance criteria of issue #31, the web
+# prototype (prototype/frontend: the «Certificado de presença» and «Outros documentos» screens of
+# RequestFormPage, the messages of domain/trip.ts, and FileDrop in components/form) and the people,
+# path and request of UC13's feature. No Example Mapping was run yet.
+#
+# Proposed for UC15 (2026-12-02), to confirm with the team:
+#   - A file is attached as soon as it is chosen, in one of the form's files fields, and waits with
+#     the request until it is submitted. One removed before then is deleted, bytes included. A
+#     submitted request keeps its files; changing them is a correction (UC20).
+#   - A file is a PDF, a JPG or a PNG of up to 10 MB, as the prototype has it, told by its content
+#     whatever its name says.
+#   - The certificate of attendance is a required files field of the form, «Certificado de
+#     presença». Its dates are «Início do certificado» and «Fim do certificado» (Pedro, 2026-11-28).
+#     They are a period of the form, so the end cannot be before the start (UC04, #95). They have
+#     «its own space», one screen with the file.
+#
+# Simplified with Candeias (2026-12-11, on #31): expenses are a files field, «Comprovativos de
+# despesas», with one receipt per expense. defiro does not check their dates or amounts: the reviewer
+# at «Verificação financeira» does, works out the amount apart from defiro, and returns the request
+# if something is wrong (UC18, UC20). So criteria 2, 3 and 4 are gone, and 1 and 8 are about the
+# receipts. «Valor a reembolsar» is a field of that step (UC04, #92).
+@UC15
+Feature: Attach supporting files
+  As a Requester,
+  I want to attach the receipt of each expense and my certificate of attendance,
+  so that the reviewers can check every amount and date.
+
+  # People and path: as in UC13
+  Background:
+    Given these people work in the organization
+      | name         | unit                        | job title                     | manager      | groups                                                       |
+      | Rui Matos    | Divisão de Obras Municipais | Chefe de Divisão              | Helena Costa | Todos os trabalhadores, Chefias, Divisão de Obras Municipais |
+      | Ana Ferreira | Divisão de Obras Municipais | Técnica Superior              | Rui Matos    | Todos os trabalhadores, Divisão de Obras Municipais          |
+      | Carla Dias   | Divisão Financeira          | Técnica da Divisão Financeira | Rui Matos    | Todos os trabalhadores, Divisão Financeira                   |
+    And the workflow "Ajudas de custo", with the code "AC", has the path
+      | step                   | handled by                       |
+      | Pedido                 | Todos os trabalhadores           |
+      | Validação da chefia    | Chefias da unidade do requerente |
+      | Verificação financeira | Divisão Financeira               |
+      | Validação final        | RH · Formação                    |
+
+  Rule: The receipt of each expense goes in «Comprovativos de despesas», which is optional, as a trip may have no expenses
+
+    Scenario: A request without expenses is submitted
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches "certificado_presenca.pdf" in «Certificado de presença»
+      And she submits it
+      Then the request has only the file "certificado_presenca.pdf"
+
+    Scenario: The receipt of each expense goes with the request
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches "certificado_presenca.pdf" in «Certificado de presença»
+      And she attaches "bilhete_comboio.pdf" in «Comprovativos de despesas»
+      And she attaches "fatura_hotel.jpg" in «Comprovativos de despesas»
+      And she submits it
+      Then the request has the files "certificado_presenca.pdf", "bilhete_comboio.pdf" and "fatura_hotel.jpg"
+
+  Rule: The certificate of attendance has its own space. Its start date, end date and file are mandatory, and the end cannot be before the start
+
+    Scenario: The certificate goes with the request
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches "certificado_presenca.pdf" in «Certificado de presença»
+      And she submits it
+      Then the request has only the file "certificado_presenca.pdf"
+
+    Scenario: A request without its certificate is not submitted
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she submits it
+      Then she is told next to "Certificado de presença": "Junte um ficheiro em «Certificado de presença»."
+      And the request is not submitted
+
+    Scenario Outline: The certificate's dates are both given, and it ends on or after the day it starts
+      When Ana Ferreira gives "Início do certificado" "<start>" and "Fim do certificado" "<end>"
+      Then she is told next to "<field>": "<message>"
+      And the request is not submitted
+
+      Examples:
+        | start      | end        | field                 | message                                                                |
+        |            | 09/11/2026 | Início do certificado | Indique a data de início do certificado.                               |
+        | 08/11/2026 |            | Fim do certificado    | Indique a data de fim do certificado.                                  |
+        | 09/11/2026 | 08/11/2026 | Fim do certificado    | «Fim do certificado» não pode ser antes de «Início do certificado».    |
+
+    Scenario: A certificate of one day
+      When Ana Ferreira gives "Início do certificado" "09/11/2026" and "Fim do certificado" "09/11/2026"
+      Then the request is submitted with "Fim do certificado" "09/11/2026"
+
+  Rule: Any other file goes in «Outros documentos», which is optional
+
+    Scenario: A request without other documents is submitted
+      When Ana Ferreira submits a request for "Ajudas de custo"
+      Then the request has only the file "certificado_presenca.pdf"
+
+    Scenario: Other documents go with the request
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches "certificado_presenca.pdf" in «Certificado de presença»
+      And she attaches "convocatoria.pdf" in «Outros documentos»
+      And she attaches "programa.pdf" in «Outros documentos»
+      And she submits it
+      Then the request has the files "certificado_presenca.pdf", "convocatoria.pdf" and "programa.pdf"
+
+  Rule: Attached files can be removed, and each change shows a short notice, for example «Ficheiro junto»
+
+    Scenario: A file removed before submitting does not go with the request
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      And she attached "certificado_presenca.pdf" in «Certificado de presença»
+      And she attached "convocatoria_errada.pdf" in «Outros documentos»
+      When she removes the file "convocatoria_errada.pdf"
+      And she submits it
+      Then the request has only the file "certificado_presenca.pdf"
+
+    Scenario: Only the requester attaches and removes the files of a request
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      And she attached "certificado_presenca.pdf" in «Certificado de presença»
+      When Carla Dias attaches "outro.pdf" in «Outros documentos» of Ana Ferreira's request
+      And Carla Dias removes the file "certificado_presenca.pdf" of Ana Ferreira's request
+      Then neither is done
+      And Ana Ferreira's request still has "certificado_presenca.pdf"
+
+    @browser
+    Scenario: Each change shows a short notice
+      Given Ana Ferreira is at «Outros documentos» in a request for "Ajudas de custo"
+      When she attaches "convocatoria.pdf"
+      Then she sees «Ficheiro junto»
+      When she removes "convocatoria.pdf" on her screen
+      Then she sees «Ficheiro removido»
+
+  Rule: The reviewer opens each receipt from the request
+
+    Scenario: The reviewer opens the receipts of a request
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      And she attached "certificado_presenca.pdf" in «Certificado de presença»
+      And she attached "bilhete_comboio.pdf" in «Comprovativos de despesas»
+      And she attached "fatura_hotel.jpg" in «Comprovativos de despesas»
+      And she submits it
+      When Rui Matos opens the files of her request
+      Then he gets "bilhete_comboio.pdf" and "fatura_hotel.jpg" as she attached them
+
+  # Proposed: the prototype's checks of a file
+  Rule: A file is a PDF, a JPG or a PNG of up to 10 MB
+
+    Scenario Outline: A PDF, a JPG or a PNG is attached
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches "<file>" in «Outros documentos»
+      Then the file is attached
+
+      Examples:
+        | file                |
+        | convocatoria.pdf    |
+        | recibo_taxi.jpg     |
+        | bilhete_metro.png   |
+
+    Scenario: Another kind of file is refused, whatever its name says
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches the Word document "programa.pdf" in «Outros documentos»
+      Then the file is not attached: "Não foi possível juntar «programa.pdf»: não é PDF, JPG nem PNG."
+
+    Scenario: An empty file is refused
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches the empty file "convocatoria.pdf" in «Outros documentos»
+      Then the file is not attached: "Não foi possível juntar «convocatoria.pdf»: está vazio."
+
+    Scenario: A file of more than 10 MB is refused
+      Given Ana Ferreira started a request for "Ajudas de custo"
+      When she attaches "digitalizacao.pdf", of 11 MB, in «Outros documentos»
+      Then the file is not attached: "Não foi possível juntar o ficheiro: tem mais de 10 MB."

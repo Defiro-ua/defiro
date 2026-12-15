@@ -6,7 +6,7 @@ import io.github.defiro.acceptance.Browser;
 import java.util.HashMap;
 import java.util.Map;
 
-/** The people of a scenario, each in their own browser, signed in through Entra ID on first use. */
+/** The people of a scenario, each in their own browser, signed in through the identity provider on first use. */
 final class People {
 
     private final Map<String, Browser> browsers = new HashMap<>();

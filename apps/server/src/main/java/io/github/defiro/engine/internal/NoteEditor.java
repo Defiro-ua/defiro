@@ -1,7 +1,6 @@
 package io.github.defiro.engine.internal;
 
 import io.github.defiro.engine.internal.Notes.Note;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import java.util.Optional;
 import java.util.UUID;
@@ -61,7 +60,7 @@ class NoteEditor {
         if (found.isEmpty()) {
             return false;
         }
-        if (!found.get().isOpen() || !PersonIds.of(person).equals(found.get().takenBy())) {
+        if (!found.get().isOpen() || !person.id().equals(found.get().takenBy())) {
             throw notAllowed(found.get(), person);
         }
         return notes.delete(task, person, field);
@@ -69,7 +68,7 @@ class NoteEditor {
 
     // The person does not have the task: if the step before is being changed, who is changing it
     private RuntimeException notAllowed(Tasks.Task task, Person person) {
-        return waits.before(task, PersonIds.of(person))
+        return waits.before(task, person.id())
                 .<RuntimeException>map(WaitException::new)
                 .orElseGet(NotAllowedException::new);
     }

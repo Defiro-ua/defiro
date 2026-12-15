@@ -45,8 +45,11 @@ export function WorkflowsPage() {
     if (!file) return
     setRefused('')
     const loading = await importDraft(await file.text())
-    if (loading.loaded) navigate(`${paths.designer}/${loading.draft.id}?ecra=rever`)
-    else setRefused(loading.why)
+    if (!loading.loaded) return setRefused(loading.why)
+    const notice: Notice | undefined = loading.requestDeadlineRemoved
+      ? { tom: 'info', titulo: 'O prazo do passo «Pedido» foi removido.', detalhe: 'Só os passos de revisão e validação têm prazo.' }
+      : undefined
+    navigate(`${paths.designer}/${loading.draft.id}?ecra=rever`, { state: notice && { notice } })
   }
 
   return (

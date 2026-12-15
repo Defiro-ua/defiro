@@ -78,7 +78,7 @@ class GeneratedDocumentsIT {
         assertThat(found.filename()).isEqualTo(FILENAME);
         assertThat(found.mediaType()).isEqualTo(PDF);
         assertThat(found.storageKey()).isEqualTo(key);
-        assertThat(found.sha256()).isEqualTo(Digests.sha256(pdf));
+        assertThat(found.sha256()).isEqualTo(Files.sha256(pdf));
         assertThat(documents.content(found)).isEqualTo(pdf);
     }
 
@@ -92,7 +92,7 @@ class GeneratedDocumentsIT {
         String key = documents.reserve();
 
         assertThatThrownBy(() ->
-                        documents.record(procedure, FILENAME, PDF, key, Digests.sha256(pdf), OffsetDateTime.now()))
+                        documents.record(procedure, FILENAME, PDF, key, Files.sha256(pdf), OffsetDateTime.now()))
                 .isInstanceOf(IllegalTransactionStateException.class);
         assertThat(documents.of(procedure)).isEmpty();
         assertThat(pending(key)).isTrue();
@@ -197,7 +197,7 @@ class GeneratedDocumentsIT {
     private Document record(UUID procedure, String key) {
         return new TransactionTemplate(transactions)
                 .execute(status ->
-                        documents.record(procedure, FILENAME, PDF, key, Digests.sha256(pdf), OffsetDateTime.now()));
+                        documents.record(procedure, FILENAME, PDF, key, Files.sha256(pdf), OffsetDateTime.now()));
     }
 
     private boolean pending(String key) {

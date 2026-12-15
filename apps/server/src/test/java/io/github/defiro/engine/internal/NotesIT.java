@@ -8,7 +8,6 @@ import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.Notes.Note;
 import io.github.defiro.engine.internal.Notes.NoteFrom;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
@@ -35,10 +34,14 @@ class NotesIT {
             new FieldSpecification("regresso", "Regresso", "date-time", true, List.of());
 
     // They join before the request is submitted, so they are the candidates of its tasks
-    final Person ana = Staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
-    final Person rui = Staff.join("Rui Matos", "Divisão de Obras Municipais", "Chefe de Divisão");
-    final Person segunda = Staff.join("Segunda Chefia", "Divisão de Obras Municipais", "Chefe de Divisão");
-    final Person carla = Staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+    Person ana;
+    Person rui;
+    Person segunda;
+    Person carla;
+    Person publisher;
+
+    @Autowired
+    Staff staff;
 
     @Autowired
     NoteEditor editor;
@@ -53,6 +56,9 @@ class NotesIT {
     ProcedureSeed seed;
 
     @Autowired
+    Corrections corrections;
+
+    @Autowired
     Deployment deployment;
 
     final String reference = "IT-" + UUID.randomUUID().toString().substring(0, 8);
@@ -62,6 +68,12 @@ class NotesIT {
 
     @BeforeEach
     void ruiTookTheRequestAnaSubmitted() {
+        staff.startWithNobody();
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        rui = staff.join("Rui Matos", "Divisão de Obras Municipais", "Chefe de Divisão");
+        segunda = staff.join("Segunda Chefia", "Divisão de Obras Municipais", "Chefe de Divisão");
+        carla = staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
+        publisher = staff.join("Sofia Almeida", null, null);
         StepSpecification request = step("Pedido", "submission", "Todos os trabalhadores");
         review = step("Validação da chefia", "review", "Divisão de Obras Municipais");
         StepSpecification finance = step("Verificação financeira", "review", "Divisão Financeira");
@@ -70,13 +82,13 @@ class NotesIT {
         int version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(publisher.id(), draft, 1));
         submitted = seed.submit(
                 reference,
                 draft,
                 version,
                 review,
-                Staff.id(ana),
+                ana.id(),
                 new RequestData.Requester(
                         "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
                 Map.of("regresso", "2026-11-10T19:40"));
@@ -142,7 +154,7 @@ class NotesIT {
     @Test
     void notesNoLongerChangeOnceTheReviewerDecided() {
         editor.put(task, "regresso", NOTE, rui);
-        decisions.approve(task, rui);
+        decisions.approve(task, Map.of(), rui);
 
         assertThatThrownBy(() -> editor.put(task, "regresso", "Outra", rui)).isInstanceOf(NotAllowedException.class);
         assertThatThrownBy(() -> editor.delete(task, "regresso", rui)).isInstanceOf(NotAllowedException.class);
@@ -161,7 +173,7 @@ class NotesIT {
     void approvingSendsThemToTheNextStepAndTheHistoryCountsThem() {
         editor.put(task, "regresso", NOTE, rui);
 
-        decisions.approve(task, rui);
+        decisions.approve(task, Map.of(), rui);
 
         assertThat(requests.open(reference, carla).orElseThrow().notesFrom())
                 .containsExactly(new NoteFrom("regresso", "Regresso", NOTE, "Rui Matos, Chefe de Divisão"));
@@ -177,7 +189,7 @@ class NotesIT {
     @Test
     void undoingGivesThemBackToTheReviewer() {
         editor.put(task, "regresso", NOTE, rui);
-        decisions.approve(task, rui);
+        decisions.approve(task, Map.of(), rui);
 
         decisions.undo(task, rui);
 
@@ -198,7 +210,7 @@ class NotesIT {
     @Test
     void aReturnGivesTheRequesterTheNotesOfWhoReturnedItOnly() {
         editor.put(task, "regresso", NOTE, rui);
-        UUID next = decisions.approve(task, rui).orElseThrow().nextTask();
+        UUID next = decisions.approve(task, Map.of(), rui).orElseThrow().nextTask();
         decisions.take(next, carla);
         editor.put(next, "regresso", "Outra", carla);
 
@@ -222,7 +234,7 @@ class NotesIT {
     void theRequesterNoLongerHasThemOnceTheRequestIsResubmitted() {
         editor.put(task, "regresso", NOTE, rui);
         decisions.sendBack(task, List.of(INCORRECT), "", rui);
-        seed.resubmit(submitted, asTheRequester().requester(), Map.of(), Map.of(), review);
+        corrections.resubmit(reference, 1, Map.of("regresso", "2026-11-10T19:40"), ana);
 
         assertThat(asTheRequester().notesFrom()).isEmpty();
     }

@@ -7,7 +7,6 @@ import io.cucumber.java.pt.Dado;
 import io.cucumber.java.pt.E;
 import io.cucumber.java.pt.Então;
 import io.cucumber.java.pt.Quando;
-import io.github.defiro.FakeEntraId;
 import io.github.defiro.acceptance.AccessSteps;
 import io.github.defiro.acceptance.Browser;
 import io.github.defiro.engine.internal.ProcedureSeed;
@@ -61,7 +60,6 @@ public class ValidacaoFinalSteps {
     // Returning needs a message unless there are notes (UC18); the scenario gives only the reason
     private static final String RETURN_MESSAGE = "Corrija o pedido, por favor.";
 
-    private final FakeEntraId entraId = FakeEntraId.instance();
     private final Map<String, Pedido> pedidos = new LinkedHashMap<>();
     private String workflow;
     // The request the scenario is about, and the answers to its When
@@ -73,6 +71,12 @@ public class ValidacaoFinalSteps {
     private byte[] documentAtClosing;
     private Instant actedFrom;
     private Instant actedTo;
+
+    @Autowired
+    org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    @Autowired
+    io.github.defiro.acceptance.Organization organization;
 
     @Autowired
     RequestSteps requests;
@@ -87,7 +91,7 @@ public class ValidacaoFinalSteps {
     ProcedureSeed seed;
 
     @Autowired
-    TestClosings.SettableClock clock;
+    io.github.defiro.acceptance.SettableClock clock;
 
     @Autowired
     TestClosings.SwitchableRenderer renderer;
@@ -150,7 +154,7 @@ public class ValidacaoFinalSteps {
         assertThat(path).as("the path").hasSize(4).endsWith(FINAL_VALIDATION);
         for (Pedido pedido : pedidos.values()) {
             submit(pedido);
-            approve(entraId.account(pedido.requester).manager(), pedido, path.get(1));
+            approve(managerOf(pedido.requester), pedido, path.get(1));
             approve(finance, pedido, path.get(2));
             assertThat(pedido.tasks)
                     .as(pedido.reference + " reached " + FINAL_VALIDATION)
@@ -645,5 +649,15 @@ public class ValidacaoFinalSteps {
     // Stands for the file's bytes, as RequestSteps does
     private static byte[] contentOf(String filename) {
         return ("Conteúdo de " + filename).getBytes(StandardCharsets.UTF_8);
+    }
+
+    // The requester's «Chefia direta», as the organization has them
+    private String managerOf(String person) {
+        return jdbc.sql("""
+                        select m.name from identity.app_user p join identity.app_user m on m.id = p.manager_id
+                        where p.id = :id""")
+                .param("id", organization.id(person))
+                .query(String.class)
+                .single();
     }
 }

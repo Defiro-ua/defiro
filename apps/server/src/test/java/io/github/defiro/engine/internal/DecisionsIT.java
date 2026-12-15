@@ -3,16 +3,14 @@ package io.github.defiro.engine.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.github.defiro.FakeEntraId;
-import io.github.defiro.FakeEntraId.Account;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,6 +38,9 @@ class DecisionsIT {
     ProcedureSeed seed;
 
     @Autowired
+    Corrections corrections;
+
+    @Autowired
     NoteEditor noteEditor;
 
     @Autowired
@@ -48,20 +49,31 @@ class DecisionsIT {
     @Autowired
     JdbcClient jdbc;
 
+    @Autowired
+    Staff staff;
+
+    @Autowired
+    OrganizationPeople people;
+
+    static final String MISSING = "Falta documento comprovativo";
+
     static final RequestData.Requester ANA =
             new RequestData.Requester("Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos");
 
-    // The candidates are chosen when a task is created, from the people defiro knows (Members)
+    // The candidates are chosen when a task is created, from the people defiro knows (UC01)
     static final List<String> REVIEWERS = List.of("carla", "outra", "rui", "segunda", "primeira", "segundo");
+
+    final Map<String, Person> organization = new HashMap<>();
+    Person publisher;
 
     @BeforeEach
     void organization() {
-        List<Account> people = new ArrayList<>();
-        REVIEWERS.forEach(name -> people.add(new Account(name, UNIT, "Técnica da Divisão Financeira", null, null)));
-        people.add(new Account("Rui Matos", UNIT, "Chefe de Divisão", null, null));
+        staff.startWithNobody();
+        REVIEWERS.forEach(name -> organization.put(name, staff.join(name, UNIT, "Técnica da Divisão Financeira")));
+        organization.put("Rui Matos", staff.join("Rui Matos", UNIT, "Chefe de Divisão"));
         // The requester, in another unit: never a candidate
-        people.add(new Account("Ana Ferreira", ANA.unit(), ANA.jobTitle(), null, null));
-        FakeEntraId.instance().directory(people);
+        organization.put("Ana Ferreira", staff.join("Ana Ferreira", ANA.unit(), ANA.jobTitle()));
+        publisher = staff.join("Sofia Almeida", null, null);
     }
 
     final String reference = "IT-" + UUID.randomUUID().toString().substring(0, 8);
@@ -87,7 +99,7 @@ class DecisionsIT {
         Person carla = person("carla");
         decisions.take(submitted.task(), carla);
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), carla))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), carla))
                 .isInstanceOf(InvalidDecisionException.class);
         assertThat(jdbc.sql("select completed_at is null from engine.task where id = :id")
                         .param("id", submitted.task())
@@ -130,12 +142,16 @@ class DecisionsIT {
     @Test
     void anApprovalIsNoLongerUndoneOnceTheRequestCameBackAndWasApprovedAgain() {
         StepSpecification first = step("Validação da chefia", "review");
-        StepSpecification second = step("Verificação financeira", "review");
+        StepSpecification second = step("Verificação financeira", "review", List.of(MISSING));
         ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), first, second);
-        takeAndApprove(submitted.task(), person("rui"));
-        // Corrected and resubmitted (UC18, UC20): back to the first review, where Segunda approves
-        ProcedureSeed.Resubmitted resubmitted = seed.resubmit(submitted, ANA, Map.of(), Map.of(), first);
-        UUID secondsNextTask = takeAndApprove(resubmitted.request().task(), person("segunda"))
+        UUID carlasTask =
+                takeAndApprove(submitted.task(), person("rui")).orElseThrow().nextTask();
+        // Returned at the next step and resubmitted (UC18, UC20): back to the first review, where
+        // Segunda approves
+        decisions.take(carlasTask, person("carla"));
+        decisions.sendBack(carlasTask, List.of(MISSING), "Mensagem de devolução", person("carla"));
+        corrections.resubmit(reference, 1, Map.of(), person("Ana Ferreira"));
+        UUID secondsNextTask = takeAndApprove(seed.openTask(submitted).orElseThrow(), person("segunda"))
                 .orElseThrow()
                 .nextTask();
 
@@ -154,7 +170,7 @@ class DecisionsIT {
         StepSpecification second = step("Verificação financeira", "review");
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação da chefia", "review"), second);
-        Person rui = FakeEntraId.instance().account("Rui Matos").person();
+        Person rui = person("Rui Matos");
         UUID next = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
         Person carla = person("carla");
         decisions.take(next, carla);
@@ -162,15 +178,14 @@ class DecisionsIT {
         assertThat(decisions.undo(submitted.task(), rui)).isPresent();
 
         String wait = "Aguarde um momento, Rui Matos, Chefe de Divisão, está a alterar o passo anterior.";
-        assertThatThrownBy(() -> decisions.approve(next, carla))
+        assertThatThrownBy(() -> decisions.approve(next, Map.of(), carla))
                 .isInstanceOf(WaitException.class)
                 .hasMessage(wait);
         assertThatThrownBy(() -> decisions.take(next, carla)).hasMessage(wait);
         assertThatThrownBy(() -> decisions.release(next, carla)).hasMessage(wait);
         assertThatThrownBy(() -> noteEditor.delete(next, "regresso", carla)).hasMessage(wait);
         // Only the candidates of the withdrawn task learn who is changing the step before
-        assertThatThrownBy(() -> decisions.release(
-                        next, FakeEntraId.instance().account("Ana Ferreira").person()))
+        assertThatThrownBy(() -> decisions.release(next, person("Ana Ferreira")))
                 .isInstanceOf(NotAllowedException.class);
     }
 
@@ -179,14 +194,14 @@ class DecisionsIT {
         StepSpecification second = step("Verificação financeira", "review");
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação da chefia", "review"), second);
-        Person rui = FakeEntraId.instance().account("Rui Matos").person();
+        Person rui = person("Rui Matos");
         UUID next = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
         // Carla had found the task just before the undo withdrew it
         decisions.undo(submitted.task(), rui);
         UUID again = takeAndApprove(submitted.task(), rui).orElseThrow().nextTask();
 
         assertThat(again).as("a new task for the next step").isNotEqualTo(next);
-        assertThatThrownBy(() -> decisions.approve(next, person("carla")))
+        assertThatThrownBy(() -> decisions.approve(next, Map.of(), person("carla")))
                 .isInstanceOf(AlreadyDecidedException.class)
                 .hasMessage("Este pedido já foi tratado por Rui Matos, Chefe de Divisão.");
     }
@@ -199,7 +214,7 @@ class DecisionsIT {
         Person carla = person("carla");
         decisions.take(submitted.task(), carla);
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), carla))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), carla))
                 .isInstanceOf(NobodyToHandleException.class)
                 .hasMessage(
                         "Não é possível passar ao passo «Validação final»: ninguém o pode tratar (Recursos Humanos)."
@@ -235,7 +250,8 @@ class DecisionsIT {
 
     @Test
     void thereIsNoDecisionOnAnUnknownTask() {
-        assertThat(decisions.approve(UUID.randomUUID(), person("carla"))).isEmpty();
+        assertThat(decisions.approve(UUID.randomUUID(), Map.of(), person("carla")))
+                .isEmpty();
     }
 
     @Test
@@ -264,7 +280,7 @@ class DecisionsIT {
         // A double click on «Aprovar»
         List<Boolean> approved = Flows.race(() -> {
             try {
-                return decisions.approve(submitted.task(), carla).isPresent();
+                return decisions.approve(submitted.task(), Map.of(), carla).isPresent();
             } catch (AlreadyDecidedException late) {
                 return false;
             }
@@ -279,7 +295,7 @@ class DecisionsIT {
         ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
         decisions.take(submitted.task(), person("carla"));
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), person("outra")))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), person("outra")))
                 .isInstanceOf(NotAllowedException.class);
     }
 
@@ -287,7 +303,7 @@ class DecisionsIT {
     void anUntakenTaskCannotBeApproved() {
         ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
 
-        assertThatThrownBy(() -> decisions.approve(submitted.task(), person("carla")))
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), person("carla")))
                 .isInstanceOf(NotAllowedException.class);
     }
 
@@ -300,6 +316,22 @@ class DecisionsIT {
                 .isInstanceOf(NotAllowedException.class);
         assertThat(decisions.release(submitted.task(), person("carla"))).isPresent();
         assertThat(decisions.take(submitted.task(), person("outra"))).isPresent();
+    }
+
+    @Test
+    void whoHasNoJobTitleIsNamedWithoutOne() {
+        // The organization does not always fill in someone's job title
+        jdbc.sql("update identity.app_user set job_title = null where id = :id")
+                .param("id", person("carla").id())
+                .update();
+        Person carla = people.find(person("carla").id()).orElseThrow();
+        ProcedureSeed.Submitted submitted =
+                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        decisions.take(submitted.task(), carla);
+
+        assertThatThrownBy(() -> decisions.take(submitted.task(), person("outra")))
+                .isInstanceOf(TakenByOtherException.class)
+                .hasMessage("Em revisão por carla.");
     }
 
     @Test
@@ -322,7 +354,7 @@ class DecisionsIT {
     // As in the web app: «Rever» takes the task, then «Aprovar»
     private Optional<Decisions.Decided> takeAndApprove(UUID task, Person person) {
         decisions.take(task, person);
-        return decisions.approve(task, person);
+        return decisions.approve(task, Map.of(), person);
     }
 
     private ProcedureSeed.Submitted submit(StepSpecification request, StepSpecification... reviews) {
@@ -332,15 +364,9 @@ class DecisionsIT {
         int version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(publisher.id(), draft, 1));
         return seed.submit(
-                reference,
-                draft,
-                version,
-                reviews[0],
-                UUID.fromString(FakeEntraId.idOf("Ana Ferreira")),
-                ANA,
-                Map.of());
+                reference, draft, version, reviews[0], person("Ana Ferreira").id(), ANA, Map.of());
     }
 
     // A step handled by a unit nobody of the directory is in
@@ -357,18 +383,23 @@ class DecisionsIT {
     }
 
     private static StepSpecification step(String name, String plugin) {
+        return step(name, plugin, List.of());
+    }
+
+    // A step the unit handles, which may send the request back for these reasons
+    private static StepSpecification step(String name, String plugin, List<String> returnReasons) {
         return new StepSpecification(
                 UUID.randomUUID().toString(),
                 new PluginRef(plugin, "0.1.0"),
                 name,
                 UNIT,
                 null,
-                List.of(),
+                returnReasons,
                 List.of(),
                 List.of());
     }
 
-    private static Person person(String name) {
-        return FakeEntraId.instance().account(name).person();
+    private Person person(String name) {
+        return organization.get(name);
     }
 }

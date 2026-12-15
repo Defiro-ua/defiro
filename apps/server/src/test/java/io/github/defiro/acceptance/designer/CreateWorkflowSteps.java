@@ -15,10 +15,9 @@ import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
-import io.github.defiro.FakeEntraId;
-import io.github.defiro.FakeEntraId.Account;
 import io.github.defiro.acceptance.AccessSteps;
 import io.github.defiro.acceptance.Browser;
+import io.github.defiro.acceptance.Organization;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
@@ -35,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * UC03 through the Designer API. As in docs/sequence_diagram.txt, the browser holds the draft and
  * changes it, and the Designer creates, saves (whole), loads and publishes it: these steps play the
- * browser. People sign in through Entra ID, as in UC01, and keep a session. Each scenario gets a new
+ * browser. People sign in through the identity provider, as in UC01, and keep a session. Each scenario gets a new
  * instance, so the fields hold that scenario's people, draft and last answer.
  *
  * <p>The {@code @browser} scenarios also open the web app in a real browser ({@link DesignerScreen}).
@@ -45,15 +44,13 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public class CreateWorkflowSteps {
 
-    // The app role in Entra ID that UC01 reads from the token's "roles" claim.
-    private static final String WORKFLOW_MANAGER = "WorkflowManager";
     private static final String DRAFTS = "/api/designer/drafts";
 
-    private final FakeEntraId entraId = FakeEntraId.instance();
     private final Browser sofia = new Browser();
     private final Browser ana = new Browser();
     private String draftId;
     private Map<String, Object> draft;
+    private String code;
     private Response response;
     private String lastStep;
     private DesignerScreen screen;
@@ -63,6 +60,9 @@ public class CreateWorkflowSteps {
     // «she is not allowed to» is shared with the other stories.
     @Autowired
     AccessSteps access;
+
+    @Autowired
+    Organization organization;
 
     // The port of the server under test, which also serves the web app
     @Value("${local.server.port}")
@@ -80,14 +80,18 @@ public class CreateWorkflowSteps {
 
     @Given("Sofia Almeida is a Workflow Manager")
     public void sofiaAlmeidaIsAWorkflowManager() {
-        entraId.save(new Account(
-                "Sofia Almeida", "Modernização Administrativa", "Gestora de workflows", "Rui Matos", WORKFLOW_MANAGER));
+        organization.employ(
+                "Sofia Almeida",
+                "Modernização Administrativa",
+                "Gestora de workflows",
+                "Rui Matos",
+                "WORKFLOW_MANAGER");
         signIn(sofia, "Sofia Almeida");
     }
 
     @Given("Ana Ferreira is not a Workflow Manager")
     public void anaFerreiraIsNotAWorkflowManager() {
-        entraId.save(new Account("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior", "Rui Matos", null));
+        organization.employ("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior", "Rui Matos", null);
         signIn(ana, "Ana Ferreira");
     }
 
@@ -241,6 +245,22 @@ public class CreateWorkflowSteps {
         reviewStep.put("rejectReasons", List.of("Pedido não autorizado"));
         file = Map.of(
                 "schemaVersion", 1, "name", name, "steps", List.of(requestStep, reviewStep), "transitions", List.of());
+    }
+
+    @Given("the file's {string} and {string} both ask a question with the id {string}")
+    @SuppressWarnings("unchecked")
+    public void theFilesStepsBothAsk(String first, String second, String id) {
+        for (Object step : (List<Object>) file.get("steps")) {
+            Map<String, Object> asking = (Map<String, Object>) step;
+            if (asking.get("name").equals(first) || asking.get("name").equals(second)) {
+                Map<String, Object> question = FormFieldsSteps.field("Valor", "number", true, List.of());
+                question.put("id", id);
+                List<Object> fields =
+                        new java.util.ArrayList<>((List<Object>) asking.getOrDefault("fields", List.of()));
+                fields.add(question);
+                asking.put("fields", fields);
+            }
+        }
     }
 
     @When("she loads the file")
@@ -408,14 +428,20 @@ public class CreateWorkflowSteps {
         response.then().statusCode(200).body("find { it.id == '%s' }.name".formatted(draftId), equalTo(name));
     }
 
-    // ——— for the other features of the designer (UC04), which share this scenario's draft
+    // ——— for the other features of the designer (UC04), which share this scenario's draft, and for
+    // «Novo pedido» (UC13), which lists it once it is created
 
-    String draftId() {
+    public String draftId() {
         return draftId;
     }
 
     DesignerScreen screen() {
         return screen;
+    }
+
+    /** The Designer's answer to what she did last, such as creating the workflow */
+    Response lastResponse() {
+        return response;
     }
 
     boolean acted() {
@@ -461,7 +487,12 @@ public class CreateWorkflowSteps {
 
     /** A review step with every answer, so that only what a scenario is about is missing */
     void completeThePath() {
-        giveReasons("Validação da chefia", List.of("Preenchido incorretamente"), List.of("Pedido não autorizado"));
+        completeStep("Validação da chefia");
+    }
+
+    /** This review step with a reason of each kind, added to the path first if it does not have it (UC06) */
+    void completeStep(String name) {
+        giveReasons(name, List.of("Preenchido incorretamente"), List.of("Pedido não autorizado"));
     }
 
     /** Gives the step these reasons, adding it first, complete, if the path does not have it. */
@@ -517,12 +548,48 @@ public class CreateWorkflowSteps {
         return (List<Map<String, Object>>) draft.get("steps");
     }
 
-    private void save() {
+    /**
+     * Creates another workflow, complete, with this name and the code of its initials, apart from the
+     * one she is designing (#95)
+     */
+    void createAnother(String name) {
+        Map<String, Object> other = as(sofia)
+                .body(Map.of("name", name))
+                .post(DRAFTS)
+                .then()
+                .statusCode(201)
+                .extract()
+                .jsonPath()
+                .getMap("$");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> request = new HashMap<>(((List<Map<String, Object>>) other.get("steps")).getFirst());
+        request.put("fields", List.of(FormFieldsSteps.field("Material pedido", "short-text", true, List.of())));
+        Map<String, Object> review = reviewStep("Validação da chefia", "Chefias da unidade do requerente", 5);
+        review.put("returnReasons", List.of("Preenchido incorretamente"));
+        review.put("rejectReasons", List.of("Pedido não autorizado"));
+        String id = (String) other.get("id");
         as(sofia)
-                .body(Map.of("name", draft.get("name"), "steps", steps()))
-                .put(DRAFTS + "/" + draftId)
+                .body(Map.of("name", name, "steps", List.of(request, review)))
+                .put(DRAFTS + "/" + id)
                 .then()
                 .statusCode(200);
+        as(sofia).post(DRAFTS + "/" + id + "/publish").then().statusCode(201);
+    }
+
+    /** The workflow's code, as she typed it (#95); until she does, the Designer takes the initials of the name */
+    void giveCode(String typed) {
+        code = typed;
+        save();
+    }
+
+    private void save() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("name", draft.get("name"));
+        body.put("steps", steps());
+        if (code != null) {
+            body.put("code", code);
+        }
+        as(sofia).body(body).put(DRAFTS + "/" + draftId).then().statusCode(200);
     }
 
     private Response load() {
@@ -535,7 +602,7 @@ public class CreateWorkflowSteps {
         return "steps.find { it.name == '%s' }".formatted(name);
     }
 
-    /** Signs in through Entra ID, as UC01 does, and loads the profile, which gives the CSRF cookie. */
+    /** Signs in through the identity provider, as UC01 does, and loads the profile, which gives the CSRF cookie. */
     private static void signIn(Browser browser, String name) {
         Assertions.assertThat(browser.signIn(name).statusCode())
                 .as(name + " signs in")

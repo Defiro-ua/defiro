@@ -1,7 +1,6 @@
 package io.github.defiro.engine.internal;
 
-import static io.github.defiro.TestTokens.TRUSTED_KEY;
-import static io.github.defiro.TestTokens.bearer;
+import static io.github.defiro.TestPeople.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -9,11 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.github.defiro.TestTokens;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
@@ -36,7 +33,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 // The final document of the closed AC-2026-0098, as the UC23 feature has it: Ana asked, Joana
 // validated and closed it, and the document was generated then.
-@Import({TestcontainersConfiguration.class, TestTokens.TrustedIssuer.class})
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class FinalDocumentsIT {
@@ -63,12 +60,15 @@ class FinalDocumentsIT {
     @Autowired
     MockMvc mvc;
 
+    @Autowired
+    Staff staff;
+
     // The candidates of a task are the people defiro knows when it is created (Members)
-    final Person ana = Staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
-    final Person rui = Staff.join("Rui Matos", HEADS_UNIT, "Chefe de Divisão");
-    final Person carla = Staff.join("Carla Dias", FINANCE_UNIT, "Técnica da Divisão Financeira");
-    final Person sofia = Staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
-    final Person joana = Staff.join("Joana Pires", UNIT, "Técnica de Recursos Humanos");
+    Person ana;
+    Person rui;
+    Person carla;
+    Person sofia;
+    Person joana;
 
     byte[] pdf;
     UUID draft;
@@ -78,6 +78,16 @@ class FinalDocumentsIT {
     StepSpecification second;
     StepSpecification last;
     UUID closing;
+
+    @BeforeEach
+    void theyWorkInTheOrganization() {
+        staff.startWithNobody();
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        rui = staff.join("Rui Matos", HEADS_UNIT, "Chefe de Divisão");
+        carla = staff.join("Carla Dias", FINANCE_UNIT, "Técnica da Divisão Financeira");
+        sofia = staff.join("Sofia Almeida", "Modernização Administrativa", "Gestora de workflows");
+        joana = staff.join("Joana Pires", UNIT, "Técnica de Recursos Humanos");
+    }
 
     @BeforeEach
     void joanaClosedAnasRequest() throws IOException {
@@ -90,7 +100,7 @@ class FinalDocumentsIT {
         version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(UUID.randomUUID(), draft, 1));
         ProcedureSeed.Submitted submitted = submit(REFERENCE);
         Decisions.Decided byRui = approve(submitted.task(), rui);
         Decisions.Decided byCarla = approve(byRui.nextTask(), carla);
@@ -111,7 +121,7 @@ class FinalDocumentsIT {
     @Test
     void theApiSendsItAsAPdfToShow() throws Exception {
         MvcResult result = mvc.perform(get("/api/engine/procedures/" + REFERENCE + "/document")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(TRUSTED_KEY, claims -> claims.subject(ana.id()))))
+                        .with(signedInAs(ana.id())))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/pdf"))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
@@ -134,7 +144,7 @@ class FinalDocumentsIT {
         seed.generated(other, "pagina.html", "text/html", "<script>alert(1)</script>".getBytes());
 
         mvc.perform(get("/api/engine/procedures/" + other + "/document")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(TRUSTED_KEY, claims -> claims.subject(ana.id()))))
+                        .with(signedInAs(ana.id())))
                 .andExpect(status().isNotFound());
     }
 
@@ -183,7 +193,7 @@ class FinalDocumentsIT {
 
     private Decisions.Decided approve(UUID task, Person person) {
         decisions.take(task, person);
-        return decisions.approve(task, person).orElseThrow();
+        return decisions.approve(task, Map.of(), person).orElseThrow();
     }
 
     // Joana takes the final validation and closes the procedure, as UC22 does
@@ -199,8 +209,8 @@ class FinalDocumentsIT {
                 draft,
                 version,
                 first,
-                Staff.id(ana),
-                new RequestData.Requester(ana.name(), ana.jobTitle(), ana.unit(), "Rui Matos"),
+                ana.id(),
+                new RequestData.Requester(ana.name(), ana.jobTitle(), "Divisão de Obras Municipais", "Rui Matos"),
                 Map.of());
     }
 

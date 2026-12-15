@@ -3,7 +3,6 @@ package io.github.defiro.engine.internal;
 import io.github.defiro.engine.internal.Procedures.Procedure;
 import io.github.defiro.engine.internal.Tasks.Task;
 import io.github.defiro.engine.internal.Workflows.End;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
 import java.time.Clock;
@@ -95,7 +94,7 @@ class Closings {
         // 1. Check, without writing
         Procedure procedure = procedures.find(task.procedure()).orElseThrow();
         WorkflowSpecification specification = workflows.of(procedure);
-        UUID me = PersonIds.of(person);
+        UUID me = person.id();
         if (!tasks.isCandidate(task.id(), me)) {
             throw new NotAllowedException();
         }
@@ -127,7 +126,7 @@ class Closings {
             // 3. Reserve a key, then store the bytes there: nothing points at them yet
             String key = documents.reserve();
             documents.put(key, pdf);
-            String sha256 = Digests.sha256(pdf);
+            String sha256 = Files.sha256(pdf);
             // 4. One transaction closes it, or nothing changes
             closed = transaction.execute(status -> {
                 if (!tasks.decide(task.id(), Outcome.APPROVED.code(), me)) {
@@ -180,7 +179,7 @@ class Closings {
     // The task is no longer open. If this person closed it, they are answered as the first time,
     // with nothing written; anyone else is told who acted first.
     private Closed lateComer(Task task, Procedure procedure, Person person) {
-        UUID me = PersonIds.of(person);
+        UUID me = person.id();
         Task now = tasks.find(task.id()).orElse(task);
         boolean closedByMe = Outcome.APPROVED.code().equals(now.outcome())
                 && auditLog.last(CLOSED, task.id())

@@ -1,14 +1,12 @@
 package io.github.defiro.engine.internal;
 
-import static io.github.defiro.TestTokens.TRUSTED_KEY;
-import static io.github.defiro.TestTokens.bearer;
+import static io.github.defiro.TestPeople.signedInAs;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.github.defiro.TestTokens;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
@@ -31,7 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 // A file is sent as it was attached, but the browser must never run what is in it on defiro's
 // address, with the reviewer's session: only PDFs and images open in the browser.
-@Import({TestcontainersConfiguration.class, TestTokens.TrustedIssuer.class})
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class RequestFilesIT {
@@ -45,27 +43,34 @@ class RequestFilesIT {
     @Autowired
     Deployment deployment;
 
+    @Autowired
+    Staff staff;
+
     final String reference = "IT-" + UUID.randomUUID().toString().substring(0, 8);
-    final String ana = bearer(TRUSTED_KEY, claims -> claims.subject("ana"));
+    Person ana;
 
     ProcedureSeed.Submitted submitted;
 
     @BeforeEach
     void anaSubmittedARequest() {
+        staff.startWithNobody();
+        ana = staff.join("Ana Ferreira", "Divisão de Obras Municipais", "Técnica Superior");
+        Person sofia = staff.join("Sofia Almeida", null, null);
+        // Who handles the review step
+        staff.join("Carla Dias", "Divisão Financeira", "Técnica da Divisão Financeira");
         StepSpecification request = step("Pedido", "submission");
         StepSpecification review = step("Verificação financeira", "review");
         UUID draft = UUID.randomUUID();
         int version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", List.of(request, review), List.of()),
-                new Publication("sofia", draft, 1));
+                new Publication(sofia.id(), draft, 1));
         submitted = seed.submit(
                 reference,
                 draft,
                 version,
                 review,
-                // The subject of her token
-                PersonIds.of("ana"),
+                ana.id(),
                 new RequestData.Requester(
                         "Ana Ferreira", "Técnica Superior", "Divisão de Obras Municipais", "Rui Matos"),
                 Map.of());
@@ -84,7 +89,7 @@ class RequestFilesIT {
         UUID file = seed.attach(submitted, filename, bytes);
 
         mvc.perform(get("/api/engine/procedures/" + reference + "/files/" + file)
-                        .header(HttpHeaders.AUTHORIZATION, ana))
+                        .with(signedInAs(ana.id())))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(type))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, startsWith(disposition)))

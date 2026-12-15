@@ -1,10 +1,31 @@
-import { send, unexpected } from './http'
+import { csrfHeader, send, unexpected } from './http'
+import type { Question } from './newRequests'
 
 /**
- * A task waiting for this person in the inbox (the least of UC27 that UC17 needs). If a candidate
- * took it, reviewer is who («Rui Matos, Chefe de Divisão») and mine whether it is this person.
+ * A task waiting for this person in the inbox (UC27): a request to review (kind 'review'), or one of
+ * theirs returned to correct (kind 'correct', with the reasons, and no task). dueOn is the step's due
+ * date, ISO 8601, or null when it has no deadline; overdue says whether it has passed, by the
+ * server's clock. If a candidate took it, reviewer is who («Rui Matos, Chefe de Divisão») and mine
+ * whether it is this person.
  */
-export type InboxItem = { task: string; reference: string; requester: string; step: string; reviewer: string | null; mine: boolean }
+export type InboxItem = {
+  task: string | null
+  reference: string
+  requester: string
+  requesterJobTitle: string | null
+  workflow: string
+  /** For corrections, the step that last returned the request. */
+  step: string
+  dueOn: string | null
+  deadlineState: 'UPCOMING' | 'SOON' | 'TODAY' | 'OVERDUE' | null
+  overdue: boolean
+  kind: 'review' | 'correct'
+  reasons: string[]
+  /** Who returned a request to correct, «Rui Matos, Chefe de Divisão»; null for a task to review */
+  returnedBy: string | null
+  reviewer: string | null
+  mine: boolean
+}
 
 /** A step of the path, with the reasons its reviewer may return or reject the request for (UC18) */
 export type RequestStep = { id: string; name: string; handledBy: string; returnReasons: string[]; rejectReasons: string[] }
@@ -19,8 +40,23 @@ export type Answer = { field: string; label: string; type: string; value: unknow
 /** A file of the request, with the version it was attached in */
 export type RequestFile = { id: string; filename: string; version: number }
 
-/** An entry, with the reviewer's message when it returned or rejected the request */
-export type HistoryLine = { at: string; text: string; message: string | null }
+/** An answer to a review step's question, as people read it: its type says how to show the value (#102) */
+export type ShownAnswer = { label: string; type: string; value: unknown }
+
+/** An entry, with the reviewer's message when it returned or rejected the request, and the answers of an approval */
+export type HistoryLine = { at: string; text: string; message: string | null; answers: ShownAnswer[] }
+
+/** A file a reviewer attached in a files question of her step (#102) */
+export type StepFile = { id: string; step: string; field: string; filename: string }
+
+/** What the last approval of a review step answered to its questions, and who, «Carla Dias, Técnica…» (#102) */
+export type StepAnswered = { step: string; by: string; answers: ShownAnswer[]; files: StepFile[] }
+
+/**
+ * The questions of the step this person may decide (#102), with her draft, or else the answers of
+ * the step's last approval, from before the request came back
+ */
+export type StepForm = { questions: Question[]; answers: Record<string, unknown>; files: StepFile[]; draft: boolean }
 
 /** Who returned or rejected the request, as «Rui Matos, Chefe de Divisão», why, and what they wrote */
 export type Decision = { by: string; reasons: string[]; message: string | null }
@@ -56,6 +92,10 @@ export type ReviewRequest = {
   mine: boolean
   /** Where each decision this person may take goes: approved, returned and rejected */
   outcomes: Record<string, Destination>
+  /** The answers of the review steps' questions: for the reviewers, and for the requester once it is approved */
+  stepAnswers: StepAnswered[]
+  /** For a candidate of the current step, its questions, or null when it asks none */
+  stepForm: StepForm | null
   /** Whether the open task is the final validation, where the checks are shown (UC22) */
   finalValidation: boolean
   /** What the system checked in the request, for the final validation's candidates; else empty */
@@ -98,6 +138,9 @@ export type Undone = { task: string; reference: string; step: string; decision: 
  * was already handled. The reason is the text the person is shown.
  */
 export type Outcome<T> = { done: true; result: T } | { done: false; reason: string }
+
+/** An approval, or why not: someone acted first, or what is wrong with each answer, by the question's id */
+export type Approval = Outcome<Decided> | { done: false; reason: string; fields: Record<string, string> }
 
 /** Who takes no part in the request may not see it */
 export type Opened = { found: true; request: ReviewRequest } | { found: false; status: 403 | 404 }
@@ -166,7 +209,48 @@ export const take = (task: string) => decide<Taken>(task, 'take')
 /** «Libertar a tarefa»: gives the task back to every candidate */
 export const release = (task: string) => decide<Taken>(task, 'release')
 
-export const approve = (task: string) => decide<Decided>(task, 'approve')
+/** «Aprovar», with the answers to the step's questions, if it has any (#102) */
+export async function approve(task: string, answers?: Record<string, unknown>): Promise<Approval> {
+  const url = `/api/engine/tasks/${task}/approve`
+  // Always a body: the Engine takes JSON with the answers, or none on a step with no questions
+  const response = await send('POST', url, { answers: answers ?? {} })
+  // Only a 422 with the answers it refused is about them; any other, as for a missing transition, is a failure
+  if (response.status === 422) {
+    const refused = (await response.json()) as { detail: string; fields?: Record<string, string> }
+    if (refused.fields) return { done: false, reason: refused.detail, fields: refused.fields }
+  }
+  if (response.status === 409) return { done: false, reason: ((await response.json()) as { detail: string }).detail }
+  if (!response.ok) throw unexpected('POST', url, response)
+  return { done: true, result: (await response.json()) as Decided }
+}
+
+/** Keeps what the reviewer typed in the step's questions as her draft, while she has the task */
+export async function keepAnswers(task: string, answers: Record<string, unknown>): Promise<void> {
+  const url = `/api/engine/tasks/${task}/answers`
+  const response = await send('PUT', url, { answers })
+  if (!response.ok) throw unexpected('PUT', url, response)
+}
+
+/** The file attached in a files question of the step, or why not, as the reviewer reads it */
+export type StepAttachment = { done: true; file: StepFile } | { done: false; reason: string }
+
+export async function attachStepFile(task: string, field: string, file: File): Promise<StepAttachment> {
+  const url = `/api/engine/tasks/${task}/files`
+  const body = new FormData()
+  body.append('field', field)
+  body.append('file', file)
+  // the browser writes the multipart Content-Type, with its boundary
+  const response = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', ...csrfHeader() }, body })
+  if (response.status === 422 || response.status === 413) return { done: false, reason: ((await response.json()) as { detail: string }).detail }
+  if (!response.ok) throw unexpected('POST', url, response)
+  return { done: true, file: (await response.json()) as StepFile }
+}
+
+export async function removeStepFile(task: string, file: string): Promise<void> {
+  const url = `/api/engine/tasks/${task}/files/${encodeURIComponent(file)}`
+  const response = await send('DELETE', url)
+  if (!response.ok && response.status !== 404) throw unexpected('DELETE', url, response)
+}
 
 /** «Devolver para correção», for reasons of the step (UC18) */
 export const sendBack = (task: string, why: { reasons: string[]; message: string }) => decide<Decided>(task, 'return', why)

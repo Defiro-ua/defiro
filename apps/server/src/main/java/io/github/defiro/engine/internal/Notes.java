@@ -1,6 +1,5 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -72,7 +71,7 @@ class Notes {
                                 where not engine.field_note.sent""")
                         .param("field", field)
                         .param("text", text)
-                        .param("person", PersonIds.of(person))
+                        .param("person", person.id())
                         .param("name", person.name())
                         .param("jobTitle", person.jobTitle())
                         .param("task", task)
@@ -88,7 +87,7 @@ class Notes {
                                   and t.id = n.task and t.completed_at is null and t.taken_by = :person""")
                         .param("task", task)
                         .param("field", field)
-                        .param("person", PersonIds.of(person))
+                        .param("person", person.id())
                         .update()
                 == 1;
     }

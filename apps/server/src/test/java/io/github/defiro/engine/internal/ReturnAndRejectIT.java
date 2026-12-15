@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.tuple;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
@@ -40,9 +39,13 @@ class ReturnAndRejectIT {
             new FieldSpecification("certIni", "Início do certificado", "date", true, List.of());
 
     // They join before the request is submitted, so they are the candidates of its tasks
-    final Person rui = Staff.join("Rui Matos", UNIT, "Chefe de Divisão");
-    final Person segunda = Staff.join("Segunda Chefia", UNIT, "Chefe de Divisão");
-    final Person ana = Staff.join("Ana Ferreira", "Outra unidade", "Técnica Superior");
+    Person rui;
+    Person segunda;
+    Person ana;
+    Person publisher;
+
+    @Autowired
+    Staff staff;
 
     @Autowired
     Decisions decisions;
@@ -60,6 +63,9 @@ class ReturnAndRejectIT {
     Deployment deployment;
 
     @Autowired
+    Corrections corrections;
+
+    @Autowired
     JdbcClient jdbc;
 
     final String reference = "IT-" + UUID.randomUUID().toString().substring(0, 8);
@@ -70,6 +76,11 @@ class ReturnAndRejectIT {
 
     @BeforeEach
     void ruiTookTheRequestAnaSubmitted() {
+        staff.startWithNobody();
+        rui = staff.join("Rui Matos", UNIT, "Chefe de Divisão");
+        segunda = staff.join("Segunda Chefia", UNIT, "Chefe de Divisão");
+        ana = staff.join("Ana Ferreira", "Outra unidade", "Técnica Superior");
+        publisher = staff.join("Sofia Almeida", null, null);
         request = step("Pedido", "submission", List.of(), List.of());
         review = step("Validação da chefia", "review", List.of(INCORRECT, MISSING), List.of(LATE));
         UUID draft = UUID.randomUUID();
@@ -79,9 +90,9 @@ class ReturnAndRejectIT {
                         "Ajudas de custo",
                         List.of(request, review),
                         Flows.asTheDesigner(List.of(request, review))),
-                new Publication("sofia", draft, 1));
-        submitted = seed.submit(
-                reference, draft, version, review, Staff.id(ana), REQUESTER, Map.of("certIni", "2026-11-08"));
+                new Publication(publisher.id(), draft, 1));
+        submitted =
+                seed.submit(reference, draft, version, review, ana.id(), REQUESTER, Map.of("certIni", "2026-11-08"));
         task = submitted.task();
         decisions.take(task, rui);
     }
@@ -153,14 +164,14 @@ class ReturnAndRejectIT {
     void whoComesLateIsToldWhoReturnedOrRejected() {
         decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
 
-        assertThatThrownBy(() -> decisions.approve(task, segunda))
+        assertThatThrownBy(() -> decisions.approve(task, Map.of(), segunda))
                 .isInstanceOf(AlreadyDecidedException.class)
                 .hasMessage("Este pedido já foi tratado por Rui Matos, Chefe de Divisão.");
     }
 
     @Test
     void whoComesLateIsToldTheDecisionThatStandsNotAnUndoneOne() {
-        decisions.approve(task, rui);
+        decisions.approve(task, Map.of(), rui);
         decisions.undo(task, rui);
         decisions.release(task, rui);
         decisions.take(task, segunda);
@@ -224,9 +235,8 @@ class ReturnAndRejectIT {
     @Test
     void aReturnIsNoLongerUndoneOnceTheRequestCameBackAndWasReturnedAgain() {
         decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
-        UUID again = seed.resubmit(submitted, REQUESTER, Map.of(), Map.of(), review)
-                .request()
-                .task();
+        resubmit();
+        UUID again = seed.openTask(submitted).orElseThrow();
         decisions.take(again, segunda);
         decisions.sendBack(again, List.of(MISSING), MESSAGE, segunda);
 
@@ -240,7 +250,7 @@ class ReturnAndRejectIT {
     @Test
     void aResubmittedRequestGoesOnWithNoDecisionToShow() {
         decisions.sendBack(task, List.of(INCORRECT), MESSAGE, rui);
-        seed.resubmit(submitted, REQUESTER, Map.of(), Map.of(), review);
+        resubmit();
 
         assertThat(asAna().status()).isEqualTo("in-progress");
         assertThat(asAna().decision()).isNull();
@@ -290,6 +300,11 @@ class ReturnAndRejectIT {
                 .param("task", task)
                 .query(Integer.class)
                 .single();
+    }
+
+    // Ana sends the returned request again, as she submitted it (UC20)
+    private void resubmit() {
+        corrections.resubmit(reference, 1, Map.of("certIni", "2026-11-08"), ana);
     }
 
     private static StepSpecification step(

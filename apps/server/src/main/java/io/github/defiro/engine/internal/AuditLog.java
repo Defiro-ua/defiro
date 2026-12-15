@@ -40,13 +40,13 @@ class AuditLog {
      */
     record Entry(UUID actor, String action, UUID task, Map<String, Object> details, OffsetDateTime at) {
 
-        /** Who did it, as they were then: «Rui Matos, Chefe de Divisão». */
+        /** Who did it, as they were then: «Rui Matos, Chefe de Divisão», or «Rui Matos» with no job title. */
         String who() {
             return who(details.get("name"), details.get("jobTitle"));
         }
 
         static String who(Object name, Object jobTitle) {
-            return name + ", " + jobTitle;
+            return jobTitle == null || jobTitle.toString().isBlank() ? String.valueOf(name) : name + ", " + jobTitle;
         }
     }
 

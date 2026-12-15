@@ -19,7 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * The review stories (UC17, UC18, UC19) through the Engine API, as the web app calls it. Each person
- * signs in through Entra ID, as in UC01, in their own browser. Each scenario gets a new instance.
+ * signs in through the identity provider, as in UC01, in their own browser. Each scenario gets a new instance.
  */
 public class ReviewSteps {
 
@@ -41,6 +41,9 @@ public class ReviewSteps {
     // The scenario's first decision, which «his approval» and «his decision» mean.
     private String decider;
     private UUID decided;
+    // Each person's last decision, which «undoes her approval» undoes, and who undid one last
+    private final Map<String, UUID> lastDecided = new HashMap<>();
+    private String undoer;
 
     @Autowired
     RequestSteps requests;
@@ -93,11 +96,13 @@ public class ReviewSteps {
         undoesHisDecision(decider);
     }
 
-    @When("{person} undoes his approval/decision")
+    @When("{person} undoes his/her approval/decision")
     public void undoesHisDecision(String person) {
-        assertThat(decided).as("a decision to undo").isNotNull();
+        UUID hers = lastDecided.getOrDefault(person, decided);
+        assertThat(hers).as("a decision to undo").isNotNull();
+        undoer = person;
         actedFrom = Instant.now();
-        response = people.of(person).request().post(TASKS + decided + "/undo");
+        response = people.of(person).request().post(TASKS + hers + "/undo");
         actedTo = Instant.now();
         access.answered(response);
     }
@@ -323,10 +328,24 @@ public class ReviewSteps {
 
     // As the web app does: «Rever» takes the task, then «Aprovar». The answer is the approval's.
     private void approve(String person, String reference, String step) {
+        approve(person, reference, step, null);
+    }
+
+    /**
+     * As the web app does, with the answers to the step's questions (#102): «Rever» takes the task,
+     * then «Aprovar» sends them. With none, it sends no body, as before #102.
+     */
+    void approve(String person, String reference, String step, Map<String, Object> answers) {
         this.reference = reference;
         actedFrom = Instant.now();
-        people.of(person).request().post(TASKS + taskOf(step) + "/take");
-        decided(person, taskOf(step), actedFrom, people.of(person).request().post(TASKS + taskOf(step) + "/approve"));
+        UUID task = taskOf(step);
+        people.of(person).request().post(TASKS + task + "/take");
+        var approval = people.of(person).request();
+        if (answers != null) {
+            approval =
+                    approval.contentType(io.restassured.http.ContentType.JSON).body(Map.of("answers", answers));
+        }
+        decided(person, task, actedFrom, approval.post(TASKS + task + "/approve"));
         if (response.statusCode() == 200 && response.jsonPath().getString("nextStep") != null) {
             tasks.put(
                     response.jsonPath().getString("nextStep"),
@@ -342,6 +361,9 @@ public class ReviewSteps {
         actedFrom = from;
         actedTo = Instant.now();
         access.answered(response);
+        if (response.statusCode() == 200) {
+            lastDecided.put(person, task);
+        }
         if (response.statusCode() == 200 && decided == null) {
             decider = person;
             decided = task;
@@ -373,6 +395,16 @@ public class ReviewSteps {
         return taken != null ? taken : waitingTask();
     }
 
+    /** Who undid a decision last, whom «she» means after it. */
+    String undoer() {
+        return undoer;
+    }
+
+    /** The name of the step the request is at now. */
+    String currentStepName() {
+        return currentStep();
+    }
+
     /** Who took the task last. */
     String taker() {
         return taker;
@@ -388,9 +420,14 @@ public class ReviewSteps {
         return requestAs(person);
     }
 
-    private UUID taskOf(String step) {
+    /** The task of this step: the one open there now, or the last the scenario saw it have. */
+    UUID taskOf(String step) {
         if (tasks.isEmpty()) {
             tasks.put(requests.waitingAt(), requests.task());
+        }
+        // A request sent again (UC20) reaches its steps with new tasks
+        if (step.equals(currentStep())) {
+            requests.openTask().ifPresent(open -> tasks.put(step, open));
         }
         UUID task = tasks.get(step);
         assertThat(task).as("the task of the step " + step).isNotNull();

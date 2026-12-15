@@ -7,7 +7,6 @@ import io.cucumber.java.pt.Dado;
 import io.cucumber.java.pt.E;
 import io.cucumber.java.pt.Então;
 import io.cucumber.java.pt.Quando;
-import io.github.defiro.FakeEntraId;
 import io.github.defiro.acceptance.AccessSteps;
 import io.github.defiro.acceptance.Browser;
 import io.github.defiro.acceptance.identity.IdentitySteps;
@@ -69,6 +68,12 @@ public class DocumentoSteps {
     private Response response;
 
     @Autowired
+    org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    @Autowired
+    io.github.defiro.acceptance.Organization organization;
+
+    @Autowired
     IdentitySteps identity;
 
     @Autowired
@@ -84,11 +89,11 @@ public class DocumentoSteps {
     ProcedureSeed seed;
 
     @Autowired
-    TestClosings.SettableClock clock;
+    io.github.defiro.acceptance.SettableClock clock;
 
     @Dado("que o Entra ID da organização tem estas contas")
     public void oEntraIdTemEstasContas(DataTable accounts) {
-        identity.theOrganizationsEntraIdHasTheseAccounts(withColumns(accounts, ACCOUNT_COLUMNS));
+        identity.thesePeopleWorkInTheOrganization(withColumns(accounts, ACCOUNT_COLUMNS));
     }
 
     @E("o workflow {string} tem o percurso")
@@ -157,15 +162,10 @@ public class DocumentoSteps {
     // Directly in the directory, after the procedure closed: what the document says does not follow it
     @Dado("que o cargo de {person} passou a {string}")
     public void oCargoPassouA(String person, String jobTitle) {
-        FakeEntraId.Account account = FakeEntraId.instance().account(person);
-        FakeEntraId.instance()
-                .save(new FakeEntraId.Account(
-                        account.name(),
-                        account.unit(),
-                        jobTitle,
-                        account.manager(),
-                        account.appRole(),
-                        account.groups()));
+        jdbc.sql("update identity.app_user set job_title = :jobTitle where id = :id")
+                .param("jobTitle", jobTitle)
+                .param("id", organization.id(person))
+                .update();
     }
 
     @Quando("{person} pede o documento de {string}")

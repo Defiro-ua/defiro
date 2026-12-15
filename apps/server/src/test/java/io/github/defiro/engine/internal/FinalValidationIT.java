@@ -1,20 +1,17 @@
 package io.github.defiro.engine.internal;
 
-import static io.github.defiro.TestTokens.TRUSTED_KEY;
-import static io.github.defiro.TestTokens.bearer;
+import static io.github.defiro.TestPeople.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.github.defiro.TestTokens;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.Closings.Closed;
 import io.github.defiro.engine.internal.GeneratedDocuments.Document;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
@@ -51,7 +48,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 // «Validar e fechar» (UC22): Joana, of the Recursos Humanos, closes Pedro's AC-2026-0122, and the
 // reimbursement order is generated, all or nothing.
-@Import({TestcontainersConfiguration.class, TestTokens.TrustedIssuer.class})
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class FinalValidationIT {
@@ -139,13 +136,25 @@ class FinalValidationIT {
     @Autowired
     MockMvc mvc;
 
+    @Autowired
+    Staff staff;
+
     // The candidates of a task are the people defiro knows when it is created (Members)
-    final Person pedro = Staff.join(PEDRO.name(), PEDRO.unit(), PEDRO.jobTitle());
-    final Person joana = Staff.join("Joana Pires", FINAL_UNIT, "Técnica de Recursos Humanos");
-    final Person marta = Staff.join("Marta Lopes", FINAL_UNIT, "Técnica de Recursos Humanos");
-    final Person carla = Staff.join("Carla Dias", FINANCE_UNIT, "Técnica da Divisão Financeira");
+    Person pedro;
+    Person joana;
+    Person marta;
+    Person carla;
 
     String reference;
+
+    @BeforeEach
+    void theyWorkInTheOrganization() {
+        staff.startWithNobody();
+        pedro = staff.join(PEDRO.name(), PEDRO.unit(), PEDRO.jobTitle());
+        joana = staff.join("Joana Pires", FINAL_UNIT, "Técnica de Recursos Humanos");
+        marta = staff.join("Marta Lopes", FINAL_UNIT, "Técnica de Recursos Humanos");
+        carla = staff.join("Carla Dias", FINANCE_UNIT, "Técnica da Divisão Financeira");
+    }
 
     @BeforeEach
     void aFreshRequest() {
@@ -172,7 +181,7 @@ class FinalValidationIT {
         assertThat(document.mediaType()).isEqualTo(PDF);
         byte[] content = documents.content(document);
         assertThat(new String(content, 0, 4, StandardCharsets.ISO_8859_1)).isEqualTo("%PDF");
-        assertThat(document.sha256()).isEqualTo(Digests.sha256(content));
+        assertThat(document.sha256()).isEqualTo(Files.sha256(content));
         List<AuditLog.Entry> entries = entries(submitted.procedure());
         AuditLog.Entry closing = entries.get(entries.size() - 2);
         AuditLog.Entry generated = entries.getLast();
@@ -332,7 +341,7 @@ class FinalValidationIT {
         ProcedureSeed.Submitted submitted = threeSteps(answers("2026-10-24"));
         decisions.take(submitted.task(), carla);
         UUID finalTask =
-                decisions.approve(submitted.task(), carla).orElseThrow().nextTask();
+                decisions.approve(submitted.task(), Map.of(), carla).orElseThrow().nextTask();
         decisions.take(finalTask, joana);
         closings.close(finalTask, false, joana).orElseThrow();
 
@@ -414,7 +423,7 @@ class FinalValidationIT {
             reference = newReference();
             ProcedureSeed.Submitted submitted = threeSteps(answers("2026-10-24"));
             decisions.take(submitted.task(), carla);
-            UUID last = decisions.approve(submitted.task(), carla).orElseThrow().nextTask();
+            UUID last = decisions.approve(submitted.task(), Map.of(), carla).orElseThrow().nextTask();
             decisions.take(last, joana);
             Set<String> pendingBefore = pending();
             // In some rounds the undo comes a little later, so that either of them may win
@@ -469,13 +478,13 @@ class FinalValidationIT {
         String path = "/api/engine/tasks/" + submitted.task() + "/close";
 
         // No body: the dates are not accepted
-        mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, as(joana)))
+        mvc.perform(post(path).with(signedInAs(joana.id())))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.detail").value("Para fechar, confirme as datas ou devolva o pedido."));
 
         renderer.failure = new IllegalStateException("The renderer is broken");
         mvc.perform(post(path)
-                        .header(HttpHeaders.AUTHORIZATION, as(joana))
+                        .with(signedInAs(joana.id()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"datesAccepted\": true}"))
                 .andExpect(status().isServiceUnavailable())
@@ -484,7 +493,7 @@ class FinalValidationIT {
 
         renderer.reset();
         mvc.perform(post(path)
-                        .header(HttpHeaders.AUTHORIZATION, as(joana))
+                        .with(signedInAs(joana.id()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"datesAccepted\": true}"))
                 .andExpect(status().isOk())
@@ -501,7 +510,7 @@ class FinalValidationIT {
         decisions.take(submitted.task(), carla);
 
         mvc.perform(post("/api/engine/tasks/" + submitted.task() + "/close")
-                        .header(HttpHeaders.AUTHORIZATION, as(carla))
+                        .with(signedInAs(carla.id()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"datesAccepted\": false}"))
                 .andExpect(status().isUnprocessableContent());
@@ -569,8 +578,8 @@ class FinalValidationIT {
         int version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", path, Flows.asTheDesigner(path)),
-                new Publication("sofia", draft, 1));
-        return seed.submit(reference, draft, version, steps[1], Staff.id(pedro), PEDRO, answers);
+                new Publication(UUID.randomUUID(), draft, 1));
+        return seed.submit(reference, draft, version, steps[1], pedro.id(), PEDRO, answers);
     }
 
     private static StepSpecification step(String name, String plugin, String unit) {
@@ -598,7 +607,7 @@ class FinalValidationIT {
                         .param("id", submitted.task())
                         .query(UUID.class)
                         .single())
-                .isEqualTo(Staff.id(joana));
+                .isEqualTo(joana.id());
         assertThat(documents.of(submitted.procedure())).isEmpty();
         assertThat(closedEntries(submitted.procedure())).isEmpty();
     }
@@ -657,14 +666,6 @@ class FinalValidationIT {
                         where storage_key = :key""").param("key", key).update();
     }
 
-    private static String as(Person person) {
-        return bearer(
-                TRUSTED_KEY,
-                claims -> claims.subject(person.id())
-                        .claim("name", person.name())
-                        .claim("jobTitle", person.jobTitle())
-                        .claim("department", person.unit()));
-    }
 
     // Both at once, and what each gave
     private static <T> List<T> atOnce(Callable<T> one, Callable<T> other) throws Exception {

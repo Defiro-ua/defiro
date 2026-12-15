@@ -6,8 +6,7 @@ import io.cucumber.datatable.DataTable;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
-import io.github.defiro.FakeEntraId;
-import io.github.defiro.FakeEntraId.Account;
+import io.github.defiro.acceptance.Organization;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
 import io.github.defiro.engine.internal.Flows;
@@ -18,7 +17,8 @@ import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
-import java.nio.charset.StandardCharsets;
+import io.restassured.http.ContentType;
+import io.restassured.response.Response;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -26,9 +26,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * The requests the review stories (UC17, UC18, UC19) start from. Until UC13 (Dinis) exists there is
@@ -43,40 +46,55 @@ public class RequestSteps {
 
     private static final String DATE = "date";
     private static final String DATE_TIME = "date-time";
+    private static final String FILES = "files";
+    private static final String NIF = "nif";
+    private static final String IBAN = "iban";
 
     // The form of «Ajudas de custo» (UC04), with the prototype's field ids and choices
-    // (apps/web/src/pages/RequestFormPage.tsx). The dates of the certificate are two dates, «Início
-    // do certificado» and «Fim do certificado» (Pedro, 2026-11-28).
+    // (apps/web/src/pages/RequestFormPage.tsx), on its screens: with «Rever e submeter», 8 steps. The
+    // dates of the certificate are two, «Início do certificado» and «Fim do certificado» (Pedro,
+    // 2026-11-28), and the receipts of the expenses are files (UC15).
     static final List<FieldSpecification> FORM = List.of(
-            new FieldSpecification(
-                    "motivo",
-                    "Motivo",
-                    FieldSpecification.SINGLE_CHOICE,
-                    true,
-                    List.of("Formação", "Reunião", "Serviço externo")),
-            new FieldSpecification("destino", "Destino", "short-text", true, List.of()),
-            new FieldSpecification("desc", "Descrição", "long-text", false, List.of()),
-            new FieldSpecification("partida", "Partida", DATE_TIME, true, List.of()),
-            new FieldSpecification("regresso", "Regresso", DATE_TIME, true, List.of()),
-            new FieldSpecification("certIni", "Início do certificado", DATE, true, List.of()),
-            new FieldSpecification("certFim", "Fim do certificado", DATE, true, List.of()),
-            new FieldSpecification(
+            on("Os seus dados", NIF, "NIF", NIF, true),
+            on("Os seus dados", IBAN, "IBAN", IBAN, true),
+            choice("Deslocação", "motivo", "Motivo", "Formação", "Reunião", "Serviço externo"),
+            on("Deslocação", "destino", "Destino", "short-text", true),
+            on("Deslocação", "desc", "Descrição", "long-text", false),
+            on("Datas", "partida", "Partida", DATE_TIME, true),
+            endOf("partida", "Datas", "regresso", "Regresso", DATE_TIME),
+            on("Certificado de presença", "certIni", "Início do certificado", DATE, true),
+            endOf("certIni", "Certificado de presença", "certFim", "Fim do certificado", DATE),
+            on("Certificado de presença", "certificado", "Certificado de presença", FILES, true),
+            choice(
+                    "Transporte",
                     "transporte",
                     "Transporte",
-                    FieldSpecification.SINGLE_CHOICE,
-                    true,
-                    List.of("Viatura própria", "Transportes públicos", "Viatura de serviço")),
-            new FieldSpecification("nif", "NIF", "short-text", true, List.of()),
-            new FieldSpecification("iban", "IBAN", "short-text", true, List.of()));
+                    "Viatura própria",
+                    "Transportes públicos",
+                    "Viatura de serviço"),
+            on("Despesas", "despesas", "Comprovativos de despesas", FILES, false),
+            on("Outros documentos", "outros", "Outros documentos", FILES, false));
+
+    private static FieldSpecification on(String screen, String id, String label, String type, boolean required) {
+        return new FieldSpecification(id, label, type, required, List.of(), screen, null);
+    }
+
+    private static FieldSpecification choice(String screen, String id, String label, String... options) {
+        return new FieldSpecification(
+                id, label, FieldSpecification.SINGLE_CHOICE, true, List.of(options), screen, null);
+    }
+
+    /** The end of the period that starts at that question: it cannot be before it. */
+    private static FieldSpecification endOf(String start, String screen, String id, String label, String type) {
+        return new FieldSpecification(id, label, type, true, List.of(), screen, start);
+    }
 
     // As the scenarios write them, as the screen shows them
     private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter SHOWN_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
-    private final FakeEntraId entraId = FakeEntraId.instance();
     private final Map<String, Deployed> workflows = new HashMap<>();
-    private final Map<String, byte[]> attached = new LinkedHashMap<>();
-    private final Map<String, UUID> fileIds = new HashMap<>();
+    private final People people = new People();
     private Submitted request;
     private String requester;
     private String reference;
@@ -84,7 +102,6 @@ public class RequestSteps {
     // Why the Engine refused the last resubmission, or null
     private String refusal;
     private Map<String, Object> answers;
-    private StepSpecification firstReview;
 
     @Autowired
     Deployment deployment;
@@ -92,11 +109,32 @@ public class RequestSteps {
     @Autowired
     ProcedureSeed seed;
 
+    @Autowired
+    Organization organization;
+
+    @Autowired
+    JdbcClient jdbc;
+
     record Deployed(UUID draft, int version, WorkflowSpecification specification) {}
+
+    /** The workflow as a scenario deployed it, with the given name. */
+    Deployed deployed(String workflow) {
+        Deployed deployed = workflows.get(workflow);
+        assertThat(deployed).as("the workflow " + workflow).isNotNull();
+        return deployed;
+    }
 
     @Given("the workflow {string} has the path")
     public void theWorkflowHasThePath(String name, DataTable path) {
-        List<Map<String, String>> rows = path.asMaps();
+        deploy(name, path.asMaps());
+    }
+
+    /** The workflow, with a step for each row: its «step» and who it is «handled by». */
+    void deploy(String name, List<Map<String, String>> rows) {
+        deploy(name, null, rows);
+    }
+
+    void deploy(String name, String code, List<Map<String, String>> rows) {
         List<StepSpecification> steps = new ArrayList<>();
         for (int k = 0; k < rows.size(); k++) {
             steps.add(new StepSpecification(
@@ -110,11 +148,9 @@ public class RequestSteps {
                     k == 0 ? FORM : List.of()));
         }
         WorkflowSpecification specification = new WorkflowSpecification(
-                WorkflowSpecification.SCHEMA_VERSION, name, steps, Flows.asTheDesigner(steps));
+                WorkflowSpecification.SCHEMA_VERSION, name, code, steps, Flows.asTheDesigner(steps));
         UUID draft = UUID.randomUUID();
-        // Published by the Workflow Manager of the mockup.
-        String publishedBy = FakeEntraId.idOf("Sofia Almeida");
-        int version = deployment.deploy(specification, new Publication(publishedBy, draft, 1));
+        int version = deployment.deploy(specification, new Publication(publisher(), draft, 1));
         workflows.put(name, new Deployed(draft, version, specification));
     }
 
@@ -141,18 +177,17 @@ public class RequestSteps {
         Deployed deployed = workflows.get(workflow);
         assertThat(deployed).as("the workflow " + workflow).isNotNull();
         List<StepSpecification> steps = deployed.specification().steps();
-        Account account = entraId.account(person);
         this.answers = new LinkedHashMap<>();
         answers.forEach(row -> this.answers.put(field(row.get("field")), stored(row.get("field"), row.get("answer"))));
         this.answers.putAll(more);
-        firstReview = steps.get(1);
+        StepSpecification firstReview = steps.get(1);
         request = seed.submit(
                 reference,
                 deployed.draft(),
                 deployed.version(),
                 firstReview,
-                UUID.fromString(account.id()),
-                requesterOf(account),
+                organization.id(person),
+                requesterOf(person),
                 this.answers);
         requester = person;
         this.reference = reference;
@@ -160,39 +195,22 @@ public class RequestSteps {
         return request;
     }
 
-    @Given(
-            "{person} corrected {string} to {string} and attached {string}, resubmitting the request {string} as version {int}")
-    public void correctedAndResubmitted(
-            String person, String field, String answer, String filename, String reference, int version) {
-        assertThat(request).as("a submitted request").isNotNull();
-        assertThat(answers).as("the answers of the request").containsKey(field(field));
-        answers.put(field(field), stored(field, answer));
-        byte[] content = contentOf(filename);
-        ProcedureSeed.Resubmitted resubmitted = seed.resubmit(
-                request, requesterOf(entraId.account(person)), answers, Map.of(filename, content), firstReview);
-        assertThat(resubmitted.version()).isEqualTo(version);
-        request = resubmitted.request();
-        waitingAt = firstReview.name();
-        fileIds.put(filename, resubmitted.newFiles().getFirst());
-        attached.put(filename, content);
-    }
-
     /**
-     * As UC20 will: the stand-in resubmits the request, or the Engine refuses it with the text the
-     * requester is shown.
+     * The requester sends the corrected request again, as UC20's screen does, and the Engine takes
+     * it or refuses it with the text the requester is shown. A correction that sends it again is
+     * UC20's own step (CorrectSteps).
      */
     @When("{person} corrects {string} to {string} and resubmits the request {string}")
     public void correctsAndResubmits(String person, String field, String answer, String reference) {
         Map<String, Object> corrected = new HashMap<>(answers);
         corrected.put(field(field), stored(field, answer));
-        try {
-            request = seed.resubmit(request, requesterOf(entraId.account(person)), corrected, Map.of(), firstReview)
-                    .request();
-            answers.putAll(corrected);
-            refusal = null;
-        } catch (RuntimeException refused) {
-            refusal = refused.getMessage();
-        }
+        Response resubmitted = people.of(person)
+                .request()
+                .contentType(ContentType.JSON)
+                .body(Map.of("expectedVersion", seed.version(request), "answers", corrected))
+                .post("/api/engine/procedures/" + reference + "/resubmission");
+        assertThat(resubmitted.statusCode()).as(person + " resubmits").isIn(200, 409);
+        refusal = resubmitted.statusCode() == 409 ? resubmitted.jsonPath().getString("detail") : null;
     }
 
     @Then("the Engine refuses it, telling her «{}»")
@@ -201,14 +219,12 @@ public class RequestSteps {
     }
 
     // The candidates are chosen when a task is created, so this changes the tasks opened from now on
-    @Given("nobody in Entra ID belongs to {string} any more")
+    @Given("nobody in the organization belongs to {string} any more")
     public void nobodyBelongsTo(String group) {
-        entraId.empty(group);
-    }
-
-    @Given("{person} corrected {string} to {string} and attached {string}, resubmitting it as version {int}")
-    public void correctedAndResubmittedIt(String person, String field, String answer, String filename, int version) {
-        correctedAndResubmitted(person, field, answer, filename, reference, version);
+        jdbc.sql(
+                        "delete from identity.group_member where group_id = (select id from identity.app_group where name = :group)")
+                .param("group", group)
+                .update();
     }
 
     @Given("with the files {string} and {string}")
@@ -241,37 +257,66 @@ public class RequestSteps {
         return waitingAt;
     }
 
+    /**
+     * The task the request waits at now: a new one once it was sent again (UC20), or the task it was
+     * submitted with while none is open, as when it was returned.
+     */
     UUID task() {
-        return request.task();
+        return seed.openTask(request).orElse(request.task());
     }
 
-    /** The id the Engine gave a file of the request when it was attached. */
+    /** The task open on the request now, if any: none while it is returned to its requester. */
+    Optional<UUID> openTask() {
+        return seed.openTask(request);
+    }
+
+    /** The request as the Engine keeps it, for the steps that change its copy of the workflow. */
+    ProcedureSeed.Submitted submitted() {
+        return request;
+    }
+
+    /** The id the Engine gave a file of the request, whichever version it came with. */
     UUID fileId(String filename) {
-        attached(filename);
-        return fileIds.get(filename);
+        assertThat(request).as("a submitted request").isNotNull();
+        return seed.fileId(request, filename)
+                .orElseThrow(() -> new AssertionError("The request has no file " + filename));
     }
 
-    /** The bytes a file of the request was attached with. */
+    /** The bytes a file of the request was attached with: the sample file of that name, as UC20 attaches it. */
     byte[] attached(String filename) {
-        byte[] content = attached.get(filename);
-        assertThat(content).as("the file " + filename + " was attached").isNotNull();
-        return content;
+        fileId(filename);
+        return SampleFiles.named(filename);
     }
 
     private void attach(String filename) {
         assertThat(request).as("a submitted request").isNotNull();
-        byte[] content = contentOf(filename);
-        fileIds.put(filename, seed.attach(request, filename, content));
-        attached.put(filename, content);
+        seed.attach(request, filename, SampleFiles.named(filename));
     }
 
-    // Stands for the file's bytes: the tests only check they come back the same.
-    private static byte[] contentOf(String filename) {
-        return ("Conteúdo de " + filename).getBytes(StandardCharsets.UTF_8);
+    // The Workflow Manager of the mockup publishes the workflows: registered if the scenario has not
+    private UUID publisher() {
+        String name = "Sofia Almeida";
+        return jdbc.sql("select id from identity.app_user where name = :name")
+                .param("name", name)
+                .query(UUID.class)
+                .optional()
+                .orElseGet(() -> organization.people().register(name, Organization.email(name)));
     }
 
-    private static Requester requesterOf(Account account) {
-        return new Requester(account.name(), account.jobTitle(), account.unit(), account.manager());
+    // The requester as defiro knows them when they submit
+    private Requester requesterOf(String person) {
+        return jdbc.sql("""
+                        select p.name, p.job_title, p.department, m.name as manager
+                        from identity.app_user p
+                        left join identity.app_user m on m.id = p.manager_id
+                        where p.id = :person""")
+                .param("person", organization.id(person))
+                .query((row, number) -> new Requester(
+                        row.getString("name"),
+                        row.getString("job_title"),
+                        row.getString("department"),
+                        row.getString("manager")))
+                .single();
     }
 
     // «One reason; another», as the history shows them (UC18); UC17 and UC19 need none
@@ -288,13 +333,18 @@ public class RequestSteps {
         return step == steps - 1 ? "final-validation" : "review";
     }
 
-    /** The key of a field of the request, by its label; «Unidade orgânica» is Entra ID's unit. */
+    /** The key of a field of the request, by its label; «Unidade orgânica» is the requester's unit (UC01). */
     static String fieldOf(String label) {
         return "Unidade orgânica".equals(label) ? "unit" : field(label);
     }
 
-    private static String field(String label) {
+    static String field(String label) {
         return question(label).id();
+    }
+
+    /** The title of the screen the question with this label is on. */
+    static String screen(String label) {
+        return question(label).screen();
     }
 
     private static FieldSpecification question(String label) {
@@ -304,16 +354,27 @@ public class RequestSteps {
                 .orElseThrow(() -> new AssertionError("The form has no question «" + label + "»"));
     }
 
-    /** An answer as the Engine keeps it (UC13): dates and times as ISO 8601. */
+    /** Whether the form's field with this label takes a date, or a date and a time. */
+    static boolean isADate(String label) {
+        String type = question(label).type();
+        return DATE.equals(type) || DATE_TIME.equals(type);
+    }
+
+    /**
+     * An answer as the Engine keeps it (UC13): dates and times as ISO 8601, the NIF and the IBAN
+     * without spaces, the IBAN in capitals.
+     */
     static Object stored(String label, String shown) {
         return switch (question(label).type()) {
             case DATE -> LocalDate.parse(shown, SHOWN_DATE).toString();
             case DATE_TIME -> LocalDateTime.parse(shown, SHOWN_DATE_TIME).toString();
+            case NIF -> shown.replaceAll("\\s", "");
+            case IBAN -> shown.replaceAll("\\s", "").toUpperCase(Locale.ROOT);
             default -> shown;
         };
     }
 
-    /** An answer as the Engine gives it, as the screen shows it. */
+    /** An answer as the Engine gives it, as the screen shows it: the NIF and the IBAN grouped. */
     static String shown(String label, String stored) {
         if (stored == null) {
             return null;
@@ -321,7 +382,14 @@ public class RequestSteps {
         return switch (question(label).type()) {
             case DATE -> LocalDate.parse(stored).format(SHOWN_DATE);
             case DATE_TIME -> LocalDateTime.parse(stored).format(SHOWN_DATE_TIME);
+            case NIF -> grouped(stored, 3);
+            case IBAN -> grouped(stored, 4);
             default -> stored;
         };
+    }
+
+    // In groups of n characters, as the request form types them: 234 567 414
+    private static String grouped(String value, int n) {
+        return value.replaceAll("(.{" + n + "})(?=.)", "$1 ");
     }
 }

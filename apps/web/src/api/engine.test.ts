@@ -1,17 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   approve,
+  attachStepFile,
   close,
   deleteNote,
   fetchDocument,
   fileField,
   fileUrl,
+  keepAnswers,
   listInbox,
   listMyRequests,
   openRequest,
   Refused,
   reject,
   release,
+  removeStepFile,
   sendBack,
   saveNote,
   take,
@@ -238,6 +241,73 @@ describe('the Engine API', () => {
     it('tells apart the server not answering', async () => {
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
       await expect(close('t1', true)).resolves.toEqual({ done: false, failed: true })
+    })
+  })
+
+  describe("a review step's answers and files (#102)", () => {
+    it('approves with the answers, and gives what the Engine refused by question', async () => {
+      const fetch = answer(422, { detail: 'Para continuar, corrija os campos assinalados.', fields: { valor: 'Preencha «Valor a reembolsar».' } })
+
+      await expect(approve('t1', {})).resolves.toEqual({
+        done: false,
+        reason: 'Para continuar, corrija os campos assinalados.',
+        fields: { valor: 'Preencha «Valor a reembolsar».' },
+      })
+      expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ answers: {} })
+
+      // A 422 with no answers refused, as when the workflow has no transition, is a failure
+      answer(422, { detail: 'The step has no transition for approved.' })
+      await expect(approve('t1')).rejects.toThrow('answered 422')
+    })
+
+    it('keeps her draft', async () => {
+      const fetch = answer(204)
+
+      await keepAnswers('t1', { valor: 86.4 })
+      const [url, init] = fetch.mock.calls[0]
+      expect(url).toBe('/api/engine/tasks/t1/answers')
+      expect(init).toMatchObject({ method: 'PUT' })
+      expect(JSON.parse(init.body)).toEqual({ answers: { valor: 86.4 } })
+
+      answer(500)
+      await expect(keepAnswers('t1', {})).rejects.toThrow('answered 500')
+    })
+
+    it('attaches a file in a question of the step, or says why not', async () => {
+      const file = { id: 'm1', step: 's3', field: 'mapa', filename: 'mapa_calculo.pdf' }
+      const pdf = new File(['%PDF-1.7'], 'mapa_calculo.pdf')
+      const fetch = answer(201, file)
+
+      await expect(attachStepFile('t1', 'mapa', pdf)).resolves.toEqual({ done: true, file })
+      const [url, init] = fetch.mock.calls[0]
+      expect(url).toBe('/api/engine/tasks/t1/files')
+      expect((init.body as FormData).get('field')).toBe('mapa')
+
+      answer(422, { detail: 'Não foi possível juntar «mapa_calculo.pdf»: não é PDF, JPG nem PNG.' })
+      await expect(attachStepFile('t1', 'mapa', pdf)).resolves.toEqual({
+        done: false,
+        reason: 'Não foi possível juntar «mapa_calculo.pdf»: não é PDF, JPG nem PNG.',
+      })
+
+      answer(413, { detail: 'Não foi possível juntar o ficheiro: tem mais de 10 MB.' })
+      await expect(attachStepFile('t1', 'mapa', pdf)).resolves.toEqual({ done: false, reason: 'Não foi possível juntar o ficheiro: tem mais de 10 MB.' })
+
+      answer(500)
+      await expect(attachStepFile('t1', 'mapa', pdf)).rejects.toThrow('answered 500')
+    })
+
+    it('removes a file, and a file already gone is no error', async () => {
+      const fetch = answer(204)
+
+      await removeStepFile('t1', 'm1')
+      expect(fetch.mock.calls[0][0]).toBe('/api/engine/tasks/t1/files/m1')
+      expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'DELETE' })
+
+      answer(404)
+      await expect(removeStepFile('t1', 'm1')).resolves.toBeUndefined()
+
+      answer(500)
+      await expect(removeStepFile('t1', 'm1')).rejects.toThrow('answered 500')
     })
   })
 })

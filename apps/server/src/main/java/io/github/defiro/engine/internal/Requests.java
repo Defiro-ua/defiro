@@ -2,9 +2,10 @@ package io.github.defiro.engine.internal;
 
 import io.github.defiro.engine.internal.Files.StoredFile;
 import io.github.defiro.engine.internal.Procedures.Procedure;
-import io.github.defiro.identity.Person;
+import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,9 +34,10 @@ class Requests {
     private final Files files;
     private final AuditLog auditLog;
     private final JdbcClient jdbc;
-    private final Decisions decisions;
     private final Notes notes;
     private final Waits waits;
+    private final StepAnswers stepAnswers;
+    private final StepFiles stepFiles;
 
     Requests(
             Procedures procedures,
@@ -44,18 +46,20 @@ class Requests {
             Files files,
             AuditLog auditLog,
             JdbcClient jdbc,
-            Decisions decisions,
             Notes notes,
-            Waits waits) {
+            Waits waits,
+            StepAnswers stepAnswers,
+            StepFiles stepFiles) {
         this.procedures = procedures;
         this.workflows = workflows;
         this.tasks = tasks;
         this.files = files;
         this.auditLog = auditLog;
         this.jdbc = jdbc;
-        this.decisions = decisions;
         this.notes = notes;
         this.waits = waits;
+        this.stepAnswers = stepAnswers;
+        this.stepFiles = stepFiles;
     }
 
     /** A step of the path, with the reasons its reviewer may return or reject the request for. */
@@ -88,6 +92,22 @@ class Requests {
     record File(UUID id, String filename, int version) {}
 
     /**
+     * The answers the last approval of a review step gave to its questions, the files it attached,
+     * and who gave them (#102).
+     */
+    record StepAnswered(String step, String by, List<StepAnswers.Shown> answers, List<StepFiles.StepFile> files) {}
+
+    /**
+     * The questions of the step the person may decide now (#102), with what she answers: her draft,
+     * or else the answers of the step's last approval, from before the request came back.
+     */
+    record StepForm(
+            List<FieldSpecification> questions,
+            Map<String, Object> answers,
+            List<StepFiles.StepFile> files,
+            boolean draft) {}
+
+    /**
      * The request as this person sees it. The task is the one they may decide now, as a candidate
      * of the current step, or null. Waiting is who is changing the step before, while its decision is
      * undone and this person was a candidate after it, or null. The decision is there while the request
@@ -112,14 +132,20 @@ class Requests {
             Decision decision,
             boolean mine,
             Map<String, Destination> outcomes,
+            List<StepAnswered> stepAnswers,
+            StepForm stepForm,
             boolean finalValidation,
             List<FinalChecks.Check> checks) {}
 
-    /** The request, or empty if there is none with this reference in which the person takes part. */
+    /**
+     * The request, or empty if there is none with this reference in which the person takes part. A
+     * request started but not submitted yet has no data to show (UC13).
+     */
     Optional<Request> open(String reference, Person person) {
-        UUID me = PersonIds.of(person);
+        UUID me = person.id();
         return procedures
                 .find(reference)
+                .filter(procedure -> !Procedures.STARTED.equals(procedure.state()))
                 .filter(procedure -> takesPart(procedure, me))
                 .map(procedure -> {
                     List<RequestData> lastTwo = procedures.lastTwo(procedure.id());
@@ -135,13 +161,14 @@ class Requests {
                     String reviewer = tasks.openOf(procedure.id()).stream()
                             .filter(open -> open.takenBy() != null)
                             .findFirst()
-                            .flatMap(open -> decisions.reviewer(open.id()))
+                            .map(Tasks.OpenTask::reviewer)
                             .orElse(null);
                     boolean mine = procedure.requester().equals(me);
                     boolean finalValidation = Procedures.IN_PROGRESS.equals(procedure.state())
                             && Closings.FINAL_VALIDATION.equals(Workflows.step(specification, procedure.currentStep())
                                     .plugin()
                                     .name());
+                    boolean seesAnswers = seesAnswers(procedure, person);
                     return new Request(
                             procedure.reference(),
                             specification.name(),
@@ -163,6 +190,7 @@ class Requests {
                                     .toList(),
                             entries.stream()
                                     .flatMap(entry -> History.of(entry).stream())
+                                    .map(line -> seesAnswers ? line : line.withoutAnswers())
                                     .toList(),
                             task,
                             reviewer,
@@ -175,10 +203,49 @@ class Requests {
                             decision(procedure, entries),
                             mine,
                             task == null ? Map.of() : outcomes(specification, procedure.currentStep()),
+                            seesAnswers ? stepAnswers(procedure, specification) : List.of(),
+                            candidateOf
+                                    .map(open -> stepForm(procedure, specification, me))
+                                    .orElse(null),
                             finalValidation,
                             // Only a candidate of the open final-validation task sees them
                             finalValidation && candidateOf.isPresent() ? FinalChecks.of(request.answers()) : List.of());
                 });
+    }
+
+    // In the order they were given, each step once, as its last approval answered it
+    private List<StepAnswered> stepAnswers(Procedure procedure, WorkflowSpecification specification) {
+        return stepAnswers.approved(procedure.id(), specification).stream()
+                .map(given -> {
+                    StepSpecification step = Workflows.step(specification, given.step());
+                    return new StepAnswered(
+                            step.name(),
+                            given.author(),
+                            StepAnswers.all(step.fields(), given.answers()),
+                            stepFiles.of(given.task()));
+                })
+                .toList();
+    }
+
+    // For a candidate of the current step, if it asks anything
+    private StepForm stepForm(Procedure procedure, WorkflowSpecification specification, UUID me) {
+        StepSpecification step = Workflows.step(specification, procedure.currentStep());
+        if (step.fields().isEmpty()) {
+            return null;
+        }
+        List<StepFiles.StepFile> attached = stepFiles.draftOf(procedure.id(), step.id(), me);
+        return stepAnswers
+                .draftOf(procedure.id(), step, me)
+                .map(draft -> new StepForm(step.fields(), draft, attached, true))
+                .orElseGet(() -> new StepForm(
+                        step.fields(),
+                        stepAnswers.approved(procedure.id(), specification).stream()
+                                .filter(given -> given.step().equals(step.id()))
+                                .findFirst()
+                                .map(StepAnswers.Given::answers)
+                                .orElse(Map.of()),
+                        attached,
+                        !attached.isEmpty()));
     }
 
     // While the request is with its requester to be corrected, they have the notes of who sent it back,
@@ -187,6 +254,19 @@ class Requests {
         return Procedures.RETURNED.equals(procedure.state())
                 ? lastDecision(entries).map(this::sentWith).orElse(List.of())
                 : List.of();
+    }
+
+    /** Why a request came back to its requester: who returned it, why, when, and the notes they sent. */
+    record Returned(Decision decision, List<Notes.NoteFrom> notes, OffsetDateTime at) {}
+
+    /** Why the request came back to be corrected (UC20), or empty if it is not returned. */
+    Optional<Returned> whyReturned(Procedure procedure) {
+        if (!Procedures.RETURNED.equals(procedure.state())) {
+            return Optional.empty();
+        }
+        List<AuditLog.Entry> entries = auditLog.of(procedure.id());
+        return lastDecision(entries)
+                .map(entry -> new Returned(decision(procedure, entries), sentWith(entry), entry.at()));
     }
 
     private static Decision decision(Procedure procedure, List<AuditLog.Entry> entries) {
@@ -239,9 +319,17 @@ class Requests {
     Optional<StoredFile> file(String reference, UUID id, Person person) {
         return procedures
                 .find(reference)
-                .filter(procedure -> takesPart(procedure, PersonIds.of(person)))
-                .flatMap(procedure ->
-                        files.find(id).filter(file -> file.procedure().equals(procedure.id())));
+                .filter(procedure -> takesPart(procedure, person.id()))
+                .flatMap(procedure -> files.find(id)
+                        .filter(file -> file.procedure().equals(procedure.id()))
+                        // Or a file a reviewer attached in a question of her step (#102)
+                        .or(() -> stepFiles.find(procedure.id(), id, person.id(), seesAnswers(procedure, person))));
+    }
+
+    // The reviewers see the answers of the steps' questions; the requester, only once the request is
+    // approved at its last step (Pedro, 2026-12-13)
+    private static boolean seesAnswers(Procedure procedure, Person person) {
+        return !procedure.requester().equals(person.id()) || Procedures.CLOSED.equals(procedure.state());
     }
 
     // The questions of the request's form, in its order, with the answers of the current version:

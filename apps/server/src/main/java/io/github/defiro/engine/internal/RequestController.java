@@ -1,7 +1,7 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
 import java.nio.charset.StandardCharsets;
+import java.security.Principal;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -11,8 +11,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.core.ClaimAccessor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -33,16 +31,17 @@ class RequestController {
 
     private final Requests requests;
     private final FinalDocuments finalDocuments;
+    private final OrganizationPeople people;
 
-    RequestController(Requests requests, FinalDocuments finalDocuments) {
+    RequestController(Requests requests, FinalDocuments finalDocuments, OrganizationPeople people) {
         this.requests = requests;
         this.finalDocuments = finalDocuments;
+        this.people = people;
     }
 
     @GetMapping
-    ResponseEntity<Requests.Request> request(
-            @PathVariable String reference, @AuthenticationPrincipal ClaimAccessor user) {
-        return ResponseEntity.of(requests.open(reference, Person.of(user)));
+    ResponseEntity<Requests.Request> request(@PathVariable String reference, Principal principal) {
+        return ResponseEntity.of(requests.open(reference, people.signedIn(principal)));
     }
 
     /**
@@ -50,9 +49,8 @@ class RequestController {
      * otherwise. Either way the browser runs nothing in it (Content-Security-Policy: sandbox).
      */
     @GetMapping("/files/{id}")
-    ResponseEntity<byte[]> file(
-            @PathVariable String reference, @PathVariable UUID id, @AuthenticationPrincipal ClaimAccessor user) {
-        return requests.file(reference, id, Person.of(user))
+    ResponseEntity<byte[]> file(@PathVariable String reference, @PathVariable UUID id, Principal principal) {
+        return requests.file(reference, id, people.signedIn(principal))
                 .map(file -> {
                     Optional<MediaType> shown =
                             MediaTypeFactory.getMediaType(file.filename()).filter(SHOWN::contains);
@@ -75,9 +73,9 @@ class RequestController {
      * own making. No cache keeps it, since only the participants may have it.
      */
     @GetMapping("/document")
-    ResponseEntity<byte[]> document(@PathVariable String reference, @AuthenticationPrincipal ClaimAccessor user) {
+    ResponseEntity<byte[]> document(@PathVariable String reference, Principal principal) {
         return finalDocuments
-                .open(reference, Person.of(user))
+                .open(reference, people.signedIn(principal))
                 // Shown inline, so only the PDF defiro makes: any other stored type is not served
                 .filter(opened -> MediaType.APPLICATION_PDF_VALUE.equalsIgnoreCase(
                         opened.document().mediaType()))

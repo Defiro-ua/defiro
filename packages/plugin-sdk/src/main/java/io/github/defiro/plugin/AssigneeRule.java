@@ -9,11 +9,14 @@ public sealed interface AssigneeRule {
     /** The person who made the request, for example to correct it after a return. */
     record Requester() implements AssigneeRule {}
 
-    /** The managers of the requester's unit. */
+    /**
+     * The managers of the requester's unit: the people in the organization's «Chefias» group who
+     * work in that unit («Chefias da unidade do requerente»).
+     */
     record ManagersOfRequesterUnit() implements AssigneeRule {}
 
     /**
-     * Everyone in a group or unit of the organization.
+     * Everyone in a group of the organization. A unit, such as «Divisão Financeira», is a group too.
      *
      * @param groupId the group's id in defiro
      */

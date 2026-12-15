@@ -1,9 +1,7 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
+import java.security.Principal;
 import java.util.List;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.core.ClaimAccessor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -12,13 +10,15 @@ import org.springframework.web.bind.annotation.RestController;
 class MyRequestsController {
 
     private final Procedures procedures;
+    private final OrganizationPeople people;
 
-    MyRequestsController(Procedures procedures) {
+    MyRequestsController(Procedures procedures, OrganizationPeople people) {
         this.procedures = procedures;
+        this.people = people;
     }
 
     @GetMapping("/api/engine/my-requests")
-    List<Procedures.Mine> myRequests(@AuthenticationPrincipal ClaimAccessor user) {
-        return procedures.of(PersonIds.of(Person.of(user)));
+    List<Procedures.Mine> myRequests(Principal principal) {
+        return procedures.of(people.signedIn(principal).id());
     }
 }

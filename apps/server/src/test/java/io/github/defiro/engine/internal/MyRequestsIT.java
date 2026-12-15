@@ -1,17 +1,14 @@
 package io.github.defiro.engine.internal;
 
-import static io.github.defiro.TestTokens.TRUSTED_KEY;
-import static io.github.defiro.TestTokens.bearer;
+import static io.github.defiro.TestPeople.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.github.defiro.TestTokens;
 import io.github.defiro.TestcontainersConfiguration;
 import io.github.defiro.engine.deployment.Deployment;
 import io.github.defiro.engine.deployment.Publication;
-import io.github.defiro.identity.Person;
 import io.github.defiro.spec.PluginRef;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
@@ -33,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 // «Os meus pedidos» as the UC23 feature has it: Ana asked AC-2026-0098, which Joana closed, and
 // another, which waits at the financial check. Each test has an Ana of its own, so that the
 // requests of other tests are not hers.
-@Import({TestcontainersConfiguration.class, TestTokens.TrustedIssuer.class})
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class MyRequestsIT {
@@ -58,11 +55,14 @@ class MyRequestsIT {
     @Autowired
     MockMvc mvc;
 
+    @Autowired
+    Staff staff;
+
     // The candidates of a task are the people defiro knows when it is created (Members)
-    final Person ana = Staff.join("Ana Ferreira " + UUID.randomUUID(), HEADS_UNIT, "Técnica Superior");
-    final Person rui = Staff.join("Rui Matos", HEADS_UNIT, "Chefe de Divisão");
-    final Person carla = Staff.join("Carla Dias", FINANCE_UNIT, "Técnica da Divisão Financeira");
-    final Person joana = Staff.join("Joana Pires", UNIT, "Técnica de Recursos Humanos");
+    Person ana;
+    Person rui;
+    Person carla;
+    Person joana;
 
     final String open = "IT-" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -70,6 +70,15 @@ class MyRequestsIT {
     int version;
     StepSpecification request;
     StepSpecification first;
+
+    @BeforeEach
+    void theyWorkInTheOrganization() {
+        staff.startWithNobody();
+        ana = staff.join("Ana Ferreira " + UUID.randomUUID(), HEADS_UNIT, "Técnica Superior");
+        rui = staff.join("Rui Matos", HEADS_UNIT, "Chefe de Divisão");
+        carla = staff.join("Carla Dias", FINANCE_UNIT, "Técnica da Divisão Financeira");
+        joana = staff.join("Joana Pires", UNIT, "Técnica de Recursos Humanos");
+    }
 
     @BeforeEach
     void anaHasAClosedRequestAndAnOpenOne() {
@@ -82,7 +91,7 @@ class MyRequestsIT {
         version = deployment.deploy(
                 new WorkflowSpecification(
                         WorkflowSpecification.SCHEMA_VERSION, "Ajudas de custo", steps, Flows.asTheDesigner(steps)),
-                new Publication("sofia", draft, 1));
+                new Publication(UUID.randomUUID(), draft, 1));
         Decisions.Decided byRui = approve(submit(CLOSED).task(), rui);
         Decisions.Decided byCarla = approve(byRui.nextTask(), carla);
         approve(byCarla.nextTask(), joana);
@@ -93,7 +102,7 @@ class MyRequestsIT {
 
     @Test
     void listsOnlyMine() {
-        assertThat(procedures.of(Staff.id(ana)))
+        assertThat(procedures.of(ana.id()))
                 .extracting(Procedures.Mine::reference)
                 .containsExactlyInAnyOrder(CLOSED, open);
         assertThat(procedures.of(UUID.randomUUID())).isEmpty();
@@ -101,7 +110,7 @@ class MyRequestsIT {
 
     @Test
     void newestFirst() {
-        assertThat(procedures.of(Staff.id(ana)))
+        assertThat(procedures.of(ana.id()))
                 .extracting(Procedures.Mine::reference)
                 .containsExactly(open, CLOSED);
     }
@@ -133,24 +142,19 @@ class MyRequestsIT {
     @Test
     void theApiListsThePersonsOwn() throws Exception {
         mvc.perform(get("/api/engine/my-requests")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(TRUSTED_KEY, claims -> claims.subject(ana.id()))))
+                        .with(signedInAs(ana.id())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[?(@.reference == '" + CLOSED + "')].hasDocument")
                         .value(true));
         mvc.perform(get("/api/engine/my-requests")
-                        .header(
-                                HttpHeaders.AUTHORIZATION,
-                                bearer(
-                                        TRUSTED_KEY,
-                                        claims ->
-                                                claims.subject(UUID.randomUUID().toString()))))
+                        .with(signedInAs(UUID.randomUUID())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
     }
 
     private Procedures.Mine mine(String reference) {
-        return procedures.of(Staff.id(ana)).stream()
+        return procedures.of(ana.id()).stream()
                 .filter(m -> m.reference().equals(reference))
                 .findFirst()
                 .orElseThrow();
@@ -158,7 +162,7 @@ class MyRequestsIT {
 
     private Decisions.Decided approve(UUID task, Person person) {
         decisions.take(task, person);
-        return decisions.approve(task, person).orElseThrow();
+        return decisions.approve(task, Map.of(), person).orElseThrow();
     }
 
     private ProcedureSeed.Submitted submit(String reference) {
@@ -167,8 +171,8 @@ class MyRequestsIT {
                 draft,
                 version,
                 first,
-                Staff.id(ana),
-                new RequestData.Requester(ana.name(), ana.jobTitle(), ana.unit(), "Rui Matos"),
+                ana.id(),
+                new RequestData.Requester(ana.name(), ana.jobTitle(), HEADS_UNIT, "Rui Matos"),
                 Map.of());
     }
 

@@ -22,7 +22,7 @@ export type GroupChoices = { requesters: GroupOption[]; handlers: GroupOption[] 
 
 export type Publication = { published: true; version: number } | { published: false; problems: Problem[] }
 
-export type Loading = { loaded: true; draft: StoredDraft } | { loaded: false; why: string }
+export type Loading = { loaded: true; draft: StoredDraft; requestDeadlineRemoved: boolean } | { loaded: false; why: string }
 
 const DRAFTS = '/api/designer/drafts'
 
@@ -73,5 +73,6 @@ export async function importDraft(file: string): Promise<Loading> {
   })
   if (response.status === 400) return { loaded: false, why: ((await response.json()) as { detail: string }).detail }
   if (!response.ok) throw unexpected('POST', url, response)
-  return { loaded: true, draft: (await response.json()) as StoredDraft }
+  const requestDeadlineRemoved = response.headers.get('Defiro-Request-Deadline-Removed') === 'true'
+  return { loaded: true, draft: (await response.json()) as StoredDraft, requestDeadlineRemoved }
 }

@@ -1,6 +1,5 @@
 package io.github.defiro.engine.internal;
 
-import io.github.defiro.identity.Person;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -32,7 +31,7 @@ class FinalDocuments {
      * about the procedure, so that they can't learn whether it is closed.
      */
     Optional<Opened> open(String reference, Person person) {
-        UUID me = PersonIds.of(person);
+        UUID me = person.id();
         return procedures.find(reference).flatMap(procedure -> {
             if (!procedure.requester().equals(me) && !closedBy(procedure, me)) {
                 throw new NotAllowedException();
