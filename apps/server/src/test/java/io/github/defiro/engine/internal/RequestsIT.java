@@ -225,17 +225,7 @@ class RequestsIT {
                         "certFim",
                         "2026-10-24",
                         "despesas",
-                        List.of(
-                                Map.of(
-                                        "valor",
-                                        "43.20",
-                                        "comprovativo",
-                                        UUID.randomUUID().toString()),
-                                Map.of(
-                                        "valor",
-                                        "62.00",
-                                        "comprovativo",
-                                        UUID.randomUUID().toString()))));
+                        List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString())));
         return ref;
     }
 
