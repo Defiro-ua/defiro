@@ -1002,7 +1002,10 @@ describe('where each decision takes the request, as the workflow says', () => {
 
   it('a request sent back with no reasons shows who sent it, alone', async () => {
     const decision = { by: 'Rui Matos, Chefe de Divisão', reasons: [], message: null }
-    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, status: 'returned', task: null, mine: true, ...asRequester('Devolvido para correção'), decision } })
+    vi.mocked(api.openRequest).mockResolvedValue({
+      found: true,
+      request: { ...request, status: 'returned', task: null, mine: true, ...asRequester('Devolvido para correção'), decision },
+    })
     openAt('/pedidos/AC-2026-0147')
 
     const why = within(await screen.findByRole('region', { name: 'Devolvido para correção por Rui Matos, Chefe de Divisão' }))
