@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/engine'
 import type { ReviewRequest } from '../api/engine'
 import type { Profile } from '../api/session'
@@ -14,8 +14,10 @@ vi.mock('../api/corrections')
 vi.mock('../api/engine', async (original) => ({
   ...(await original<typeof import('../api/engine')>()),
   listInbox: vi.fn(),
+  listMyRequests: vi.fn(),
   openRequest: vi.fn(),
   approve: vi.fn(),
+  close: vi.fn(),
   keepAnswers: vi.fn(),
   attachStepFile: vi.fn(),
   removeStepFile: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock('../api/engine', async (original) => ({
   undoDecision: vi.fn(),
   sendBack: vi.fn(),
   reject: vi.fn(),
+  fetchDocument: vi.fn(),
 }))
 
 // The mockup's people and request AC-2026-0147
@@ -77,6 +80,8 @@ const request: ReviewRequest = {
   task: 't1',
   reviewer: 'Rui Matos, Chefe de Divisão',
   waiting: null,
+  finalValidation: false,
+  checks: [],
   notes: [],
   notesFrom: [],
   decision: null,
@@ -127,6 +132,33 @@ const approved: api.Decided = {
   nextTask: 't2',
 }
 
+// The final validation (UC22): the person has the task, and the dates check passed unless a test says otherwise
+const final: ReviewRequest = {
+  ...request,
+  currentStep: 's4',
+  finalValidation: true,
+  checks: [{ name: 'certificate-dates', passed: true, message: 'As datas do certificado coincidem com a deslocação.', detail: null, fields: [] }],
+}
+const wrongDates: ReviewRequest = {
+  ...final,
+  checks: [
+    {
+      name: 'certificate-dates',
+      passed: false,
+      message: 'As datas do certificado não coincidem com a deslocação.',
+      detail: 'O certificado indica 01/11/2026 a 02/11/2026 e a deslocação foi de 09/11/2026 a 10/11/2026.',
+      fields: ['certIni'],
+    },
+  ],
+}
+const closed: api.Closed = {
+  task: 't1',
+  reference: 'AC-2026-0147',
+  filename: 'ordem_reembolso_AC-2026-0147.pdf',
+  requesterName: 'Ana Ferreira',
+  requesterJobTitle: 'Técnica Superior',
+}
+
 const ended: api.Decided = { task: 't1', reference: 'AC-2026-0147', nextStep: null, handledBy: null, nextTask: null }
 
 // What a reload or coming back would find in the history
@@ -148,6 +180,19 @@ function openAt(pathname: string, state?: unknown) {
   )
 }
 
+// jsdom has neither a modal <dialog> nor blob URLs
+beforeEach(() => {
+  vi.mocked(api.listMyRequests).mockResolvedValue([])
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '')
+  }
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open')
+    this.dispatchEvent(new Event('close'))
+  }
+  URL.createObjectURL = vi.fn(() => 'blob:http://localhost/0147')
+  URL.revokeObjectURL = vi.fn()
+})
 afterEach(() => vi.resetAllMocks())
 
 describe('the inbox: «Rever», «Ver» and «Desfazer» (UC17)', () => {
@@ -490,6 +535,108 @@ describe('«Rever pedido» (UC17)', () => {
     expect(screen.getByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
   })
 
+  it('closingShowsClosedNotice: closing the final validation opens the inbox with the notice and «Ver documento», and no «Desfazer»', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })
+    vi.mocked(api.close).mockResolvedValue({ done: true, result: closed })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.fetchDocument).mockResolvedValue({ blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }), filename: 'ordem_reembolso_AC-2026-0147.pdf' })
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Validar e fechar' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Validar e fechar' }))
+
+    expect(await screen.findByText('Procedimento fechado')).toBeInTheDocument()
+    expect(screen.getByText(/AC-2026-0147: foi gerado o documento final\. Ana Ferreira \(Técnica Superior\) já o pode transferir\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ver documento' }))
+
+    expect(api.fetchDocument).toHaveBeenCalledWith('AC-2026-0147')
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('approving a last step that is not a final validation keeps the ordinary notice, with «Desfazer» and no «Ver documento»', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
+    vi.mocked(api.approve).mockResolvedValue({ done: true, result: ended })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Aprovar' }))
+
+    expect(await screen.findByText('Pedido aprovado')).toBeInTheDocument()
+    expect(screen.queryByText('Procedimento fechado')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ver documento' })).not.toBeInTheDocument()
+  })
+
+  const closing = { notice: { titulo: 'Procedimento fechado' }, undo: { task: 't1', reference: 'AC-2026-0147' }, document: 'AC-2026-0147' }
+
+  it('«PDF guardado» never carries «Desfazer»: saving the closing PDF leaves no undo of the approval', async () => {
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.fetchDocument).mockResolvedValue({ blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }), filename: 'ordem_reembolso_AC-2026-0147.pdf' })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    openAt('/caixa-de-tarefas', closing)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver documento' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Transferir PDF/ }))
+
+    expect(screen.getAllByText('PDF guardado').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
+  })
+
+  it('with no PDF viewer, «Ver documento» downloads at once and leaves no «Desfazer»', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { value: false, configurable: true })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.fetchDocument).mockResolvedValue({ blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }), filename: 'ordem_reembolso_AC-2026-0147.pdf' })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      openAt('/caixa-de-tarefas', closing)
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Ver documento' }))
+
+      expect(await screen.findByText('PDF guardado')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
+    } finally {
+      Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true })
+    }
+  })
+
+  it('a refused undo of the closing replaces the notice, and «Ver documento» goes with it', async () => {
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.undoDecision).mockResolvedValue({ done: false, reason: 'Já não é possível desfazer.' })
+    openAt('/caixa-de-tarefas', closing)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+
+    expect(await screen.findByText('Já não é possível desfazer.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ver documento' })).not.toBeInTheDocument()
+  })
+
+  it('a failed undo of the closing does not keep «Ver documento» either', async () => {
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.undoDecision).mockRejectedValue(new Error('POST answered 500'))
+    openAt('/caixa-de-tarefas', closing)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+
+    expect(await screen.findByText('Não foi possível desfazer')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ver documento' })).not.toBeInTheDocument()
+  })
+
+  it('after undoing the closing, the procedure is open again and offers no document', async () => {
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    vi.mocked(api.undoDecision).mockResolvedValue({
+      done: true,
+      result: { task: 't1', reference: 'AC-2026-0147', step: 'Validação final', decision: 'approved' },
+    })
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
+    openAt('/caixa-de-tarefas', closing)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+
+    expect(await screen.findByText('Aprovação desfeita')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ver documento' })).not.toBeInTheDocument()
+  })
+
   it('when someone approved first, goes back to the inbox saying who, with no «Desfazer»', async () => {
     vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
     vi.mocked(api.approve).mockResolvedValue({ done: false, reason: 'Este pedido já foi tratado por Segunda Chefia, Chefe de Divisão.' })
@@ -583,6 +730,78 @@ describe('«Rever pedido» (UC17)', () => {
     vi.mocked(api.openRequest).mockRejectedValue(new Error('GET answered 500'))
     openAt('/pedidos/AC-2026-0147')
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível abrir o pedido')
+  })
+})
+
+describe('the final validation (UC22)', () => {
+  const check = (name: string, message: string, extra: Partial<api.Check> = {}): api.Check => ({
+    name,
+    passed: true,
+    message,
+    detail: null,
+    fields: [],
+    ...extra,
+  })
+  const datesOk = check('certificate-dates', 'As datas do certificado coincidem com a deslocação.')
+  const datesBad = check('certificate-dates', 'As datas do certificado não coincidem com a deslocação.', {
+    passed: false,
+    detail: 'O certificado indica 09/11/2026 a 11/11/2026 e a deslocação foi de 09/11/2026 a 10/11/2026.',
+    fields: ['certFim'],
+  })
+  const receipts = check('receipts', '1 comprovativo junto.')
+  const previous = check('previous-steps', 'Aprovado em todos os passos anteriores.')
+  const final = (checks: api.Check[]): ReviewRequest => ({
+    ...request,
+    reference: 'AC-2026-0122',
+    currentStep: 's4',
+    finalValidation: true,
+    checks,
+    answers: [
+      { field: 'certIni', label: 'Início do certificado', type: 'date', value: '2026-11-09', changed: false, previous: null },
+      { field: 'certFim', label: 'Fim do certificado', type: 'date', value: '2026-11-11', changed: false, previous: null },
+    ],
+  })
+
+  it('lists the passed checks with «Confirmado:», no label and no confirmation', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final([datesOk, receipts, previous]) })
+    openAt('/pedidos/AC-2026-0122')
+
+    const list = await screen.findByRole('list', { name: 'Verificações automáticas' })
+    expect(within(list).getAllByText(/Confirmado:/)).toHaveLength(3)
+    expect(list).toHaveTextContent('Confirmado: 1 comprovativo junto.')
+    expect(screen.queryByText('Não coincide com a deslocação')).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /aceito as datas/ })).not.toBeInTheDocument()
+  })
+
+  it('shows a failed check in bold red with its detail, labels the field and asks to confirm the dates', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final([datesBad, receipts, previous]) })
+    openAt('/pedidos/AC-2026-0122')
+
+    const list = await screen.findByRole('list', { name: 'Verificações automáticas' })
+    expect(within(list).getByText(/Atenção:/)).toBeInTheDocument()
+    expect(
+      within(list)
+        .getByText(/não coincidem/)
+        .closest('.font-bold'),
+    ).toHaveClass('text-error')
+    expect(list).toHaveTextContent('O certificado indica 09/11/2026 a 11/11/2026')
+
+    const data = screen.getByRole('region', { name: 'Dados do pedido' })
+    const end = within(data).getByText('Fim do certificado').closest('div') as HTMLElement
+    const start = within(data).getByText('Início do certificado').closest('div') as HTMLElement
+    expect(within(end).getByText('Não coincide com a deslocação')).toBeInTheDocument()
+    expect(within(start).queryByText('Não coincide com a deslocação')).not.toBeInTheDocument()
+
+    expect(screen.getByRole('checkbox', { name: /Verifiquei o certificado e aceito as datas como estão/ })).toBeRequired()
+    expect(screen.getByText(/Obrigatório para validar e fechar/)).toBeInTheDocument()
+  })
+
+  it('has no checks section at another step', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request })
+    openAt('/pedidos/AC-2026-0147')
+
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryByRole('list', { name: 'Verificações automáticas' })).not.toBeInTheDocument()
   })
 })
 
@@ -1010,6 +1229,168 @@ describe('where each decision takes the request, as the workflow says', () => {
 
     const why = within(await screen.findByRole('region', { name: 'Devolvido para correção por Rui Matos, Chefe de Divisão' }))
     expect(why.queryByRole('list')).not.toBeInTheDocument()
+  })
+})
+
+describe('«Validar e fechar» (UC22)', () => {
+  const closeButton = () => screen.findByRole('button', { name: 'Validar e fechar' })
+  const inDialog = () => within(screen.getByRole('dialog'))
+
+  it('replaces «Aprovar» at the final validation, with its own text under it', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })
+    openAt('/pedidos/AC-2026-0147')
+
+    const decision = await screen.findByRole('group', { name: 'Decisão' })
+    expect(
+      within(decision)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Devolver para correção', 'Rejeitar o pedido', 'Validar e fechar'])
+    expect(screen.queryByRole('button', { name: 'Aprovar' })).not.toBeInTheDocument()
+    expect(screen.getByText('Fecha o procedimento e gera a ordem de reembolso.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('opens the dialog on «Cancelar», and Escape and «Cancelar» close it, give the focus back and do not close the procedure', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })
+    openAt('/pedidos/AC-2026-0147')
+
+    const opener = await closeButton()
+    await userEvent.click(opener)
+    expect(screen.getByRole('dialog', { name: 'Validar e fechar o procedimento?' })).toBeInTheDocument()
+    expect(inDialog().getByRole('button', { name: 'Cancelar' })).toHaveFocus()
+
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+
+    await userEvent.click(opener)
+    await userEvent.click(inDialog().getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+    expect(api.close).not.toHaveBeenCalled()
+  })
+
+  it('closes once even on a double click, with the dates not accepted when nothing asked for them', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })
+    vi.mocked(api.close).mockResolvedValue({ done: true, result: closed })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await closeButton())
+    await userEvent.dblClick(inDialog().getByRole('button', { name: 'Validar e fechar' }))
+
+    expect(await screen.findByText('Procedimento fechado')).toBeInTheDocument()
+    expect(api.close).toHaveBeenCalledTimes(1)
+    expect(api.close).toHaveBeenCalledWith('t1', false)
+  })
+
+  it('sends the accepted dates', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: wrongDates })
+    vi.mocked(api.close).mockResolvedValue({ done: true, result: closed })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Verifiquei o certificado/ }))
+    await userEvent.click(await closeButton())
+    await userEvent.click(inDialog().getByRole('button', { name: 'Validar e fechar' }))
+
+    await screen.findByText('Procedimento fechado')
+    expect(api.close).toHaveBeenCalledWith('t1', true)
+  })
+
+  it('focuses the box again on every click, even when the error is already showing', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: wrongDates })
+    openAt('/pedidos/AC-2026-0147')
+    const box = await screen.findByRole('checkbox', { name: /Verifiquei o certificado/ })
+
+    await userEvent.click(await closeButton())
+    expect(box).toHaveFocus()
+    ;(await closeButton()).focus()
+    expect(box).not.toHaveFocus()
+    await userEvent.click(await closeButton())
+
+    expect(box).toHaveFocus()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('with the dates in conflict and not accepted, shows the error and focuses the box instead of asking', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: wrongDates })
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await closeButton())
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByText('Para fechar, confirme as datas ou devolva o pedido.')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Verifiquei o certificado/ })).toHaveFocus()
+    expect(api.close).not.toHaveBeenCalled()
+  })
+
+  it("shows the server's refusal of the dates by the box and leaves the dialog", async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: wrongDates })
+    vi.mocked(api.close).mockResolvedValue({ done: false, invalid: 'Para fechar, confirme as datas ou devolva o pedido.' })
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Verifiquei o certificado/ }))
+    await userEvent.click(await closeButton())
+    await userEvent.click(inDialog().getByRole('button', { name: 'Validar e fechar' }))
+
+    expect(await screen.findByText('Para fechar, confirme as datas ou devolva o pedido.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: /Verifiquei o certificado/ })).toHaveFocus())
+  })
+
+  it('shows the closing-failed message for a 422 that is not about the dates', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })
+    vi.mocked(api.close).mockResolvedValue({ done: false, invalid: 'Este passo não fecha o procedimento.' })
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await closeButton())
+    await userEvent.click(inDialog().getByRole('button', { name: 'Validar e fechar' }))
+
+    expect(await screen.findByText('Não foi possível fechar o pedido')).toBeInTheDocument()
+    expect(screen.queryByText('Este passo não fecha o procedimento.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('goes to the inbox with the refusal when someone acted first', async () => {
+    const reason = 'Este pedido já foi tratado por Segunda Chefia, Chefe de Divisão.'
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })
+    vi.mocked(api.close).mockResolvedValue({ done: false, reason })
+    vi.mocked(api.listInbox).mockResolvedValue([])
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await closeButton())
+    await userEvent.click(inDialog().getByRole('button', { name: 'Validar e fechar' }))
+
+    expect(await screen.findByText(reason)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Caixa de tarefas' })).toBeInTheDocument()
+  })
+
+  it('stays on the page with the failure when the server cannot close it, and the task is still theirs', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })
+    vi.mocked(api.close).mockResolvedValue({ done: false, failed: true })
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await closeButton())
+    await userEvent.click(inDialog().getByRole('button', { name: 'Validar e fechar' }))
+
+    expect(await screen.findByText('Não foi possível fechar o pedido')).toBeInTheDocument()
+    expect(screen.getByText('Não foi possível fechar o pedido').parentElement).toHaveTextContent('Tente outra vez daqui a pouco.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Validar e fechar' })).toBeEnabled()
+  })
+
+  it('shows the same failure when the call throws', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: final })
+    vi.mocked(api.close).mockRejectedValue(new Error('POST answered 500'))
+    openAt('/pedidos/AC-2026-0147')
+
+    await userEvent.click(await closeButton())
+    await userEvent.click(inDialog().getByRole('button', { name: 'Validar e fechar' }))
+
+    expect(await screen.findByText('Não foi possível fechar o pedido')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Validar e fechar' })).toBeEnabled()
   })
 })
 

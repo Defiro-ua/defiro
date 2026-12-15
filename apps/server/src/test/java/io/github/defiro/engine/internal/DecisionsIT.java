@@ -80,8 +80,7 @@ class DecisionsIT {
 
     @Test
     void approvingTheLastStepClosesTheProcedure() {
-        ProcedureSeed.Submitted submitted =
-                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
 
         assertThat(takeAndApprove(submitted.task(), person("carla")))
                 .hasValueSatisfying(approved -> assertThat(approved.nextStep()).isNull());
@@ -92,10 +91,27 @@ class DecisionsIT {
                 .isEqualTo("closed");
     }
 
+    // Closing is UC22's own action: the final validation is closed, never approved
     @Test
-    void undoingTheApprovalOfTheLastStepOpensTheProcedureAgain() {
+    void approvingAFinalValidationIsRefused() {
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        Person carla = person("carla");
+        decisions.take(submitted.task(), carla);
+
+        assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), carla))
+                .isInstanceOf(InvalidDecisionException.class);
+        assertThat(jdbc.sql("select completed_at is null from engine.task where id = :id")
+                        .param("id", submitted.task())
+                        .query(Boolean.class)
+                        .single())
+                .as("the task is still open")
+                .isTrue();
+    }
+
+    @Test
+    void undoingTheApprovalOfTheLastStepOpensTheProcedureAgain() {
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
         takeAndApprove(submitted.task(), person("carla"));
 
         assertThat(decisions.undo(submitted.task(), person("carla"))).isPresent();
@@ -108,8 +124,7 @@ class DecisionsIT {
 
     @Test
     void aTaskNobodyApprovedHasNothingToUndo() {
-        ProcedureSeed.Submitted submitted =
-                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
 
         assertThatThrownBy(() -> decisions.undo(submitted.task(), person("carla")))
                 .isInstanceOf(NotAllowedException.class);
@@ -117,8 +132,7 @@ class DecisionsIT {
 
     @Test
     void anUndoneApprovalCanBeMadeAgain() {
-        ProcedureSeed.Submitted submitted =
-                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
         takeAndApprove(submitted.task(), person("carla"));
         decisions.undo(submitted.task(), person("carla"));
 
@@ -128,7 +142,7 @@ class DecisionsIT {
     @Test
     void anApprovalIsNoLongerUndoneOnceTheRequestCameBackAndWasApprovedAgain() {
         StepSpecification first = step("Validação da chefia", "review");
-        StepSpecification second = step("Verificação financeira", "final-validation", List.of(MISSING));
+        StepSpecification second = step("Verificação financeira", "review", List.of(MISSING));
         ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), first, second);
         UUID carlasTask =
                 takeAndApprove(submitted.task(), person("rui")).orElseThrow().nextTask();
@@ -153,7 +167,7 @@ class DecisionsIT {
 
     @Test
     void whileTheApprovalBeforeIsUndoneTheNextReviewerWaits() {
-        StepSpecification second = step("Verificação financeira", "final-validation");
+        StepSpecification second = step("Verificação financeira", "review");
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação da chefia", "review"), second);
         Person rui = person("Rui Matos");
@@ -177,7 +191,7 @@ class DecisionsIT {
 
     @Test
     void onceTheStepBeforeIsDecidedAgainTheLateReviewerIsToldWhoDidIt() {
-        StepSpecification second = step("Verificação financeira", "final-validation");
+        StepSpecification second = step("Verificação financeira", "review");
         ProcedureSeed.Submitted submitted =
                 submit(step("Pedido", "submission"), step("Validação da chefia", "review"), second);
         Person rui = person("Rui Matos");
@@ -242,8 +256,7 @@ class DecisionsIT {
 
     @Test
     void ofTwoPeopleTakingTheTaskAtTheSameTimeOnlyOneDoes() throws Exception {
-        ProcedureSeed.Submitted submitted =
-                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
         Queue<String> racers = new ConcurrentLinkedQueue<>(List.of("primeira", "segundo"));
 
         List<Boolean> took = Flows.race(() -> {
@@ -260,8 +273,7 @@ class DecisionsIT {
 
     @Test
     void ofTwoApprovalsAtTheSameTimeOnlyOneCounts() throws Exception {
-        ProcedureSeed.Submitted submitted =
-                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
         Person carla = person("carla");
         decisions.take(submitted.task(), carla);
 
@@ -280,8 +292,7 @@ class DecisionsIT {
 
     @Test
     void onlyWhoTookTheTaskMayApproveIt() {
-        ProcedureSeed.Submitted submitted =
-                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
         decisions.take(submitted.task(), person("carla"));
 
         assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), person("outra")))
@@ -290,8 +301,7 @@ class DecisionsIT {
 
     @Test
     void anUntakenTaskCannotBeApproved() {
-        ProcedureSeed.Submitted submitted =
-                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
 
         assertThatThrownBy(() -> decisions.approve(submitted.task(), Map.of(), person("carla")))
                 .isInstanceOf(NotAllowedException.class);
@@ -299,8 +309,7 @@ class DecisionsIT {
 
     @Test
     void releasingGivesTheTaskBackToEveryCandidateAndOnlyWhoTookItMay() {
-        ProcedureSeed.Submitted submitted =
-                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
         decisions.take(submitted.task(), person("carla"));
 
         assertThatThrownBy(() -> decisions.release(submitted.task(), person("outra")))
@@ -327,8 +336,7 @@ class DecisionsIT {
 
     @Test
     void takingATaskOneHasChangesNothing() {
-        ProcedureSeed.Submitted submitted =
-                submit(step("Pedido", "submission"), step("Validação final", "final-validation"));
+        ProcedureSeed.Submitted submitted = submit(step("Pedido", "submission"), step("Validação final", "review"));
         decisions.take(submitted.task(), person("carla"));
 
         assertThat(decisions.take(submitted.task(), person("carla"))).isPresent();

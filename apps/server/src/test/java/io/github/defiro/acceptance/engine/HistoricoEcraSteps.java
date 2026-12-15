@@ -30,8 +30,8 @@ public class HistoricoEcraSteps {
     @Autowired
     ReviewScreenSteps screen;
 
-    @Quando("{person} revê o pedido {string}")
-    public void reveOPedido(String person, String reference) {
+    // «{person} revê o pedido {string}» is ValidacaoFinalScreenSteps': it clicks «Rever» the same way
+    void reveOPedido(String person, String reference) {
         screen.reviewsTheRequest(person, reference);
     }
 

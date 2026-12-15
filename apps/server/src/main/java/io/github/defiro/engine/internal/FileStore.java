@@ -14,6 +14,6 @@ interface FileStore {
 
     Optional<byte[]> get(String key);
 
-    /** Forgets the bytes of a file removed before it was submitted (UC15). */
+    /** Removes the bytes kept by the key, if there are any: a file removed before it was submitted (UC15), or a generated document never recorded (UC22). */
     void delete(String key);
 }

@@ -52,7 +52,11 @@ public final class WebBrowser implements AutoCloseable {
     static BrowserType.LaunchOptions launchOptions() {
         boolean headed = Boolean.getBoolean("playwright.headed");
         double slowMo = Double.parseDouble(System.getProperty("playwright.slowMo", headed ? "500" : "0"));
-        return new BrowserType.LaunchOptions().setHeadless(!headed).setSlowMo(slowMo);
+        // The full Chromium, which shows PDFs even headless; the headless shell cannot (UC23)
+        return new BrowserType.LaunchOptions()
+                .setChannel("chromium")
+                .setHeadless(!headed)
+                .setSlowMo(slowMo);
     }
 
     public Page page() {

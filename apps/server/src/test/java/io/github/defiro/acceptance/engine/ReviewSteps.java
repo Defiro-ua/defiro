@@ -26,6 +26,7 @@ public class ReviewSteps {
     private static final String INBOX = "/api/engine/inbox";
     private static final String PROCEDURES = "/api/engine/procedures/";
     private static final String TASKS = "/api/engine/tasks/";
+    private static final String FINAL_VALIDATION = "Validação final";
 
     private final People people = new People();
     // The task of each step, by the step's name, as the request reaches it.
@@ -350,6 +351,17 @@ public class ReviewSteps {
         UUID task = taskOf(step);
         people.of(person).request().post(TASKS + task + "/take");
         var approval = people.of(person).request();
+        // The last step of these workflows is a final validation, which is closed, not approved (UC22)
+        if (FINAL_VALIDATION.equals(step) && answers == null) {
+            decided(
+                    person,
+                    task,
+                    actedFrom,
+                    approval.contentType(io.restassured.http.ContentType.JSON)
+                            .body(Map.of("datesAccepted", true))
+                            .post(TASKS + task + "/close"));
+            return;
+        }
         if (answers != null) {
             approval =
                     approval.contentType(io.restassured.http.ContentType.JSON).body(Map.of("answers", answers));
@@ -379,6 +391,11 @@ public class ReviewSteps {
         }
     }
 
+    /** A new request is the one these steps follow: the tasks of the earlier one are not its tasks. */
+    void followsANewRequest() {
+        tasks.clear();
+    }
+
     /** The person's browser, signed in. */
     io.github.defiro.acceptance.Browser browserOf(String person) {
         return people.of(person);
@@ -392,6 +409,11 @@ public class ReviewSteps {
     /** The request was resubmitted: it waits at this step, at a new task. */
     void reopened(String step, UUID task) {
         tasks.put(step, task);
+    }
+
+    /** The task of a step, as the request reached it with the scenario's approvals. */
+    UUID taskAt(String step) {
+        return taskOf(step);
     }
 
     /** The task taken last, whose notes the scenario writes, or the one the request waits at. */

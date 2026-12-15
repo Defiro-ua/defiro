@@ -10,7 +10,9 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * TEST ONLY. A request submitted for the review stories (UC17, UC18, UC19), with the reference,
@@ -29,6 +31,8 @@ public class ProcedureSeed {
     private final Procedures procedures;
     private final AuditLog auditLog;
     private final Waits waits;
+    private final GeneratedDocuments generatedDocuments;
+    private final TransactionTemplate transaction;
 
     ProcedureSeed(
             JdbcClient jdbc,
@@ -37,7 +41,9 @@ public class ProcedureSeed {
             Tasks tasks,
             Procedures procedures,
             AuditLog auditLog,
-            Waits waits) {
+            Waits waits,
+            GeneratedDocuments generatedDocuments,
+            PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
         this.versions = versions;
         this.files = files;
@@ -45,6 +51,8 @@ public class ProcedureSeed {
         this.procedures = procedures;
         this.auditLog = auditLog;
         this.waits = waits;
+        this.generatedDocuments = generatedDocuments;
+        this.transaction = new TransactionTemplate(transactions);
     }
 
     /** The submitted request, and the task of the step it waits at. */
@@ -224,6 +232,88 @@ public class ProcedureSeed {
     }
 
     public record Resubmitted(Submitted request, int version, List<UUID> newFiles) {}
+    /**
+     * A file attached to the request as it is now, with the id its answers already name: UC15's
+     * expenses and certificate are answers that hold the ids of their files (UC22's design).
+     */
+    public void attach(Submitted request, UUID id, String filename, byte[] content) {
+        files.store(id, request.procedure(), version(request), filename, content);
+    }
+
+    /**
+     * The request's next version of the data has the same answers but no expenses. Seeded as is: no
+     * history entry, no task changes, as only the data a reviewer opens is under test.
+     */
+    @Transactional
+    public void withoutExpenses(String reference) {
+        UUID procedure = procedures.find(reference).orElseThrow().id();
+        RequestData request = procedures.request(procedure);
+        Map<String, Object> answers = new LinkedHashMap<>(request.answers());
+        answers.remove("despesas");
+        procedures.addVersion(procedure, request.version() + 1, request.requester(), answers);
+    }
+
+    /** The final document of a procedure, as it was stored: its filename and its bytes. */
+    public record StoredDocument(String filename, byte[] content) {}
+
+    /** The final document of the procedure, read from the File store, if it has one. */
+    public Optional<StoredDocument> document(String reference) {
+        UUID procedure = procedures.find(reference).orElseThrow().id();
+        return generatedDocuments
+                .of(procedure)
+                .map(document -> new StoredDocument(document.filename(), generatedDocuments.content(document)));
+    }
+
+    /**
+     * The closed procedure was closed at this time, not now. Its history only ever grows (UC13), so
+     * the approval that closed it keeps the time it was made. The closing entry UC22 writes is added
+     * for whoever approved last, as the seed's stand-in for a closing.
+     */
+    @Transactional
+    public void closedAt(String reference, OffsetDateTime at) {
+        jdbc.sql("update engine.procedure set closed_at = :at where reference = :reference and state = :closed")
+                .param("at", at)
+                .param("reference", reference)
+                .param("closed", Procedures.CLOSED)
+                .update();
+        UUID procedure = procedures.find(reference).orElseThrow().id();
+        auditLog.latest(procedure, Outcome.APPROVED.code()).ifPresent(approved -> {
+            Map<String, Object> details = new LinkedHashMap<>(approved.details());
+            details.put(Closings.DATES_ACCEPTED, false);
+            auditLog.append(
+                    approved.actor(), AuditLog.REVIEWER, procedure, Closings.CLOSED, approved.task(), details, at);
+        });
+    }
+
+    /**
+     * Stands in for UC22: the task is decided as approved, and the procedure closed, by this person
+     * (who took the task), with the entries a closing writes.
+     */
+    public void closed(UUID task, Person person, OffsetDateTime at) {
+        UUID me = person.id();
+        Tasks.Task closing = tasks.find(task).orElseThrow();
+        transaction.executeWithoutResult(status -> {
+            tasks.decide(task, Outcome.APPROVED.code(), me);
+            procedures.close(closing.procedure(), at);
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("name", person.name());
+            details.put("jobTitle", person.jobTitle());
+            details.put("step", closing.step());
+            details.put(Decisions.SENT_NOTES, 0);
+            details.put(Closings.DATES_ACCEPTED, false);
+            auditLog.append(me, AuditLog.REVIEWER, closing.procedure(), Closings.CLOSED, task, details, at);
+        });
+    }
+
+    /** Stands in for UC22: the final document generated when the procedure was closed. */
+    public void generated(String reference, String filename, String mediaType, byte[] content) {
+        UUID procedure = procedures.find(reference).orElseThrow().id();
+        transaction.executeWithoutResult(status -> {
+            String key = generatedDocuments.reserve();
+            generatedDocuments.put(key, content);
+            generatedDocuments.record(procedure, filename, mediaType, key, Files.sha256(content), OffsetDateTime.now());
+        });
+    }
 
     // The version, and who submitted it as they were then
     private static Map<String, Object> said(int version, RequestData.Requester as) {

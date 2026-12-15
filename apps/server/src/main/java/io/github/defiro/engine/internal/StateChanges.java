@@ -79,9 +79,6 @@ final class StateChanges {
             case NewRequests.SUBMITTED -> "Submetido";
             case History.RESUBMITTED -> "Reenviado (versão " + entry.details().get("version") + ")";
             case History.CLOSED -> "Fechado";
-            // UC22 (Bernardo): until the final validation writes «closed», approving the last step
-            // ends the procedure, and that approval is its closing
-            case "approved" -> goesOn ? null : "Fechado";
             case "returned" -> goesOn ? null : "Devolvido para correção";
             case "rejected" -> goesOn ? null : "Rejeitado";
             default -> null;

@@ -46,6 +46,9 @@ public class HistoricoSteps {
     RequestSteps requests;
 
     @Autowired
+    ValidacaoFinalSteps finalValidation;
+
+    @Autowired
     ReviewSteps review;
 
     @Autowired
@@ -79,11 +82,6 @@ public class HistoricoSteps {
     @Dado("que estas pessoas trabalham na organização")
     public void estasPessoasTrabalhamNaOrganizacao(DataTable people) {
         identity.thesePeopleWorkInTheOrganization(english(people));
-    }
-
-    @Dado("o workflow {string} tem o percurso")
-    public void oWorkflowTemOPercurso(String name, DataTable path) {
-        requests.deploy(name, english(path).asMaps());
     }
 
     @Dado("{person} submeteu o pedido {string} de {string} com")
@@ -134,6 +132,10 @@ public class HistoricoSteps {
     // Stands in for UC22 (Bernardo): as the web app does, «Rever» takes the task before the reviewer acts
     @Dado("(que ){person} validou e fechou o pedido {string}")
     public void validouEFechouOPedido(String person, String reference) {
+        if (finalValidation.knows(reference)) {
+            finalValidation.validouEFechou(person, reference);
+            return;
+        }
         review.takesItAt(person, FINAL_STEP);
         closedFrom = Instant.now();
         requests.closed(person, reference);
@@ -142,6 +144,11 @@ public class HistoricoSteps {
 
     @Quando("{person} abre o pedido {string}")
     public void abreOPedido(String person, String reference) {
+        // The same words in UC22, for the requests it seeded itself
+        if (finalValidation.knows(reference)) {
+            finalValidation.abreOPedido(person, reference);
+            return;
+        }
         review.opensTheRequest(person, reference);
         assertThat(review.lastResponse().statusCode())
                 .as(person + " opens " + reference)
@@ -238,6 +245,10 @@ public class HistoricoSteps {
 
     @Então("o histórico mostra {string}")
     public void oHistoricoMostra(String entry) {
+        if (finalValidation.inScenario()) {
+            finalValidation.oHistoricoMostra(entry);
+            return;
+        }
         assertThat(history()).contains(entry);
     }
 

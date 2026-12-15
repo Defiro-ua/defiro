@@ -22,6 +22,7 @@
         <!-- The Keycloak of deploy/compose.yaml, in a test: the same image, in KeycloakIT. -->
         <testcontainers-keycloak.version>4.4.1</testcontainers-keycloak.version>
         <playwright.version>1.65.2</playwright.version>
+        <openhtmltopdf.version>1.2.0</openhtmltopdf.version>
     </properties>
 
     <dependencies>
@@ -63,6 +64,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <!-- Generated documents (UC22): HTML and CSS laid out as PDF, on PDFBox. -->
+        <dependency>
+            <groupId>io.github.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-pdfbox</artifactId>
+            <version>${openhtmltopdf.version}</version>
         </dependency>
         <dependency>
             <groupId>com.github.ben-manes.caffeine</groupId>
