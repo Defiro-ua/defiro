@@ -146,7 +146,8 @@ public class RequestSteps {
                     null,
                     reasons(rows.get(k).get("reasons to return")),
                     reasons(rows.get(k).get("reasons to reject")),
-                    k == 0 ? FORM : List.of()));
+                    k == 0 ? FORM : List.of(),
+                    "yes".equals(rows.get(k).get("sees the NIF and the IBAN in full"))));
         }
         WorkflowSpecification specification = new WorkflowSpecification(
                 WorkflowSpecification.SCHEMA_VERSION, name, code, steps, Flows.asTheDesigner(steps));
@@ -393,12 +394,19 @@ public class RequestSteps {
         };
     }
 
-    /** An answer as the Engine gives it, as the screen shows it: the NIF and the IBAN grouped. */
+    /**
+     * An answer as the Engine gives it, as the screen shows it: the NIF and the IBAN grouped, or with
+     * the dots the Engine masked them with (#109).
+     */
     static String shown(String label, String stored) {
-        if (stored == null) {
-            return null;
+        return stored == null ? null : shownAs(question(label).type(), stored);
+    }
+
+    static String shownAs(String type, String stored) {
+        if (stored.contains("•")) {
+            return stored;
         }
-        return switch (question(label).type()) {
+        return switch (type) {
             case DATE -> LocalDate.parse(stored).format(SHOWN_DATE);
             case DATE_TIME -> LocalDateTime.parse(stored).format(SHOWN_DATE_TIME);
             case NIF -> grouped(stored, 3);

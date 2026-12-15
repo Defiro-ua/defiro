@@ -270,6 +270,13 @@ public class ReviewSteps {
                 .isEqualTo(otherAnswer);
     }
 
+    // The whole answer of the server, as the browser's network tab shows it
+    @Then("nothing the server sent him has {string} or {string}")
+    public void nothingTheServerSentHas(String value, String otherValue) {
+        assertThat(response.statusCode()).as("the request opens").isEqualTo(200);
+        assertThat(response.asString()).doesNotContain(value).doesNotContain(otherValue);
+    }
+
     @Then("(s)he sees the files {string} and {string}")
     public void seesTheFiles(String file, String otherFile) {
         assertThat(request().getList("files.filename", String.class)).contains(file, otherFile);

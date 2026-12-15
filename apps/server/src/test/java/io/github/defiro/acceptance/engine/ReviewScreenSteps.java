@@ -90,8 +90,8 @@ public class ReviewScreenSteps {
         assertThat(notice(text)).isVisible();
     }
 
-    @Then("next to {string} she reads «{}»")
-    public void nextToSheReads(String label, String text) {
+    @Then("next to {string} (s)he reads «{}»")
+    public void nextToTheyRead(String label, String text) {
         assertThat(rowOf(label)).containsText(text);
     }
 

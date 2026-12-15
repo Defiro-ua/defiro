@@ -64,8 +64,15 @@ Feature: Approve a document
 
     Scenario: The request shows its data and files
       When Rui Matos opens the request "AC-2026-0147"
-      Then he sees the answer "Lisboa" for "Destino" and "PT50 0035 0000 1234 5678 9016 3" for "IBAN"
+      # The NIF and the IBAN are masked at a step the workflow does not mark (#109), as in the mockup
+      Then he sees the answer "Lisboa" for "Destino" and "PT50 •••• 9016 3" for "IBAN"
       And he sees the files "bilhete_comboio.pdf" and "fatura_hotel.pdf"
+
+    @browser
+    Scenario: The NIF and the IBAN are masked on the screen too
+      When Rui Matos reviews the request "AC-2026-0147"
+      Then next to "NIF" he reads «••• ••• 414»
+      And next to "IBAN" he reads «PT50 •••• 9016 3»
 
     Scenario: The request shows the path with the current step
       When Rui Matos opens the request "AC-2026-0147"

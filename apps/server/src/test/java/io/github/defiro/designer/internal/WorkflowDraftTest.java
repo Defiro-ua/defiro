@@ -694,16 +694,13 @@ class WorkflowDraftTest {
     }
 
     @Test
-    void theRequestIsNotMarkedAsTheRequesterAlwaysSeesTheirOwn() {
+    void aMarkOnTheRequestIsNoProblemAsTheRequesterAlwaysSeesTheirOwn() {
         WorkflowDraft draft = withSteps(complete("Validação da chefia"));
         List<Step> path = new ArrayList<>(draft.steps());
         path.set(0, path.getFirst().withSeesProtectedFields(true));
 
         assertThat(new WorkflowDraft(draft.name(), path).problems(CATALOGUE, GROUPS))
-                .containsExactly(
-                        new Problem(
-                                "steps[0].seesProtectedFields",
-                                "Passo 1 («Pedido»): quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido."));
+                .isEmpty();
     }
 
     /** "Ajudas de custo": the request, then these steps. */
