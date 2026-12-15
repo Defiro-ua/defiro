@@ -13,7 +13,8 @@ import java.util.List;
  *     review step, what its reviewer records, if anything
  * @param seesProtectedFields whether whoever handles the step sees the NIF and the IBAN in full;
  *     every other step sees them masked, and the requester always sees their own (pending
- *     alterations §2.3). False in a specification from before it, so none shows them in full
+ *     alterations §2.3), so on the request it changes nothing. False in a specification from
+ *     before it, so none shows them in full
  */
 public record StepSpecification(
         String id,

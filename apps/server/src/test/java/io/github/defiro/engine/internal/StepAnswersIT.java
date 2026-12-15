@@ -150,7 +150,9 @@ class StepAnswersIT {
                 List.of(),
                 List.of(
                         new FieldSpecification("nif", "NIF", "nif", false, List.of()),
-                        new FieldSpecification("iban", "IBAN", "iban", true, List.of())));
+                        new FieldSpecification("iban", "IBAN", "iban", true, List.of())),
+                // It sees them in full (#109)
+                true);
         List<StepSpecification> steps = List.of(request, review);
         deployment.deploy(
                 new WorkflowSpecification(

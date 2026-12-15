@@ -62,7 +62,8 @@ export type Step = {
   fields: Field[]
   /**
    * Whether whoever handles the step sees the NIF and the IBAN in full: the other steps see them
-   * masked, and the requester always sees their own (pending alterations §2.3). Unmarked when missing
+   * masked, and the requester always sees their own (pending alterations §2.3), so on the request it
+   * changes nothing. Unmarked when missing
    */
   seesProtectedFields?: boolean
 }
@@ -400,14 +401,7 @@ export function problemsOf(d: Draft): Problem[] {
     const where = named + ': '
     if (blank(s.name)) problems.push({ field: `${field}.name`, message: where + 'falta o nome.' })
     if (blank(s.handledBy)) problems.push({ field: `${field}.handledBy`, message: where + 'escolha quem trata.' })
-    if (isRequest(s)) {
-      if (s.seesProtectedFields)
-        problems.push({
-          field: `${field}.seesProtectedFields`,
-          message: where + 'quem faz o pedido vê sempre o NIF e o IBAN por inteiro, por isso só se marca um passo que trata o pedido.',
-        })
-      return
-    }
+    if (isRequest(s)) return
     if (s.deadline === null) problems.push({ field: `${field}.deadline`, message: where + 'indique o prazo legal, de 1 a 90 dias úteis.' })
     else if (!Number.isInteger(s.deadline) || s.deadline < 1 || s.deadline > 90)
       problems.push({ field: `${field}.deadline`, message: where + 'o prazo legal tem de ser de 1 a 90 dias úteis.' })
