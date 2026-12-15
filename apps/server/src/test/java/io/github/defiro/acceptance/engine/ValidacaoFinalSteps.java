@@ -101,7 +101,9 @@ public class ValidacaoFinalSteps {
         final String reference;
         final String requester;
         final List<Map<String, String>> answers;
-        final List<Map<String, Object>> expenses = new ArrayList<>();
+        final List<String> expenses = new ArrayList<>();
+        // «Valor a reembolsar», as Finance answers it at «Verificação financeira»
+        String toReimburse;
         final Map<UUID, String> files = new LinkedHashMap<>();
         final Map<String, UUID> tasks = new HashMap<>();
         UUID certificate;
@@ -126,18 +128,18 @@ public class ValidacaoFinalSteps {
         pedidos.put(reference, current);
     }
 
-    // As UC15 will keep them (UC22's design): ISO dates, the amount a decimal string in euros
-    @E("com as despesas")
-    public void comAsDespesas(DataTable expenses) {
-        for (Map<String, String> row : expenses.asMaps()) {
-            Map<String, Object> expense = new LinkedHashMap<>();
-            expense.put("tipo", row.get("tipo"));
-            expense.put("desc", row.get("descrição"));
-            expense.put("data", LocalDate.parse(row.get("data"), SHOWN_DATE).toString());
-            expense.put("valor", euros(row.get("valor")));
-            expense.put("comprovativo", file(row.get("comprovativo")).toString());
-            current.expenses.add(expense);
+    // «Despesas» is a files question (#94): it keeps the receipts' ids
+    @E("com os comprovativos de despesas")
+    public void comOsComprovativos(DataTable receipts) {
+        for (String filename : receipts.asList()) {
+            current.expenses.add(file(filename).toString());
         }
+    }
+
+    // A question of Finance's step (#93): the request's own copy of the workflow asks it
+    @E("a Divisão Financeira indica {string} em «Valor a reembolsar»")
+    public void indicaOValorAReembolsar(String value) {
+        current.toReimburse = euros(value);
     }
 
     @E("com o certificado de presença {string}")
@@ -155,7 +157,12 @@ public class ValidacaoFinalSteps {
         for (Pedido pedido : pedidos.values()) {
             submit(pedido);
             approve(managerOf(pedido.requester), pedido, path.get(1));
-            approve(finance, pedido, path.get(2));
+            Map<String, Object> answers = Map.of();
+            if (pedido.toReimburse != null) {
+                seed.ask(pedido.submitted, path.get(2), VALOR_ID, "Valor a reembolsar", "number");
+                answers = Map.of(VALOR_ID, new java.math.BigDecimal(pedido.toReimburse));
+            }
+            approve(finance, pedido, path.get(2), answers);
             assertThat(pedido.tasks)
                     .as(pedido.reference + " reached " + FINAL_VALIDATION)
                     .containsKey(FINAL_VALIDATION);
@@ -510,6 +517,10 @@ public class ValidacaoFinalSteps {
 
     // As the inbox does: «Rever», then «Aprovar»
     private void approve(String person, Pedido pedido, String step) {
+        approve(person, pedido, step, Map.of());
+    }
+
+    private void approve(String person, Pedido pedido, String step, Map<String, Object> answers) {
         UUID task = step.equals(requests.path(workflow).get(1)) ? pedido.submitted.task() : pedido.tasks.get(step);
         assertThat(task).as("the task of " + step).isNotNull();
         pedido.tasks.put(step, task);
@@ -517,7 +528,11 @@ public class ValidacaoFinalSteps {
         assertThat(browser.request().post(TASKS + task + "/take").statusCode())
                 .as(person + " takes " + pedido.reference)
                 .isEqualTo(200);
-        Response approved = browser.request().post(TASKS + task + "/approve");
+        var request = browser.request();
+        if (!answers.isEmpty()) {
+            request = request.contentType(io.restassured.http.ContentType.JSON).body(Map.of("answers", answers));
+        }
+        Response approved = request.post(TASKS + task + "/approve");
         assertThat(approved.statusCode())
                 .as(person + " approves " + pedido.reference)
                 .isEqualTo(200);
@@ -642,6 +657,8 @@ public class ValidacaoFinalSteps {
     }
 
     // «43,20 €» as UC15 keeps it, «43.20»
+    private static final String VALOR_ID = "valor_reembolsar";
+
     private static String euros(String shown) {
         return shown.replace("€", "").replace(" ", "").replace(",", ".").strip();
     }

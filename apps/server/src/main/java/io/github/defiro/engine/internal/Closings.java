@@ -3,8 +3,10 @@ package io.github.defiro.engine.internal;
 import io.github.defiro.engine.internal.Procedures.Procedure;
 import io.github.defiro.engine.internal.Tasks.Task;
 import io.github.defiro.engine.internal.Workflows.End;
+import io.github.defiro.spec.FieldSpecification;
 import io.github.defiro.spec.StepSpecification;
 import io.github.defiro.spec.WorkflowSpecification;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
@@ -47,6 +49,7 @@ class Closings {
     private final AuditLog auditLog;
     private final GeneratedDocuments documents;
     private final OrderRenderer renderer;
+    private final StepAnswers stepAnswers;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
@@ -59,6 +62,7 @@ class Closings {
             AuditLog auditLog,
             GeneratedDocuments documents,
             OrderRenderer renderer,
+            StepAnswers stepAnswers,
             Clock clock,
             PlatformTransactionManager transactions) {
         this.tasks = tasks;
@@ -69,6 +73,7 @@ class Closings {
         this.auditLog = auditLog;
         this.documents = documents;
         this.renderer = renderer;
+        this.stepAnswers = stepAnswers;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactions);
     }
@@ -121,6 +126,7 @@ class Closings {
                     specification.name(),
                     procedure.reference(),
                     request,
+                    toReimburse(procedure.id(), specification),
                     new ReimbursementOrder.Closer(person.name(), person.jobTitle()),
                     now));
             // 3. Reserve a key, then store the bytes there: nothing points at them yet
@@ -201,5 +207,21 @@ class Closings {
 
     private static Closed closed(Task task, Procedure procedure, String filename, RequestData.Requester requester) {
         return new Closed(task.id(), procedure.reference(), filename, requester.name(), requester.jobTitle());
+    }
+
+    // «Valor a reembolsar» of the last approval that answered it: Finance's, at its review step
+    private BigDecimal toReimburse(UUID procedure, WorkflowSpecification specification) {
+        BigDecimal value = null;
+        for (StepAnswers.Given given : stepAnswers.approved(procedure, specification)) {
+            for (FieldSpecification question :
+                    Workflows.step(specification, given.step()).fields()) {
+                if (ReimbursementOrder.VALOR_A_REEMBOLSAR.equalsIgnoreCase(
+                                question.label().strip())
+                        && given.answers().get(question.id()) instanceof Number number) {
+                    value = new BigDecimal(number.toString());
+                }
+            }
+        }
+        return value;
     }
 }

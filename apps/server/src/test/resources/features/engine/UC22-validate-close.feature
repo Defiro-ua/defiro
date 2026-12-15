@@ -49,12 +49,13 @@ Funcionalidade: Validar e fechar um procedimento
       | Transporte            | Viatura própria                         |
       | NIF                   | 211 908 374                             |
       | IBAN                  | PT50 0018 0003 3456 1234 0987 1         |
-    # As despesas e o certificado são de UC15 (por construir): UC22 define o que precisa deles (ver o desenho).
-    E com as despesas
-      | tipo        | descrição                 | data       | valor   | comprovativo          |
-      | Quilómetros | 120 km em viatura própria | 23/10/2026 | 43,20 € | mapa_quilometros.pdf  |
-      | Alojamento  | 1 noite                   | 23/10/2026 | 62,00 € | fatura_alojamento.pdf |
+    # «Despesas» é uma pergunta de ficheiros (#94): só os comprovativos, sem valores. O valor a pagar
+    #   indica-o a Divisão Financeira, em «Valor a reembolsar», no seu passo (#93).
+    E com os comprovativos de despesas
+      | mapa_quilometros.pdf  |
+      | fatura_alojamento.pdf |
     E com o certificado de presença "certificado_presenca.pdf"
+    E a Divisão Financeira indica "200,50 €" em «Valor a reembolsar»
     E Marta Lopes submeteu o pedido "AC-2026-0119" para "Ajudas de custo" com
       | campo                 | resposta                        |
       | Motivo                | Formação                        |
@@ -67,11 +68,11 @@ Funcionalidade: Validar e fechar um procedimento
       | Transporte            | Transportes públicos            |
       | NIF                   | 245 110 963                     |
       | IBAN                  | PT50 0010 0000 2233 4455 6677 8 |
-    E com as despesas
-      | tipo       | descrição                   | data       | valor    | comprovativo           |
-      | Autocarro  | Aveiro – Braga, ida e volta | 02/11/2026 | 21,50 €  | bilhetes_autocarro.pdf |
-      | Alojamento | 2 noites                    | 02/11/2026 | 118,00 € | fatura_hotel.pdf       |
+    E com os comprovativos de despesas
+      | bilhetes_autocarro.pdf |
+      | fatura_hotel.pdf       |
     E com o certificado de presença "certificado_congresso.pdf"
+    E a Divisão Financeira indica "282,45 €" em «Valor a reembolsar»
     E os dois pedidos foram aprovados pela chefia de cada um e por Carla Dias, e estão em «Validação final»
     # Decidir exige ter aceitado a tarefa («Rever»), como em UC17.
     E Joana Pires aceitou os dois na sua caixa de tarefas
@@ -202,31 +203,28 @@ Funcionalidade: Validar e fechar um procedimento
   Regra: Fechar gera o documento final, a ordem de reembolso, e arquiva o procedimento
     # O PDF é gerado uma vez, ao fechar, com o papel timbrado da CMA, e guardado. Nunca é gerado de novo.
     # Fechar é tudo ou nada: ou o procedimento fica fechado e com o seu documento, ou nada muda.
-    # Os montantes: 47,65 € por dia (o valor do protótipo), contando os dias da deslocação, com o da
-    #   partida e o do regresso, mesmo quando as datas do certificado foram aceites como estão.
+    # O total é o «Valor a reembolsar» que a Divisão Financeira indicou no seu passo (benny, 15/12/2026):
+    #   a defiro não o calcula. Se nenhum passo o perguntou, a ordem diz «Não indicado».
     # O requerente aparece como estava ao submeter; quem fecha, como está ao fechar.
 
     Cenário: Fechar guarda a ordem de reembolso
       Quando Joana Pires valida e fecha o pedido "AC-2026-0122" a 22/11/2026
       Então o procedimento "AC-2026-0122" está fechado, com o documento "ordem_reembolso_AC-2026-0122.pdf"
       E o documento mostra
-        | linha                    | valor                                                  |
-        | Requerente               | Pedro Sousa (Técnico Superior)                         |
-        | Unidade orgânica         | Divisão de Ambiente                                    |
-        | NIF                      | 211 908 374                                            |
-        | IBAN                     | PT50 0018 0003 3456 1234 0987 1                        |
-        | Deslocação               | Coimbra · Formação                                     |
-        | Período                  | 23/10/2026 08:00 a 24/10/2026 18:30                    |
-        | Ajudas de custo · 2 dias | 95,30 €                                                |
-        | Despesas com fatura      | 105,20 €                                               |
-        | Total a reembolsar       | 200,50 €                                               |
-        | Validado por             | Joana Pires (Técnica de Recursos Humanos) a 22/11/2026 |
+        | linha                     | valor                                                  |
+        | Requerente                | Pedro Sousa (Técnico Superior)                         |
+        | Unidade orgânica          | Divisão de Ambiente                                    |
+        | NIF                       | 211 908 374                                            |
+        | IBAN                      | PT50 0018 0003 3456 1234 0987 1                        |
+        | Deslocação                | Coimbra · Formação                                     |
+        | Período                   | 23/10/2026 08:00 a 24/10/2026 18:30                    |
+        | Comprovativos de despesas | 2 juntos                                               |
+        | Total a reembolsar        | 200,50 €                                               |
+        | Validado por              | Joana Pires (Técnica de Recursos Humanos) a 22/11/2026 |
 
-    Cenário: Com as datas aceites como estão, pagam-se os dias da deslocação
+    Cenário: Com as datas aceites como estão, o total é o que a Divisão Financeira indicou
       Quando Joana Pires valida e fecha o pedido "AC-2026-0119", confirmando as datas
-      Então o documento de "AC-2026-0119" mostra "Ajudas de custo · 3 dias" como "142,95 €"
-      E mostra "Despesas com fatura" como "139,50 €"
-      E mostra "Total a reembolsar" como "282,45 €"
+      Então o documento de "AC-2026-0119" mostra "Total a reembolsar" como "282,45 €"
 
     Cenário: Só quem trata a validação final fecha
       Quando Carla Dias valida e fecha o pedido "AC-2026-0122"

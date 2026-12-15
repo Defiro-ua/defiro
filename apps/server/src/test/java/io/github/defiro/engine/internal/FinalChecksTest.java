@@ -11,16 +11,13 @@ import org.junit.jupiter.api.Test;
 
 class FinalChecksTest {
 
-    static Map<String, Object> expense(String receipt) {
-        Map<String, Object> row = new HashMap<>();
-        row.put("tipo", "Alimentação");
-        row.put("valor", "24.10");
-        row.put("comprovativo", receipt);
-        return row;
+    // «Despesas» is a files question (#94): its answer is the receipts' ids
+    static String expense(String receipt) {
+        return receipt;
     }
 
     static Map<String, Object> answers(
-            String partida, String regresso, String certIni, String certFim, List<Map<String, Object>> expenses) {
+            String partida, String regresso, String certIni, String certFim, List<String> expenses) {
         Map<String, Object> answers = new HashMap<>();
         answers.put("partida", partida);
         answers.put("regresso", regresso);
@@ -109,9 +106,9 @@ class FinalChecksTest {
     }
 
     @Test
-    void anExpenseWithoutReceiptIsNotCounted() {
+    void anEmptyFileIdIsNotCounted() {
         var base = matching();
-        base.put("despesas", List.of(expense("f1"), expense(null), expense("  ")));
+        base.put("despesas", java.util.Arrays.asList(expense("f1"), expense(null), expense("  ")));
 
         assertThat(FinalChecks.of(base).get(1).message()).isEqualTo("1 comprovativo junto.");
     }

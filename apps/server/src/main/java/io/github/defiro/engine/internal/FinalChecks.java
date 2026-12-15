@@ -64,20 +64,12 @@ final class FinalChecks {
     }
 
     private static Check receipts(Map<String, Object> answers) {
-        long count = answers.get("despesas") instanceof List<?> rows
-                ? rows.stream().filter(FinalChecks::hasReceipt).count()
-                : 0;
+        long count = ReimbursementOrder.receipts(answers.get(ReimbursementOrder.DESPESAS));
         if (count == 0) {
             return new Check(RECEIPTS, false, "Não há comprovativos.", null, List.of());
         }
         var message = count == 1 ? "1 comprovativo junto." : count + " comprovativos juntos.";
         return new Check(RECEIPTS, true, message, null, List.of());
-    }
-
-    private static boolean hasReceipt(Object row) {
-        return row instanceof Map<?, ?> expense
-                && expense.get("comprovativo") instanceof String receipt
-                && !receipt.isBlank();
     }
 
     /** The day of an ISO date or date-time answer, or null when it is missing or not ISO. */

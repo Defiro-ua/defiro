@@ -9,17 +9,13 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
 
 /**
  * The reimbursement order (UC22): the document a closed «Ajudas de custo» procedure leaves, as data for
  * {@link LetterheadPdf}. The allowance is paid per calendar day of the trip, both ends included.
  */
 final class ReimbursementOrder {
-
-    static final BigDecimal DAILY_ALLOWANCE = new BigDecimal("47.65");
 
     private static final ZoneId LISBON = ZoneId.of("Europe/Lisbon");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -32,19 +28,31 @@ final class ReimbursementOrder {
 
     private ReimbursementOrder() {}
 
+    /** The request's files question with the expenses' receipts (#94). */
+    static final String DESPESAS = "despesas";
+
+    /** The label of Finance's question with the amount to pay (#93). */
+    static final String VALOR_A_REEMBOLSAR = "Valor a reembolsar";
+
     static String filename(String reference) {
         return "ordem_reembolso_" + reference + ".pdf";
     }
 
-    /** @throws IllegalArgumentException if an expense's {@code valor} is missing or not a decimal */
-    static Document of(String workflow, String reference, RequestData request, Closer closer, OffsetDateTime closedAt) {
+    /**
+     * @param toReimburse «Valor a reembolsar», as Finance answered it at its review step (benny,
+     *     2026-12-15): the order's total; null when no step asked it
+     */
+    static Document of(
+            String workflow,
+            String reference,
+            RequestData request,
+            BigDecimal toReimburse,
+            Closer closer,
+            OffsetDateTime closedAt) {
         var answers = request.answers();
         var departure = LocalDateTime.parse((String) answers.get("partida"));
         var back = LocalDateTime.parse((String) answers.get("regresso"));
-        long days = days(departure, back);
-        var allowance = DAILY_ALLOWANCE.multiply(BigDecimal.valueOf(days));
-        var expenses = expenses(answers.get("despesas"));
-        var total = allowance.add(expenses);
+        long receipts = receipts(answers.get(DESPESAS));
         var requester = request.requester();
 
         return new Document(
@@ -71,10 +79,11 @@ final class ReimbursementOrder {
                                 "Montantes",
                                 List.of(
                                         new Row(
-                                                "Ajudas de custo · " + days + (days == 1 ? " dia" : " dias"),
-                                                euros(allowance)),
-                                        new Row("Despesas com fatura", euros(expenses)),
-                                        new Row("Total a reembolsar", euros(total)))),
+                                                "Comprovativos de despesas",
+                                                receipts == 1 ? "1 junto" : receipts + " juntos"),
+                                        new Row(
+                                                "Total a reembolsar",
+                                                toReimburse == null ? "Não indicado" : euros(toReimburse)))),
                         new Section(
                                 "Validação",
                                 List.of(new Row(
@@ -96,30 +105,13 @@ final class ReimbursementOrder {
         return (cents.signum() < 0 ? "-" : "") + whole + "," + plain.substring(point + 1) + " €";
     }
 
-    /** The calendar days of the trip, the departure's and the return's included. */
-    static long days(LocalDateTime departure, LocalDateTime back) {
-        return ChronoUnit.DAYS.between(departure.toLocalDate(), back.toLocalDate()) + 1;
-    }
-
-    private static BigDecimal expenses(Object despesas) {
-        var sum = BigDecimal.ZERO;
-        if (despesas != null) {
-            if (!(despesas instanceof List<?> list)) {
-                throw new IllegalArgumentException("«despesas» is not a list: " + despesas);
-            }
-            for (var item : list) {
-                var valor = item instanceof Map<?, ?> row ? row.get("valor") : null;
-                if (valor == null) {
-                    throw new IllegalArgumentException("An expense without «valor»");
-                }
-                try {
-                    sum = sum.add(new BigDecimal(valor.toString().trim()));
-                } catch (NumberFormatException e) {
-                    throw new IllegalArgumentException("An expense with an invalid «valor»: " + valor, e);
-                }
-            }
-        }
-        return sum;
+    /** The receipts the requester attached in «Despesas», a files question: the files' ids. */
+    static long receipts(Object despesas) {
+        return despesas instanceof List<?> files
+                ? files.stream()
+                        .filter(file -> file instanceof String id && !id.isBlank())
+                        .count()
+                : 0;
     }
 
     private static String named(String name, String jobTitle) {

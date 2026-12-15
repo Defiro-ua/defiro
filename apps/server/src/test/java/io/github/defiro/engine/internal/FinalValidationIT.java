@@ -524,7 +524,7 @@ class FinalValidationIT {
                 .andExpect(status().isUnprocessableContent());
     }
 
-    // As AC-2026-0122: Coimbra, 23 to 24 October, two expenses with their receipts, and the
+    // As AC-2026-0122: Coimbra, 23 to 24 October, two receipts of expenses, and the
     // certificate's last day
     private static Map<String, Object> answers(String certFim) {
         Map<String, Object> answers = new LinkedHashMap<>();
@@ -538,29 +538,7 @@ class FinalValidationIT {
         answers.put("iban", "PT50 0018 0003 3456 1234 0987 1");
         answers.put(
                 "despesas",
-                List.of(
-                        Map.of(
-                                "tipo",
-                                "Transporte",
-                                "desc",
-                                "Comboio",
-                                "data",
-                                "2026-10-23",
-                                "valor",
-                                "43.20",
-                                "comprovativo",
-                                UUID.randomUUID().toString()),
-                        Map.of(
-                                "tipo",
-                                "Alojamento",
-                                "desc",
-                                "Hotel",
-                                "data",
-                                "2026-10-23",
-                                "valor",
-                                "62.00",
-                                "comprovativo",
-                                UUID.randomUUID().toString())));
+                List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString()));
         return answers;
     }
 
