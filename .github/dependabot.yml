@@ -1,9 +1,9 @@
 version: 2
 
 # Version updates go to develop, the integration branch, like any feature: they reach main with the
-# next release. Dependabot reads this file only from main, so changes to it must be merged there.
-# Security updates ignore target-branch and always go to main; merge main back into develop after
-# each one, as with a hotfix.
+# next release. Dependabot reads this file from the default branch, develop, so a change to it
+# applies as soon as it merges there. Security updates ignore target-branch and go to the default
+# branch too.
 updates:
   - package-ecosystem: maven
     directory: /
@@ -25,6 +25,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # All the week's action bumps in one PR: they are low risk (pinned SHAs of CI actions), and
+    # develop wants a branch up to date before it merges, so separate PRs each need another CI run.
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns: ["*"]
 
   - package-ecosystem: npm
     directory: /apps/web
