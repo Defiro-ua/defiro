@@ -32,7 +32,13 @@ class Files {
 
     @Transactional
     StoredFile store(UUID procedure, int version, String filename, byte[] content) {
-        StoredFile file = new StoredFile(UUID.randomUUID(), procedure, version, filename, sha256(content));
+        return store(UUID.randomUUID(), procedure, version, filename, content);
+    }
+
+    /** As {@link #store(UUID, int, String, byte[])}, with the file's id given, as answers may name it. */
+    @Transactional
+    StoredFile store(UUID id, UUID procedure, int version, String filename, byte[] content) {
+        StoredFile file = new StoredFile(id, procedure, version, filename, Files.sha256(content));
         String key = storageKey(file.id());
         jdbc.sql("""
                         insert into engine.file (id, procedure, version, filename, storage_key, sha256)

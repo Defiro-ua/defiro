@@ -35,6 +35,11 @@ public class SettableClock extends Clock {
         now = Clock.fixed(day.atTime(LocalTime.NOON).atZone(LISBON).toInstant(), LISBON);
     }
 
+    /** From now on it is this instant, until the scenario ends. */
+    public void setTo(Instant instant) {
+        now = Clock.fixed(instant, LISBON);
+    }
+
     public void reset() {
         now = Clock.system(LISBON);
     }

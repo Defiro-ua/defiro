@@ -35,7 +35,22 @@ public class Organization {
 
     /** Registers someone in defiro, with their manager, and gives them an account; role may be null. */
     public UUID employ(String name, String unit, String jobTitle, String manager, String role) {
-        UUID person = people().register(name, email(name), unit, jobTitle, manager == null ? null : known(manager));
+        UUID managerId = manager == null ? null : known(manager);
+        // Someone named as the manager on an earlier row is known already, by name only: fill them in
+        UUID person = registered(name)
+                .map(known -> {
+                    jdbc.sql("""
+                                    update identity.app_user
+                                    set department = :unit, job_title = :jobTitle, manager_id = :manager
+                                    where id = :id""")
+                            .param("unit", unit)
+                            .param("jobTitle", jobTitle)
+                            .param("manager", managerId)
+                            .param("id", known)
+                            .update();
+                    return known;
+                })
+                .orElseGet(() -> people().register(name, email(name), unit, jobTitle, managerId));
         if (role != null) {
             people().grant(person, role);
         }

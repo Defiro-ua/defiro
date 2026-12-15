@@ -135,7 +135,9 @@ class Requests {
             boolean mine,
             Map<String, Destination> outcomes,
             List<StepAnswered> stepAnswers,
-            StepForm stepForm) {}
+            StepForm stepForm,
+            boolean finalValidation,
+            List<FinalChecks.Check> checks) {}
 
     /**
      * The request, or empty if there is none with this reference in which the person takes part. A
@@ -164,6 +166,10 @@ class Requests {
                             .map(Tasks.OpenTask::reviewer)
                             .orElse(null);
                     boolean mine = procedure.requester().equals(me);
+                    boolean finalValidation = Procedures.IN_PROGRESS.equals(procedure.state())
+                            && Closings.FINAL_VALIDATION.equals(Workflows.step(specification, procedure.currentStep())
+                                    .plugin()
+                                    .name());
                     boolean seesAnswers = seesAnswers(procedure, person);
                     boolean seesInFull = seesInFull(procedure, specification, me, candidateOf.isPresent());
                     return new Request(
@@ -204,7 +210,10 @@ class Requests {
                             seesAnswers ? stepAnswers(procedure, specification, seesInFull) : List.of(),
                             candidateOf
                                     .map(open -> stepForm(procedure, specification, me))
-                                    .orElse(null));
+                                    .orElse(null),
+                            finalValidation,
+                            // Only a candidate of the open final-validation task sees them
+                            finalValidation && candidateOf.isPresent() ? FinalChecks.of(request.answers()) : List.of());
                 });
     }
 

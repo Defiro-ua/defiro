@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dateTime, decidedNotice } from './notices'
+import { closedNotice, closedState, closeFailed, dateTime, decidedNotice } from './notices'
 
 describe('the review notices and dates', () => {
   it('shows a date and time as the prototype does, in the organization’s time', () => {
@@ -41,5 +41,38 @@ describe('the review notices and dates', () => {
   it('tells the same way where any decision went', () => {
     expect(decidedNotice('returned', 'AC-2026-0147', review, requester).texto).toMatch(/seguiu para o passo «Verificação financeira»/)
     expect(decidedNotice('approved', 'AC-2026-0147', back, requester).texto).toBe('AC-2026-0147 voltou para Ana Ferreira, Técnica Superior.')
+  })
+
+  describe('closing the procedure', () => {
+    const closed = {
+      task: 't1',
+      reference: 'AC-2026-0147',
+      filename: 'ordem_reembolso_AC-2026-0147.pdf',
+      requesterName: 'Pedro Sousa',
+      requesterJobTitle: 'Técnico Superior',
+    }
+
+    it('says the document was made, and who may download it', () => {
+      expect(closedNotice(closed)).toEqual({
+        tom: 'ok',
+        titulo: 'Procedimento fechado',
+        texto: 'AC-2026-0147: foi gerado o documento final. Pedro Sousa (Técnico Superior) já o pode transferir.',
+      })
+    })
+
+    it('leaves out the parentheses when the requester has no job title', () => {
+      expect(closedNotice({ ...closed, requesterJobTitle: null }).texto).toBe('AC-2026-0147: foi gerado o documento final. Pedro Sousa já o pode transferir.')
+    })
+
+    it('offers the document and never «Desfazer»', () => {
+      const state = closedState(closed)
+      expect(state.notice).toEqual(closedNotice(closed))
+      expect(state.document).toBe('AC-2026-0147')
+      expect(state).not.toHaveProperty('undo')
+    })
+
+    it('words the failure', () => {
+      expect(closeFailed).toEqual({ tom: 'bad', titulo: 'Não foi possível fechar o pedido', texto: 'Tente outra vez daqui a pouco.' })
+    })
   })
 })

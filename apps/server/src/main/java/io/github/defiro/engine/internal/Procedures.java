@@ -144,6 +144,46 @@ class Procedures {
                 .optional();
     }
 
+    /**
+     * A request of this requester, as «Os meus pedidos» lists it. The names are the procedure's own
+     * copy of the specification's, the status is its state, and the current step is null once it
+     * is closed.
+     */
+    record Mine(
+            String reference,
+            String workflow,
+            String status,
+            String currentStep,
+            OffsetDateTime closedAt,
+            boolean hasDocument) {}
+
+    /** The requester's procedures, the newest first: one query, reading the names off each one's specification. */
+    List<Mine> of(UUID requester) {
+        return jdbc.sql("""
+                        select p.reference,
+                               p.specification ->> 'name' as workflow,
+                               p.state,
+                               case when p.state <> 'closed' then
+                                   (select s ->> 'name' from jsonb_array_elements(p.specification -> 'steps') s
+                                    where s ->> 'id' = p.current_step)
+                               end as current_step,
+                               p.closed_at,
+                               (p.state = 'closed' and g.procedure is not null) as has_document
+                        from engine.procedure p
+                        left join engine.generated_document g on g.procedure = p.id
+                        where p.requester = :requester
+                        order by p.started_at desc, p.id""")
+                .param("requester", requester)
+                .query((row, n) -> new Mine(
+                        row.getString("reference"),
+                        row.getString("workflow"),
+                        row.getString("state"),
+                        row.getString("current_step"),
+                        row.getObject("closed_at", OffsetDateTime.class),
+                        row.getBoolean("has_document")))
+                .list();
+    }
+
     Optional<Procedure> find(UUID id) {
         return jdbc.sql("""
                         select id, reference, specification, state, current_step, requester
@@ -226,6 +266,15 @@ class Procedures {
     void end(UUID procedure, String state) {
         jdbc.sql("update engine.procedure set state = :state, closed_at = now() where id = :id")
                 .param("state", state)
+                .param("id", procedure)
+                .update();
+    }
+
+    /** The procedure is closed by its final validation (UC22), at the closing's own instant. */
+    void close(UUID procedure, OffsetDateTime at) {
+        jdbc.sql("update engine.procedure set state = :closed, closed_at = :at where id = :id")
+                .param("closed", CLOSED)
+                .param("at", at)
                 .param("id", procedure)
                 .update();
     }

@@ -157,12 +157,30 @@ public class RequestSteps {
 
     @Given("{person} submitted the request {string} for {string} with")
     public void submittedTheRequest(String person, String reference, String workflow, DataTable answers) {
+        submitted(person, reference, workflow, answers.asMaps());
+    }
+
+    /** The request, submitted with these answers: each row is a «field» and its «answer». */
+    void submitted(String person, String reference, String workflow, List<Map<String, String>> answers) {
+        submitted(person, reference, workflow, answers, Map.of());
+    }
+
+    /**
+     * The request, submitted with these answers and, by their field ids, the answers the form of
+     * UC04 does not have yet (UC15's expenses and certificate).
+     */
+    Submitted submitted(
+            String person,
+            String reference,
+            String workflow,
+            List<Map<String, String>> answers,
+            Map<String, Object> more) {
         Deployed deployed = workflows.get(workflow);
         assertThat(deployed).as("the workflow " + workflow).isNotNull();
         List<StepSpecification> steps = deployed.specification().steps();
         this.answers = new LinkedHashMap<>();
-        answers.asMaps()
-                .forEach(row -> this.answers.put(field(row.get("field")), stored(row.get("field"), row.get("answer"))));
+        answers.forEach(row -> this.answers.put(field(row.get("field")), stored(row.get("field"), row.get("answer"))));
+        this.answers.putAll(more);
         StepSpecification firstReview = steps.get(1);
         request = seed.submit(
                 reference,
@@ -175,6 +193,7 @@ public class RequestSteps {
         requester = person;
         this.reference = reference;
         waitingAt = firstReview.name();
+        return request;
     }
 
     /**
@@ -213,6 +232,15 @@ public class RequestSteps {
     public void withTheFiles(String file, String otherFile) {
         attach(file);
         attach(otherFile);
+    }
+
+    /** The names of the steps of a deployed workflow, in the order of its path. */
+    List<String> path(String workflow) {
+        Deployed deployed = workflows.get(workflow);
+        assertThat(deployed).as("the workflow " + workflow).isNotNull();
+        return deployed.specification().steps().stream()
+                .map(StepSpecification::name)
+                .toList();
     }
 
     /** The reference of the submitted request. */
@@ -297,7 +325,8 @@ public class RequestSteps {
         return cell == null || cell.isBlank() ? List.of() : List.of(cell.split("; "));
     }
 
-    // A path the Designer accepts: it starts with the request and ends with the final validation.
+    // As the Designer publishes a path: the request, then reviews, and the final validation last,
+    // which is closed (UC22), never approved.
     private static String plugin(int step, int steps) {
         if (step == 0) {
             return "submission";

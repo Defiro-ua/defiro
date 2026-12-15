@@ -43,7 +43,18 @@ class MaskedFieldsIT {
     static final String MASKED_IBAN = "PT50 •••• 9016 3";
     // Another valid one, that ends the same: masked, it cannot be told from the first
     static final String SAME_ENDING = "PT50003500001000002490163";
-    static final Map<String, Object> ANSWERS = Map.of("destino", "Lisboa", "nif", NIF, "iban", IBAN);
+    // With the trip's dates, which the reimbursement order of the closing reads (UC22)
+    static final Map<String, Object> ANSWERS = Map.of(
+            "destino",
+            "Lisboa",
+            "nif",
+            NIF,
+            "iban",
+            IBAN,
+            "partida",
+            "2026-10-23T08:00",
+            "regresso",
+            "2026-10-24T18:30");
 
     static final String REASON = "Preenchido incorretamente";
 
@@ -55,6 +66,9 @@ class MaskedFieldsIT {
 
     @Autowired
     Decisions decisions;
+
+    @Autowired
+    Closings closings;
 
     @Autowired
     Requests requests;
@@ -301,6 +315,11 @@ class MaskedFieldsIT {
     }
 
     private void approve(Person person, Map<String, Object> answers) {
+        // Joana's «Validação final» is closed, not approved (UC22)
+        if (person == joana && answers.isEmpty()) {
+            closings.close(take(person), true, person).orElseThrow();
+            return;
+        }
         decisions.approve(take(person), answers, person);
     }
 
@@ -310,7 +329,11 @@ class MaskedFieldsIT {
 
     private void resubmit(Map<String, Object> answers) {
         int version = corrections.correction(reference, ana).orElseThrow().version();
-        corrections.resubmit(reference, version, answers, ana);
+        // The trip's dates stay as they were
+        var all = new java.util.HashMap<>(answers);
+        all.putIfAbsent("partida", ANSWERS.get("partida"));
+        all.putIfAbsent("regresso", ANSWERS.get("regresso"));
+        corrections.resubmit(reference, version, all, ana);
     }
 
     private void submitOnAWorkflow(boolean requestMarked) {
@@ -329,7 +352,9 @@ class MaskedFieldsIT {
                         requestMarked,
                         NewRequestsIT.DESTINO,
                         new FieldSpecification("nif", "NIF", "nif", true, List.of()),
-                        new FieldSpecification("iban", "IBAN", "iban", true, List.of())),
+                        new FieldSpecification("iban", "IBAN", "iban", true, List.of()),
+                        new FieldSpecification("partida", "Partida", "date-time", true, List.of()),
+                        new FieldSpecification("regresso", "Regresso", "date-time", true, List.of())),
                 step(
                         "Validação da chefia",
                         "review",
