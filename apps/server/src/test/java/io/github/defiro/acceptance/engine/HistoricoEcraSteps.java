@@ -30,8 +30,16 @@ public class HistoricoEcraSteps {
     @Autowired
     ReviewScreenSteps screen;
 
-    // «{person} revê o pedido {string}» is ValidacaoFinalScreenSteps': it clicks «Rever» the same way
-    void reveOPedido(String person, String reference) {
+    @Autowired
+    ValidacaoFinalScreenSteps finalValidationScreen;
+
+    @Quando("{person} revê o pedido {string}")
+    public void reveOPedido(String person, String reference) {
+        // The same words in UC22's screens, with their own browser
+        if (finalValidationScreen.open()) {
+            finalValidationScreen.reve(person, reference);
+            return;
+        }
         screen.reviewsTheRequest(person, reference);
     }
 
