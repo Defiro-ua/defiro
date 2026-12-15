@@ -68,7 +68,7 @@ public class RejectSteps {
     @Then("the newest entry of its history is {string}, with the message {string}")
     public void theNewestEntryIs(String entry, String message) {
         assertThat(review.lastResponse().statusCode()).as("the decision").isEqualTo(200);
-        Map<String, Object> newest = asTheRequester().getMap("history[-1]");
+        Map<String, Object> newest = asAReviewer().getMap("history[-1]");
         assertThat(newest).containsEntry("text", entry).containsEntry("message", message);
     }
 
@@ -90,5 +90,10 @@ public class RejectSteps {
 
     private JsonPath asTheRequester() {
         return review.requestSeenBy(requests.requester());
+    }
+
+    // The history is the reviewers': the requester gets the request's state instead (UC25)
+    private JsonPath asAReviewer() {
+        return review.requestSeenBy(requests.reviewer());
     }
 }

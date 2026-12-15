@@ -237,9 +237,9 @@ public class ReviewSteps {
                 entries.asMaps().stream().map(row -> row.get("entry")).toList());
     }
 
-    // The newest first, each at the time of the scenario's When.
+    // The newest first, each at the time of the scenario's When. The history is the reviewers' (UC25).
     private void theNewestEntriesAre(List<String> expected) {
-        JsonPath request = requestAs(requests.requester());
+        JsonPath request = requestAs(requests.reviewer());
         List<String> texts = request.getList("history.text", String.class);
         List<String> times = request.getList("history.at", String.class);
         int newest = texts.size() - 1;
@@ -323,9 +323,11 @@ public class ReviewSteps {
         assertThat(request.getInt(file(filename) + ".version")).isLessThan(request.getInt("version"));
     }
 
+    // As a reviewer reads it, whoever opened the request: its requester gets its state instead (UC25)
     @Then("its history shows {string}")
     public void itsHistoryShows(String entry) {
-        assertThat(request().getList("history.text", String.class)).contains(entry);
+        request();
+        assertThat(history()).contains(entry);
     }
 
     @Then("(s)he gets the content {person} attached")
@@ -404,6 +406,11 @@ public class ReviewSteps {
         return taskOf(requests.waitingAt());
     }
 
+    /** The request was resubmitted: it waits at this step, at a new task. */
+    void reopened(String step, UUID task) {
+        tasks.put(step, task);
+    }
+
     /** The task of a step, as the request reached it with the scenario's approvals. */
     UUID taskAt(String step) {
         return taskOf(step);
@@ -453,21 +460,22 @@ public class ReviewSteps {
         return task;
     }
 
-    // The request as its requester sees it: they always take part in it.
+    // The request as this person sees it: one who takes part in it, as its requester or a reviewer.
     private JsonPath requestAs(String person) {
         Response request = people.of(person).request().get(PROCEDURES + requests.reference());
         assertThat(request.statusCode()).isEqualTo(200);
         return request.jsonPath();
     }
 
+    // The path and the history are the reviewers' (UC25): the requester gets the state instead
     private String currentStep() {
-        JsonPath request = requestAs(requests.requester());
+        JsonPath request = requestAs(requests.reviewer());
         String id = request.getString("currentStep");
         return request.getString("path.find { it.id == '%s' }.name".formatted(id));
     }
 
     private List<String> history() {
-        return requestAs(requests.requester()).getList("history.text", String.class);
+        return requestAs(requests.reviewer()).getList("history.text", String.class);
     }
 
     // The request's row in the person's inbox

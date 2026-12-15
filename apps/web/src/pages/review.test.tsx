@@ -76,7 +76,7 @@ const request: ReviewRequest = {
     { field: 'regresso', label: 'Regresso', type: 'date-time', value: '2026-11-10T19:40', changed: false, previous: null },
   ],
   files: [{ id: 'f1', filename: 'bilhete_comboio.pdf', version: 1 }],
-  history: [{ at: '2026-11-18T16:02:00Z', text: 'Ana Ferreira, Técnica Superior, submeteu o pedido', message: null, answers: [] }],
+  history: [{ at: '2026-11-18T16:02:00Z', text: 'Ana Ferreira, Técnica Superior, submeteu o pedido', message: null, answers: [], continues: false }],
   task: 't1',
   reviewer: 'Rui Matos, Chefe de Divisão',
   waiting: null,
@@ -86,6 +86,8 @@ const request: ReviewRequest = {
   notesFrom: [],
   decision: null,
   mine: false,
+  state: null,
+  stateChanges: [],
   outcomes: {
     approved: { kind: 'review', step: 'Verificação financeira', handledBy: 'Divisão Financeira' },
     returned: { kind: 'requester', step: 'Pedido', handledBy: null },
@@ -471,6 +473,23 @@ describe('«Rever pedido» (UC17)', () => {
     expect(screen.getByText('Ana Ferreira, Técnica Superior, submeteu o pedido')).toBeInTheDocument()
   })
 
+  it('counts one entry as «1 registo»', async () => {
+    const history = [
+      { at: '2026-11-18T16:02:00Z', text: 'Ana Ferreira, Técnica Superior, submeteu o pedido', message: null, answers: [], continues: false },
+      {
+        at: '2026-11-18T16:02:00Z',
+        text: 'Passou ao passo «Validação da chefia», com Chefias da unidade do requerente',
+        message: null,
+        answers: [],
+        continues: true,
+      },
+    ]
+    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, history } })
+    openAt('/pedidos/AC-2026-0147')
+
+    expect(await screen.findByRole('heading', { name: 'Histórico do pedido · 1 registo' })).toBeInTheDocument()
+  })
+
   it('marks what changed in a resubmitted request', async () => {
     vi.mocked(api.openRequest).mockResolvedValue({
       found: true,
@@ -786,6 +805,10 @@ describe('the final validation (UC22)', () => {
   })
 })
 
+// What the server sends the requester: no path, no history, and the state with what changed it (UC25)
+const submitted = { at: '2026-11-18T16:02:00Z', text: 'Submetido' }
+const asRequester = (state: string) => ({ path: [], history: [], state, stateChanges: [submitted, { at: '2026-11-22T18:32:00Z', text: state }] })
+
 describe('returning and rejecting (UC18)', () => {
   const message = 'Corrija a data de regresso e junte o certificado, por favor.'
   const note = { field: 'regresso', label: 'Regresso', text: 'Indicou 10/11/2026; o certificado de presença diz 09/11/2026.' }
@@ -1018,8 +1041,21 @@ describe('returning and rejecting (UC18)', () => {
   })
 
   const by = 'Rui Matos, Chefe de Divisão'
-  const returned = { status: 'returned', currentStep: 's1', task: null, reviewer: null, decision: { by, reasons: ['Preenchido incorretamente'], message } }
-  const rejected = { status: 'rejected', task: null, reviewer: null, decision: { by, reasons: ['Deslocação não autorizada', 'Fora do prazo legal'], message } }
+  const returned = {
+    status: 'returned',
+    currentStep: 's1',
+    task: null,
+    reviewer: null,
+    ...asRequester('Devolvido para correção'),
+    decision: { by, reasons: ['Preenchido incorretamente'], message },
+  }
+  const rejected = {
+    status: 'rejected',
+    task: null,
+    reviewer: null,
+    ...asRequester('Rejeitado'),
+    decision: { by, reasons: ['Deslocação não autorizada', 'Fora do prazo legal'], message },
+  }
 
   it('shows the requester why the request was returned, and that the notes are next to the fields', async () => {
     const notesFrom = [{ ...note, author: by }]
@@ -1030,7 +1066,48 @@ describe('returning and rejecting (UC18)', () => {
     expect(why.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Preenchido incorretamente'])
     expect(why.getByText(`«${message}» As notas aparecem junto dos campos.`)).toBeInTheDocument()
     expect(screen.getByText(`Devolvido para correção por ${by}.`)).toBeInTheDocument()
-    expect(screen.getByText('Passo 1 de 4: Pedido, a corrigir pelo requerente.')).toBeInTheDocument()
+  })
+
+  it('shows the requester the state and its changes, not the path or the history', async () => {
+    const stateChanges = [
+      { at: '2026-11-18T16:02:00Z', text: 'Submetido' },
+      { at: '2026-11-22T18:32:00Z', text: 'Devolvido para correção' },
+    ]
+    vi.mocked(api.openRequest).mockResolvedValue({
+      found: true,
+      request: { ...request, ...returned, mine: true, path: [], history: [], state: 'Devolvido para correção', stateChanges },
+    })
+    openAt('/pedidos/AC-2026-0147')
+
+    const section = within(await screen.findByRole('region', { name: 'Estado do pedido' }))
+    expect(section.getAllByText('Devolvido para correção')).toHaveLength(2)
+    const changes = section.getAllByRole('listitem').map((li) => li.textContent)
+    expect(changes).toHaveLength(2)
+    expect(changes[0]).toContain('Devolvido para correção')
+    expect(changes[1]).toContain('Submetido')
+    expect(screen.queryByText(/^Passo \d de \d/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Histórico do pedido/ })).not.toBeInTheDocument()
+  })
+
+  it('tells a requester whose request is in review its state, not «—» or who is reviewing it', async () => {
+    vi.mocked(api.openRequest).mockResolvedValue({
+      found: true,
+      request: {
+        ...request,
+        mine: true,
+        ...asRequester('Em análise'),
+        stateChanges: [submitted],
+        task: null,
+        decision: null,
+        reviewer: 'Rui Matos, Chefe de Divisão',
+      },
+    })
+    openAt('/pedidos/AC-2026-0147')
+
+    const card = within(await screen.findByRole('region', { name: 'Estado' }))
+    expect(card.getByText('Em análise')).toBeInTheDocument()
+    expect(card.queryByText(/—/)).not.toBeInTheDocument()
+    expect(card.queryByText(/Em revisão por/)).not.toBeInTheDocument()
   })
 
   it('offers the requester «Corrigir pedido» on a returned request (UC20)', async () => {
@@ -1056,7 +1133,6 @@ describe('returning and rejecting (UC18)', () => {
     expect(why.getAllByRole('listitem')).toHaveLength(2)
     expect(why.getByText(`«${message}»`)).toBeInTheDocument()
     expect(screen.getByText(`Rejeitado por ${by}: Deslocação não autorizada; Fora do prazo legal.`)).toBeInTheDocument()
-    expect(screen.getByText('Passo 2 de 4: Validação da chefia, rejeitado.')).toBeInTheDocument()
   })
 
   it('a return with no message and no notes left shows the reasons alone', async () => {
@@ -1069,7 +1145,10 @@ describe('returning and rejecting (UC18)', () => {
   })
 
   it('the others see who decided, but not that section', async () => {
-    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...returned } })
+    vi.mocked(api.openRequest).mockResolvedValue({
+      found: true,
+      request: { ...request, ...returned, path: request.path, history: request.history, state: null, stateChanges: [] },
+    })
     openAt('/pedidos/AC-2026-0147')
 
     expect(await screen.findByText(`Devolvido para correção por ${by}.`)).toBeInTheDocument()
@@ -1078,8 +1157,11 @@ describe('returning and rejecting (UC18)', () => {
 
   it('shows the message in the history, under its entry', async () => {
     const text = `${by}, devolveu para correção: Preenchido incorretamente com 1 nota`
-    const history = [...request.history, { at: '2026-11-22T18:32:00Z', text, message, answers: [] }]
-    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, ...returned, history } })
+    const history = [...request.history, { at: '2026-11-22T18:32:00Z', text, message, answers: [], continues: false }]
+    vi.mocked(api.openRequest).mockResolvedValue({
+      found: true,
+      request: { ...request, ...returned, path: request.path, state: null, stateChanges: [], history },
+    })
     openAt('/pedidos/AC-2026-0147')
 
     await userEvent.click(await screen.findByRole('button', { name: 'Ver histórico' }))
@@ -1139,7 +1221,10 @@ describe('where each decision takes the request, as the workflow says', () => {
 
   it('a request sent back with no reasons shows who sent it, alone', async () => {
     const decision = { by: 'Rui Matos, Chefe de Divisão', reasons: [], message: null }
-    vi.mocked(api.openRequest).mockResolvedValue({ found: true, request: { ...request, status: 'returned', task: null, mine: true, decision } })
+    vi.mocked(api.openRequest).mockResolvedValue({
+      found: true,
+      request: { ...request, status: 'returned', task: null, mine: true, ...asRequester('Devolvido para correção'), decision },
+    })
     openAt('/pedidos/AC-2026-0147')
 
     const why = within(await screen.findByRole('region', { name: 'Devolvido para correção por Rui Matos, Chefe de Divisão' }))
@@ -1406,7 +1491,7 @@ describe("a review step's questions (#102)", () => {
     open({
       task: null,
       stepAnswers: [{ step: 'Verificação financeira', by, answers, files: [{ id: 'm1', step: 's3', field: 'mapa', filename: 'mapa_calculo.pdf' }] }],
-      history: [...request.history, { at: '2026-11-20T10:00:00Z', text, message: null, answers }],
+      history: [...request.history, { at: '2026-11-20T10:00:00Z', text, message: null, answers, continues: false }],
     })
     const section = within(await screen.findByRole('region', { name: 'Verificação financeira' }))
     expect(section.getByText(`Respondido por ${by}`)).toBeInTheDocument()

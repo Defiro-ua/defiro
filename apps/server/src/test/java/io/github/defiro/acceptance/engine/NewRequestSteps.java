@@ -265,7 +265,7 @@ public class NewRequestSteps {
 
     @Then("the history shows that {person}, {}, submitted it")
     public void theHistoryShowsThatSubmittedIt(String person, String jobTitle) {
-        assertThat(asTheRequesterSeesIt().jsonPath().getList("history.text", String.class))
+        assertThat(asAReviewerSeesIt().jsonPath().getList("history.text", String.class))
                 .contains(person + ", " + jobTitle + ", submeteu o pedido");
     }
 
@@ -347,6 +347,11 @@ public class NewRequestSteps {
 
     private Response asTheRequesterSeesIt() {
         return people.of(requester).request().get(PROCEDURES + "/" + reference);
+    }
+
+    // The history is the reviewers': the requester gets the request's state instead (UC25)
+    private Response asAReviewerSeesIt() {
+        return people.of(requests.reviewerOf(reference)).request().get(PROCEDURES + "/" + reference);
     }
 
     private List<UUID> candidatesOfTheTaskAt(String step) {

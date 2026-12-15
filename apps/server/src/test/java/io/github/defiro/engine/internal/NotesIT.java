@@ -181,7 +181,8 @@ class NotesIT {
         assertThat(asAna.notesFrom())
                 .as("the requester, while the request goes on")
                 .isEmpty();
-        assertThat(asAna.history())
+        // The history is the reviewers': Ana gets the request's state instead (UC25)
+        assertThat(requests.open(reference, rui).orElseThrow().history())
                 .extracting(History.Line::text)
                 .contains("Rui Matos, Chefe de Divisão, aprovou o passo «Validação da chefia» com 1 nota");
     }

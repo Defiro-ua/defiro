@@ -41,7 +41,7 @@ class HistoryTest {
         details.put("jobTitle", "Técnica de Recursos Humanos");
         details.put("document", "ordem_reembolso_AC-2026-0122.pdf");
 
-        assertThat(History.of(entry("generated", details)))
+        assertThat(History.of(entry("generated", details), Map.of()))
                 .extracting(History.Line::text)
                 .containsExactly("Documento gerado: ordem_reembolso_AC-2026-0122.pdf");
     }
@@ -54,8 +54,8 @@ class HistoryTest {
         details.put("notes", notes);
         details.put("datesAccepted", datesAccepted);
         details.put("document", "ordem_reembolso_AC-2026-0122.pdf");
-        assertThat(History.of(entry("closed", details))).hasSize(1);
-        return History.of(entry("closed", details)).getFirst().text();
+        assertThat(History.of(entry("closed", details), Map.of())).hasSize(1);
+        return History.of(entry("closed", details), Map.of()).getFirst().text();
     }
 
     private static AuditLog.Entry entry(String action, Map<String, Object> details) {

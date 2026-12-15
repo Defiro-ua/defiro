@@ -256,8 +256,11 @@ class FlowIT {
         return requests.open(reference, ana).orElseThrow();
     }
 
+    // The history is the reviewers': Ana, its requester, gets the request's state instead (UC25)
     private List<String> history() {
-        return asAna().history().stream().map(History.Line::text).toList();
+        return requests.open(reference, rui).orElseThrow().history().stream()
+                .map(History.Line::text)
+                .toList();
     }
 
     private int openTasks() {

@@ -50,6 +50,11 @@ public class DocumentoSteps {
             "motivos para devolver",
             "reasons to return",
             "motivos para rejeitar",
+            "reasons to reject",
+            // As UC25 names them
+            "motivos de devolução",
+            "reasons to return",
+            "motivos de rejeição",
             "reasons to reject");
     // The request form is UC13's; these steps only need a request that closes, and the order a closing
     // generates needs the trip's dates (UC22).

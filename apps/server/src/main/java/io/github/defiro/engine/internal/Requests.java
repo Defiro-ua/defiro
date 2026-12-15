@@ -17,10 +17,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * A request as the people who take part in it see it: its data, its files, its path and its
- * history. Taking part (UC13's engine.participant) means having made it, or having been given one of
- * its tasks. For anybody else there is no such request, nor files (Pedro, 2026-11-29): they do not
- * learn that it exists, as references are sequential.
+ * A request as the people who take part in it see it: its data, its files and, for who reviews it,
+ * its path and its history; for who made it, its state and when it changed. Taking part (UC13's
+ * engine.participant) means having made it, or having been given one of its tasks. For anybody
+ * else there is no such request, nor files (Pedro, 2026-11-29): they do not learn that it exists, as
+ * references are sequential.
  */
 @Component
 class Requests {
@@ -36,6 +37,7 @@ class Requests {
     private final JdbcClient jdbc;
     private final Notes notes;
     private final Waits waits;
+    private final Views views;
     private final StepAnswers stepAnswers;
     private final StepFiles stepFiles;
 
@@ -48,6 +50,7 @@ class Requests {
             JdbcClient jdbc,
             Notes notes,
             Waits waits,
+            Views views,
             StepAnswers stepAnswers,
             StepFiles stepFiles) {
         this.procedures = procedures;
@@ -58,6 +61,7 @@ class Requests {
         this.jdbc = jdbc;
         this.notes = notes;
         this.waits = waits;
+        this.views = views;
         this.stepAnswers = stepAnswers;
         this.stepFiles = stepFiles;
     }
@@ -114,11 +118,16 @@ class Requests {
      * of the current step, or null. Waiting is who is changing the step before, while its decision is
      * undone and this person was a candidate after it, or null. The decision is there while the request
      * is returned or rejected, and mine says whether this person made the request.
+     *
+     * <p>Its requester follows the request by its state and the changes of its state, and gets neither
+     * the path nor the history, which are the review's (UC25). Who reviews it gets the path and the
+     * history, and no state.
      */
     record Request(
             String reference,
             String workflow,
             String status,
+            String state,
             String currentStep,
             List<Step> path,
             int version,
@@ -126,6 +135,7 @@ class Requests {
             List<Answer> answers,
             List<File> files,
             List<History.Line> history,
+            List<StateChanges.StateChange> stateChanges,
             UUID task,
             String reviewer,
             String waiting,
@@ -141,7 +151,8 @@ class Requests {
 
     /**
      * The request, or empty if there is none with this reference in which the person takes part. A
-     * request started but not submitted yet has no data to show (UC13).
+     * request started but not submitted yet has no data to show (UC13). Opening its current version
+     * is kept for auditing only once it is found for the person and all there ({@link Views}).
      */
     Optional<Request> open(String reference, Person person) {
         UUID me = person.id();
@@ -150,9 +161,13 @@ class Requests {
                 .filter(procedure -> !Procedures.STARTED.equals(procedure.state()))
                 .filter(procedure -> takesPart(procedure, me))
                 .map(procedure -> {
-                    List<RequestData> lastTwo = procedures.lastTwo(procedure.id());
+                    List<RequestData> versions = procedures.allVersions(procedure.id());
+                    // The request as it is now and, if it was corrected, the version before
+                    List<RequestData> lastTwo = versions.subList(0, Math.min(2, versions.size()));
                     RequestData request = lastTwo.getFirst();
                     WorkflowSpecification specification = workflows.of(procedure);
+                    List<StoredFile> stored = files.of(procedure.id());
+                    Map<Integer, WhatChanged.Change> changes = WhatChanged.of(specification, versions, stored);
                     List<AuditLog.Entry> entries = auditLog.of(procedure.id());
                     Optional<Tasks.OpenTask> candidateOf = tasks.openOf(procedure.id(), me);
                     // The person decides the task only once they took it («Rever» in the inbox)
@@ -172,30 +187,27 @@ class Requests {
                                     .name());
                     boolean seesAnswers = seesAnswers(procedure, person);
                     boolean seesInFull = seesInFull(procedure, specification, me, candidateOf.isPresent());
-                    return new Request(
+                    Request opened = new Request(
                             procedure.reference(),
                             specification.name(),
                             procedure.state(),
+                            mine ? StateChanges.state(procedure.state()) : null,
                             procedure.currentStep(),
-                            specification.steps().stream()
-                                    .map(step -> new Step(
-                                            step.id(),
-                                            step.name(),
-                                            step.handledBy(),
-                                            step.returnReasons(),
-                                            step.rejectReasons()))
-                                    .toList(),
+                            mine ? List.of() : path(specification),
                             request.version(),
                             request.requester(),
                             // The requester always sees their own in full, but not what a reviewer gave
                             answers(specification, lastTwo, mine || seesInFull),
-                            files.of(procedure.id()).stream()
+                            stored.stream()
                                     .map(file -> new File(file.id(), file.filename(), file.version()))
                                     .toList(),
-                            entries.stream()
-                                    .flatMap(entry -> History.of(entry).stream())
-                                    .map(line -> seesAnswers ? line : line.withoutAnswers())
-                                    .toList(),
+                            // The requester has no history, so no answers there either (UC25)
+                            mine
+                                    ? List.of()
+                                    : entries.stream()
+                                            .flatMap(entry -> History.of(entry, changes).stream())
+                                            .toList(),
+                            mine ? StateChanges.of(entries) : List.of(),
                             task,
                             reviewer,
                             waits.before(procedure.id(), me).orElse(null),
@@ -214,7 +226,18 @@ class Requests {
                             finalValidation,
                             // Only a candidate of the open final-validation task sees them
                             finalValidation && candidateOf.isPresent() ? FinalChecks.of(request.answers()) : List.of());
+                    // Kept for auditing last, once the request is all there to be received
+                    views.ofRequest(procedure, person, request.version());
+                    return opened;
                 });
+    }
+
+    // The workflow's steps, each with the reasons its reviewer may return or reject the request for
+    private static List<Step> path(WorkflowSpecification specification) {
+        return specification.steps().stream()
+                .map(step ->
+                        new Step(step.id(), step.name(), step.handledBy(), step.returnReasons(), step.rejectReasons()))
+                .toList();
     }
 
     // In the order they were given, each step once, as its last approval answered it
@@ -328,15 +351,42 @@ class Requests {
         return outcomes;
     }
 
-    /** A file of the request, or empty if there is no such file, or no such request for the person. */
-    Optional<StoredFile> file(String reference, UUID id, Person person) {
-        return procedures
-                .find(reference)
-                .filter(procedure -> takesPart(procedure, person.id()))
-                .flatMap(procedure -> files.find(id)
-                        .filter(file -> file.procedure().equals(procedure.id()))
-                        // Or a file a reviewer attached in a question of her step (#102)
-                        .or(() -> stepFiles.find(procedure.id(), id, person.id(), seesAnswers(procedure, person))));
+    /** A file as it is served: what it is, and its bytes. */
+    static final class ServedFile {
+        private final StoredFile file;
+        private final byte[] content;
+
+        ServedFile(StoredFile file, byte[] content) {
+            this.file = file;
+            this.content = content;
+        }
+
+        StoredFile file() {
+            return file;
+        }
+
+        byte[] content() {
+            return content;
+        }
+    }
+
+    /**
+     * A file of the request, with its bytes, or empty if there is no such file, or no such request for
+     * the person. Opening it is kept for auditing only once its bytes were read for them.
+     */
+    Optional<ServedFile> file(String reference, UUID id, Person person) {
+        Optional<Procedure> procedure = procedures.find(reference).filter(found -> takesPart(found, person.id()));
+        Optional<StoredFile> file = procedure.flatMap(
+                found -> files.find(id).filter(stored -> stored.procedure().equals(found.id())));
+        if (file.isPresent()) {
+            ServedFile served = new ServedFile(file.get(), files.content(file.get()));
+            views.ofFile(procedure.orElseThrow(), person, file.get());
+            return Optional.of(served);
+        }
+        // Or a file a reviewer attached in a question of her step (#102)
+        return procedure
+                .flatMap(found -> stepFiles.find(found.id(), id, person.id(), seesAnswers(found, person)))
+                .map(stored -> new ServedFile(stored, files.content(stored)));
     }
 
     // The reviewers see the answers of the steps' questions; the requester, only once the request is
@@ -379,10 +429,6 @@ class Requests {
                             seesInFull ? previous : ProtectedFields.masked(question.type(), previous));
                 })
                 .toList();
-    }
-
-    byte[] content(StoredFile file) {
-        return files.content(file);
     }
 
     // Only who takes part in the request may open it

@@ -211,7 +211,12 @@ public class ValidacaoFinalSteps {
 
     // Opening the request, and its checks
 
-    @Quando("{person} abre o pedido {string}")
+    /** Whether this scenario's requests of UC22 include it: HistoricoSteps opens the others. */
+    boolean knows(String reference) {
+        return pedidos.containsKey(reference);
+    }
+
+    // «{person} abre o pedido {string}», shared with UC25: HistoricoSteps hands it the requests it knows
     public void abreOPedido(String person, String reference) {
         current = pedido(reference);
         response = browserOf(person).request().get(PROCEDURES + reference);
@@ -286,7 +291,7 @@ public class ValidacaoFinalSteps {
         secondResponse = closing(person, pedido(reference), false);
     }
 
-    @Dado("que {person} validou e fechou o pedido {string}")
+    // «(que ){person} validou e fechou o pedido {string}», shared with UC25: HistoricoSteps hands it these
     public void validouEFechou(String person, String reference) {
         close(person, reference, false);
         assertThat(response.statusCode()).as(person + " closes").isEqualTo(200);
@@ -333,7 +338,9 @@ public class ValidacaoFinalSteps {
         JsonPath request = requestAs(person, current);
         assertThat(request.getString("status")).isEqualTo("returned");
         assertThat(request.getBoolean("mine")).isTrue();
-        assertThat(stepOf(request)).isEqualTo(requests.path(workflow).getFirst());
+        // The path is a reviewer's to see (UC25)
+        assertThat(stepOf(asAReviewer(current)))
+                .isEqualTo(requests.path(workflow).getFirst());
     }
 
     @Então("o procedimento {string} termina como rejeitado")
@@ -417,7 +424,7 @@ public class ValidacaoFinalSteps {
     public void umSoDocumentoEUmSoRegisto() {
         assertThat(renderer.rendered()).as("orders generated").isEqualTo(1);
         assertThat(seed.document(current.reference)).as("the document").isPresent();
-        List<String> history = asTheRequester(current).getList("history.text", String.class);
+        List<String> history = asAReviewer(current).getList("history.text", String.class);
         assertThat(history.stream().filter(line -> line.contains(CLOSING))).hasSize(1);
         assertThat(history.stream().filter(line -> line.startsWith(GENERATED))).hasSize(1);
     }
@@ -461,7 +468,7 @@ public class ValidacaoFinalSteps {
 
     @Então("as entradas mais recentes do histórico, com a data e a hora do fecho, são")
     public void asEntradasMaisRecentes(DataTable entries) {
-        JsonPath request = asTheRequester(current);
+        JsonPath request = asAReviewer(current);
         List<String> texts = request.getList("history.text", String.class);
         List<String> times = request.getList("history.at", String.class);
         List<String> expected =
@@ -475,15 +482,19 @@ public class ValidacaoFinalSteps {
         }
     }
 
-    @Então("o histórico mostra {string}")
+    /** Whether this is one of UC22's scenarios, which seed their own requests. */
+    boolean inScenario() {
+        return !pedidos.isEmpty();
+    }
+
+    // «o histórico mostra {string}», shared with UC25: HistoricoSteps hands it UC22's scenarios
     public void oHistoricoMostra(String entry) {
-        assertThat(asTheRequester(current).getList("history.text", String.class))
-                .contains(entry);
+        assertThat(asAReviewer(current).getList("history.text", String.class)).contains(entry);
     }
 
     @E("o histórico não regista o fecho")
     public void oHistoricoNaoRegistaOFecho() {
-        assertThat(asTheRequester(current).getList("history.text", String.class))
+        assertThat(asAReviewer(current).getList("history.text", String.class))
                 .noneMatch(line -> line.contains(CLOSING) || line.startsWith(GENERATED));
     }
 
@@ -587,7 +598,7 @@ public class ValidacaoFinalSteps {
     }
 
     private void continuaEm(String step) {
-        JsonPath request = asTheRequester(current);
+        JsonPath request = asAReviewer(current);
         assertThat(request.getString("status")).isEqualTo("in-progress");
         assertThat(stepOf(request)).isEqualTo(step);
         assertThat(documentResponse(current).statusCode())
@@ -613,9 +624,16 @@ public class ValidacaoFinalSteps {
         return check;
     }
 
+    // Only reviewers see the history and the path (UC25): the requester sees «Estado do pedido»
+    private JsonPath asAReviewer(Pedido pedido) {
+        return requestAs(closer != null ? closer : FINAL_REVIEWER, pedido);
+    }
+
     private JsonPath asTheRequester(Pedido pedido) {
         return requestAs(pedido.requester, pedido);
     }
+
+    private static final String FINAL_REVIEWER = "Joana Pires";
 
     private JsonPath requestAs(String person, Pedido pedido) {
         Response request = browserOf(person).request().get(PROCEDURES + pedido.reference);

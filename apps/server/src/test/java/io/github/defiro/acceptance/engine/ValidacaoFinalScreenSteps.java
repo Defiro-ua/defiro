@@ -31,6 +31,12 @@ public class ValidacaoFinalScreenSteps {
     private static final String MISMATCH = "Não coincide com a deslocação";
 
     private WebBrowser browser;
+
+    /** Whether a UC22 @browser scenario opened this browser. */
+    boolean open() {
+        return browser != null;
+    }
+
     private Page page;
     private String reference;
 
@@ -55,7 +61,7 @@ public class ValidacaoFinalScreenSteps {
     // The checks and the labels
 
     // «Rever» in the inbox: it takes the task if the person has not, and opens the request
-    @Quando("{person} revê o pedido {string}")
+    // «{person} revê o pedido {string}», shared with UC25: HistoricoEcraSteps hands it UC22's scenarios
     public void reve(String person, String reference) {
         this.reference = reference;
         api.focusOn(reference);
