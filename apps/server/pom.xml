@@ -22,7 +22,7 @@
         <!-- The Keycloak of deploy/compose.yaml, in a test: the same image, in KeycloakIT. -->
         <testcontainers-keycloak.version>4.4.1</testcontainers-keycloak.version>
         <playwright.version>1.65.2</playwright.version>
-        <openhtmltopdf.version>1.2.0</openhtmltopdf.version>
+        <openhtmltopdf.version>1.2.4</openhtmltopdf.version>
     </properties>
 
     <dependencies>
