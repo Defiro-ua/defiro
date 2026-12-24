@@ -21,8 +21,8 @@
         <rest-assured.version>6.3.0</rest-assured.version>
         <!-- The Keycloak of deploy/compose.yaml, in a test: the same image, in KeycloakIT. -->
         <testcontainers-keycloak.version>4.4.1</testcontainers-keycloak.version>
-        <playwright.version>1.65.2</playwright.version>
-        <openhtmltopdf.version>1.2.0</openhtmltopdf.version>
+        <playwright.version>1.66.0</playwright.version>
+        <openhtmltopdf.version>1.2.8</openhtmltopdf.version>
     </properties>
 
     <dependencies>
